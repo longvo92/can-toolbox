@@ -7,7 +7,7 @@ import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from can_toolbox.canlog.channel_map import ChannelMapSet, ChannelPair
+from can_toolbox.canlog.channel_map import ChannelMapSet, ChannelPair, validate_sets
 from can_toolbox.canlog.refs import SignalRef
 
 SUFFIX = ".cantoolbox.json"
@@ -143,11 +143,6 @@ def _read_mapping_set(item: dict) -> ChannelMapSet:
         raise ValueError("a channel mapping set needs a name")
     pairs = tuple(ChannelPair(int(pair["source"]), int(pair["destination"]), str(pair.get("bus", "CAN")))
                   for pair in item.get("pairs", []))
-    for pair in pairs:
-        if not (1 <= pair.source <= 255 and 1 <= pair.destination <= 255):
-            raise ValueError(f"channel mapping '{name}': channels are 1-255")
-    if len({pair.source for pair in pairs}) != len(pairs):
-        raise ValueError(f"channel mapping '{name}': a source channel is mapped twice")
     return ChannelMapSet(name, pairs)
 
 
@@ -217,9 +212,7 @@ def _read_measurement(data: dict, base: Path) -> tuple[tuple[SourceEntry, ...], 
     if merge_mode not in MERGE_MODES:
         raise ValueError(f"unknown merge mode {merge_mode!r}")
     sets = tuple(_read_mapping_set(item) for item in block.get("mapping_sets", []))
-    names = [mapping.name.casefold() for mapping in sets]
-    if len(set(names)) != len(names):
-        raise ValueError("two channel mapping sets have the same name")
+    validate_sets(sets)
     known = {mapping.name for mapping in sets}
     sources: list[SourceEntry] = []
     notes: list[str] = []

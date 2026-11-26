@@ -76,6 +76,17 @@ class Source:
             counts[target] = counts.get(target, 0) + count
         return dict(sorted(counts.items()))
 
+    def channel_merges(self) -> dict[int, tuple[int, ...]]:
+        """Destination channels that receive more than one logged channel of this log (see ``ChannelMapSet.merges``)."""
+        return {} if self.channel_map is None else self.channel_map.merges(self._present_channels())
+
+    def merge_warnings(self) -> tuple[str, ...]:
+        return () if self.channel_map is None else self.channel_map.merge_warnings(self._present_channels())
+
+    def _present_channels(self) -> list[int]:
+        loaded = self.log.loaded_channels()
+        return loaded or [int(number) for number in np.unique(self.log.frames.channel)]
+
     def frames(self) -> FrameTable:
         """The frames with destination channels, not shifted in time; ``log.frames`` itself without a mapping."""
         table = self.log.frames
@@ -147,7 +158,7 @@ class Measurement:
         table = source.frames()
         if source.offset_ns:
             table = _replace(table, time_ns=table.time_ns + np.int64(source.offset_ns))
-        return MeasuredLog(table, self, (index,), None, tuple(source.log.warnings), issues)
+        return MeasuredLog(table, self, (index,), None, tuple(source.log.warnings) + source.merge_warnings(), issues)
 
     def _build_merged(self, members: tuple[int, ...], issues: tuple[SourceIssue, ...],
                       cancel: CancelCallback | None) -> MeasuredLog:
@@ -182,7 +193,8 @@ class Measurement:
             source_column = source_column[order]
         _check_cancel(cancel)
         warnings = tuple(f"{Path(self.sources[index].path).name}: {warning}"
-                         for index in members for warning in self.sources[index].log.warnings)
+                         for index in members
+                         for warning in (*self.sources[index].log.warnings, *self.sources[index].merge_warnings()))
         return MeasuredLog(joined, self, members, source_column, warnings, issues)
 
 

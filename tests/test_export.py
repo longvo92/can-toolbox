@@ -17,7 +17,6 @@ from can_toolbox.canlog.export import (
     cut_table,
     export_log,
     frame_fields,
-    parse_channel_map,
     select_rows,
 )
 from can_toolbox.canlog.table import FLAG_ERROR, FLAG_FD, FLAG_RX, FrameTable
@@ -154,19 +153,6 @@ def test_errors_cancel_and_skipped_object_warning(tmp_path, source):
     ])
     result = export_log(LogView(open_log(marked)), ExportRequest(), tmp_path / "marked_cut.blf")
     assert result.warnings == ("Not exported: Skipped non-CAN objects: 1 global marker",)
-
-
-@pytest.mark.parametrize(("text", "expected"), [
-    ("", ()), ("1=2", ((1, 2),)), ("1->2; 2 > 1", ((1, 2), (2, 1))), ("3→4", ((3, 4),)),
-])
-def test_channel_map_parsing(text, expected):
-    assert parse_channel_map(text) == expected
-
-
-@pytest.mark.parametrize("text", ["1", "a=2", "0=1", "1=2,1=3", "1=300"])
-def test_channel_map_rejects(text):
-    with pytest.raises(ValueError):
-        parse_channel_map(text)
 
 
 _CHANNEL_DBC = '''VERSION ""
