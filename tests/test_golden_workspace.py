@@ -56,9 +56,8 @@ SAMPLES = {
 
 def _logs_of(workspace):
     """(file name, enabled, chosen channels or None) per log, in order."""
-    chosen = {Path(path).name: numbers for path, numbers in workspace.channels}
-    return [(Path(path).name, index == workspace.active, chosen.get(Path(path).name))
-            for index, path in enumerate(workspace.logs)]
+    return [(Path(source.path).name, source.enabled, None if source.channels is None else list(source.channels))
+            for source in workspace.sources]
 
 
 def _data(workspace):

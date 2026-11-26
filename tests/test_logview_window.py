@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import time
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -924,7 +925,8 @@ def test_workspace_restores_every_log(window, log_files, tmp_path, legacy, app):
     saved = tmp_path / "multi.cantoolbox.json"
 
     data = json.loads(saved.read_text(encoding="utf-8"))
-    assert data["version"] == 5 and len(data["logs"]) == 2 and data["active"] == 0
+    sources = data["measurement"]["sources"]
+    assert data["version"] == 6 and [source["enabled"] for source in sources] == [True, False]
 
     other = MainWindow(QSettings(str(tmp_path / "other.ini"), QSettings.Format.IniFormat), legacy=legacy)
     try:
@@ -1213,7 +1215,8 @@ def test_a_log_loads_only_the_channels_that_have_a_dbc(window, log_files, tmp_pa
 
     window.save_workspace(tmp_path / "chosen.json")
     saved = tmp_path / "chosen.cantoolbox.json"
-    assert json.loads(saved.read_text(encoding="utf-8"))["channels"] == [{"log": "drive.blf", "channels": [1, 2]}]
+    stored = json.loads(saved.read_text(encoding="utf-8"))["measurement"]["sources"]
+    assert [(Path(source["path"]).name, source["channels"]) for source in stored] == [("drive.blf", [1, 2])]
     other = MainWindow(QSettings(str(tmp_path / "other.ini"), QSettings.Format.IniFormat), legacy=legacy)
     try:
         other.open_workspace(saved)
@@ -1232,8 +1235,8 @@ def test_a_workspace_without_channels_loads_the_default(window, log_files, tmp_p
     window.save_workspace(tmp_path / "plain.json")
     saved = tmp_path / "plain.cantoolbox.json"
     data = json.loads(saved.read_text(encoding="utf-8"))
-    assert data["channels"] == []
-    del data["channels"]
+    assert [source["channels"] for source in data["measurement"]["sources"]] == [None]
+    del data["measurement"]["sources"][0]["channels"]
     saved.write_text(json.dumps(data), encoding="utf-8")
     window.open_workspace(saved)
     wait_until(lambda: not window.is_busy() and window.view is not None)
@@ -1595,7 +1598,7 @@ def test_workspace_keeps_the_trace_mode(app, window, legacy, log_files, tmp_path
     window.save_workspace(tmp_path / "chrono.json")
     saved = tmp_path / "chrono.cantoolbox.json"
     data = json.loads(saved.read_text(encoding="utf-8"))
-    assert data["version"] == 5 and data["trace"]["mode"] == "chronological"
+    assert data["version"] == 6 and data["trace"]["mode"] == "chronological"
 
     other = MainWindow(QSettings(str(tmp_path / "other.ini"), QSettings.Format.IniFormat), legacy=legacy)
     try:
@@ -2154,7 +2157,7 @@ def test_export_selection_needs_a_selection(window, log_files, monkeypatch):
 def test_a_workspace_that_does_not_open_never_overwrites_the_previous_file(window, log_files, tmp_path, monkeypatch):
     from PySide6.QtWidgets import QMessageBox
 
-    from can_toolbox.canlog.workspace import Workspace, save_workspace
+    from can_toolbox.canlog.workspace import SourceEntry, Workspace, save_workspace
 
     monkeypatch.setenv("CAN_TOOLBOX_SAVE_PROMPT", "1")
     _load(window, log_files[0])
@@ -2162,7 +2165,7 @@ def test_a_workspace_that_does_not_open_never_overwrites_the_previous_file(windo
     window.save_workspace(first)
     saved = first.read_text(encoding="utf-8")
     broken = tmp_path / "b.cantoolbox.json"
-    save_workspace(broken, Workspace(log=str(tmp_path / "gone.blf"), filter="abc"))
+    save_workspace(broken, Workspace(sources=(SourceEntry(str(tmp_path / "gone.blf")),), filter="abc"))
     window.open_workspace(broken)
     assert "not found" in window.status_label.text()
     answers = []

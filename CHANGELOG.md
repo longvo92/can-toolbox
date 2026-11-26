@@ -25,7 +25,7 @@ for the procedure.
 ### Changed
 
 - **Signal names sit inside each plot**, horizontally in its top-left corner and in the colour of its curve, instead of rotated along the left axis, so long names read in full.
-- **Workspaces saved by this version use format 5** (the trace mode and display options are stored). CAN Toolbox 2.4 and older refuse to open them; this version still opens every older workspace.
+- **Workspaces saved by this version use format 6** (open logs become measurement sources; the trace mode and display options are stored). CAN Toolbox 2.4 and older refuse to open them; this version still opens every older workspace, with its active log as the only enabled source. See [docs/migration-2.5.md](docs/migration-2.5.md).
 - Long logs open and filter faster, because the fixed-position trace is built in a fraction of the time.
 - A new filter or another trace mode collapses the rows you had expanded. **←** collapses a row (or goes from a signal back to its frame) and **→** expands it.
 

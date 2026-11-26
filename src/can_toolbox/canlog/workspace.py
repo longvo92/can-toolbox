@@ -1,12 +1,13 @@
-"""Log Viewer workspaces: the log, DBCs, trace settings and plotted signals in one JSON file (Qt-free)."""
+"""Log Viewer workspaces: the measurement, DBCs, trace settings and plotted signals in one JSON file (Qt-free)."""
 
 from __future__ import annotations
 
 import json
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
+from can_toolbox.canlog.channel_map import ChannelMapSet, ChannelPair
 from can_toolbox.canlog.refs import SignalRef
 
 SUFFIX = ".cantoolbox.json"
@@ -16,8 +17,14 @@ FORMAT = "can-toolbox-workspace"
 #    (those with a DBC); older releases ignore the key.
 # 4: the trace "mode" (chronological or fixed position) is stored again. Files from 2.4 have no mode
 #    and open in fixed position.
-VERSION = 5
+# 5: trace display options and the regular-expression filter flag.
+# 6: a measurement: sources (enabled, offset, channel mapping, channels), merge mode, mapping sets.
+#    It replaces "log", "logs", "active" and "channels"; older files read as a measurement whose
+#    active log is the only enabled source.
+VERSION = 6
 TRACE_MODES = ("chronological", "fixed")
+# The values of ``measurement.MergeMode`` (that module needs the engine stack, this one must not).
+MERGE_MODES = ("date_time", "timestamp_only")
 
 
 class WorkspaceError(ValueError):
@@ -51,10 +58,23 @@ class TraceDisplay:
 
 
 @dataclass(frozen=True)
+class SourceEntry:
+    """One log of the measurement as the workspace stores it."""
+
+    path: str
+    enabled: bool = True
+    offset_ns: int = 0
+    # A name in ``Workspace.mapping_sets``; None: channels as logged.
+    mapping: str | None = None
+    # The destination channels the user chose to load; None: the default.
+    channels: tuple[int, ...] | None = None
+
+
+@dataclass(frozen=True)
 class Workspace:
-    log: str = ""
-    logs: tuple[str, ...] = ()
-    active: int = 0
+    sources: tuple[SourceEntry, ...] = ()
+    merge_mode: str = "date_time"
+    mapping_sets: tuple[ChannelMapSet, ...] = ()
     dbcs: tuple[tuple[str, int], ...] = ()
     filter: str = ""
     channel: int = 0
@@ -67,11 +87,11 @@ class Workspace:
     cursors: tuple[float, float] = (0.0, 0.0)
     measure: bool = False
     plot_mode: bool = False
-    # Channels the user chose to load, per log path; logs not listed load the default.
-    channels: tuple[tuple[str, tuple[int, ...]], ...] = ()
     display: TraceDisplay = TraceDisplay()
     # Whether the trace filter text is a regular expression (files before this had none: plain text).
     filter_regex: bool = False
+    # Remarks made while reading the file (not part of the workspace itself); the window shows them.
+    notes: tuple[str, ...] = field(default=(), compare=False)
 
 
 def _signal_data(plotted: PlottedSignal) -> dict:
@@ -111,20 +131,47 @@ def _resolve(path: str, base: Path) -> str:
     return str(candidate if candidate.is_absolute() else (base / candidate).resolve())
 
 
+def _mapping_data(mapping: ChannelMapSet) -> dict:
+    return {"name": mapping.name,
+            "pairs": [{"bus": pair.bus, "source": pair.source, "destination": pair.destination}
+                      for pair in mapping.pairs]}
+
+
+def _read_mapping_set(item: dict) -> ChannelMapSet:
+    name = str(item["name"]).strip()
+    if not name:
+        raise ValueError("a channel mapping set needs a name")
+    pairs = tuple(ChannelPair(int(pair["source"]), int(pair["destination"]), str(pair.get("bus", "CAN")))
+                  for pair in item.get("pairs", []))
+    for pair in pairs:
+        if not (1 <= pair.source <= 255 and 1 <= pair.destination <= 255):
+            raise ValueError(f"channel mapping '{name}': channels are 1-255")
+    if len({pair.source for pair in pairs}) != len(pairs):
+        raise ValueError(f"channel mapping '{name}': a source channel is mapped twice")
+    return ChannelMapSet(name, pairs)
+
+
 def save_workspace(path: Path, workspace: Workspace) -> Path:
     path = Path(path)
     base = path.resolve().parent
     data = {
         "format": FORMAT,
         "version": VERSION,
-        "log": _portable(workspace.log, base),
-        "logs": [_portable(log, base) for log in (workspace.logs or ((workspace.log,) if workspace.log else ()))],
-        "active": workspace.active,
+        "measurement": {
+            "merge_mode": workspace.merge_mode,
+            "sources": [
+                {
+                    "path": _portable(source.path, base),
+                    "enabled": source.enabled,
+                    "offset_ns": source.offset_ns,
+                    "mapping": source.mapping,
+                    "channels": None if source.channels is None else sorted(int(n) for n in source.channels),
+                }
+                for source in workspace.sources
+            ],
+            "mapping_sets": [_mapping_data(mapping) for mapping in workspace.mapping_sets],
+        },
         "dbcs": [{"path": _portable(dbc, base), "channel": channel} for dbc, channel in workspace.dbcs],
-        "channels": [
-            {"log": _portable(log, base), "channels": sorted(int(number) for number in numbers)}
-            for log, numbers in workspace.channels
-        ],
         "trace": {
             "filter": workspace.filter,
             "filter_regex": workspace.filter_regex,
@@ -160,6 +207,59 @@ def save_workspace(path: Path, workspace: Workspace) -> Path:
     return path
 
 
+def _read_measurement(data: dict, base: Path) -> tuple[tuple[SourceEntry, ...], str, tuple[ChannelMapSet, ...],
+                                                       tuple[str, ...]]:
+    """Version 6: the ``measurement`` block."""
+    block = data.get("measurement", {})
+    if not isinstance(block, dict):
+        raise TypeError("the measurement must be an object")
+    merge_mode = str(block.get("merge_mode", "date_time"))
+    if merge_mode not in MERGE_MODES:
+        raise ValueError(f"unknown merge mode {merge_mode!r}")
+    sets = tuple(_read_mapping_set(item) for item in block.get("mapping_sets", []))
+    names = [mapping.name.casefold() for mapping in sets]
+    if len(set(names)) != len(names):
+        raise ValueError("two channel mapping sets have the same name")
+    known = {mapping.name for mapping in sets}
+    sources: list[SourceEntry] = []
+    notes: list[str] = []
+    for item in block.get("sources", []):
+        file = _resolve(str(item["path"]), base)
+        if not file:
+            raise ValueError("a source has no path")
+        mapping = item.get("mapping")
+        if mapping is not None and str(mapping) not in known:
+            notes.append(f"{Path(file).name}: channel mapping '{mapping}' not found; the log opens without mapping")
+            mapping = None
+        channels = item.get("channels")
+        sources.append(SourceEntry(
+            path=file, enabled=bool(item.get("enabled", True)), offset_ns=int(item.get("offset_ns", 0)),
+            mapping=None if mapping is None else str(mapping),
+            channels=None if channels is None else tuple(sorted(int(number) for number in channels)),
+        ))
+    if len({str(Path(source.path)).casefold() for source in sources}) != len(sources):
+        raise ValueError("a log is listed twice")
+    return tuple(sources), merge_mode, sets, tuple(notes)
+
+
+def _read_old_logs(data: dict, base: Path) -> tuple[SourceEntry, ...]:
+    """Versions 1-5: ``logs`` (or the single ``log``), the ``active`` one and per-log ``channels``."""
+    # Version 1 and 2 hold a single log; version 3 holds a list.
+    logs = tuple(_resolve(str(item), base) for item in data.get("logs", []) if str(item))
+    log = _resolve(str(data.get("log", "")), base)
+    if not logs and log:
+        logs = (log,)
+    active = max(0, min(int(data.get("active", 0)), max(len(logs) - 1, 0)))
+    chosen = {
+        str(Path(_resolve(str(item["log"]), base))): tuple(sorted(int(number) for number in item["channels"]))
+        for item in data.get("channels", [])
+    }
+    return tuple(
+        SourceEntry(path=file, enabled=index == active, channels=chosen.get(str(Path(file))))
+        for index, file in enumerate(logs)
+    )
+
+
 def load_workspace(path: Path) -> Workspace:
     path = Path(path)
     base = path.resolve().parent
@@ -172,13 +272,10 @@ def load_workspace(path: Path) -> Workspace:
     if int(data.get("version", 0)) > VERSION:
         raise WorkspaceError(f"{path.name} was saved by a newer CAN Toolbox (version {data.get('version')})")
     try:
-        # Version 1 and 2 hold a single log; version 3 holds a list.
-        logs = tuple(_resolve(str(item), base) for item in data.get("logs", []) if str(item))
-        log = _resolve(str(data.get("log", "")), base)
-        if not logs and log:
-            logs = (log,)
-        if logs and not log:
-            log = logs[0]
+        if int(data.get("version", 0)) >= 6:
+            sources, merge_mode, mapping_sets, notes = _read_measurement(data, base)
+        else:
+            sources, merge_mode, mapping_sets, notes = _read_old_logs(data, base), "date_time", (), ()
         trace = data.get("trace", {})
         graph = data.get("graph", {})
         # An unknown or missing mode (a file from 2.4) opens in fixed position.
@@ -195,9 +292,9 @@ def load_workspace(path: Path) -> Workspace:
             symbolic=shown.get("values", "symbolic") != "numeric",
         )
         return Workspace(
-            log=log,
-            logs=logs,
-            active=max(0, min(int(data.get("active", 0)), max(len(logs) - 1, 0))),
+            sources=sources,
+            merge_mode=merge_mode,
+            mapping_sets=mapping_sets,
             dbcs=tuple((_resolve(str(item["path"]), base), int(item.get("channel", 0))) for item in data.get("dbcs", [])),
             filter=str(trace.get("filter", "")),
             filter_regex=bool(trace.get("filter_regex", False)),
@@ -218,11 +315,8 @@ def load_workspace(path: Path) -> Workspace:
             cursors=tuple((cursors + [0.0, 0.0])[:2]),
             measure=bool(graph.get("measure", False)),
             plot_mode=bool(graph.get("plot_mode", False)),
-            channels=tuple(
-                (_resolve(str(item["log"]), base), tuple(sorted(int(number) for number in item["channels"])))
-                for item in data.get("channels", [])
-            ),
             display=display,
+            notes=notes,
         )
     except (KeyError, TypeError, ValueError) as exc:
         raise WorkspaceError(f"Workspace {path.name} has an invalid entry: {exc}") from exc

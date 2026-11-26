@@ -315,6 +315,7 @@ SHELL_VI = {
     "Cannot save the workspace: {error}": "Không lưu được workspace: {error}",
     "Cannot open the workspace: {error}": "Không mở được workspace: {error}",
     "The workspace log was not found: {path}": "Không tìm thấy log của workspace: {path}",
+    "Not found: {paths}": "Không tìm thấy: {paths}",
     "Workspace opened; not found in this log: {signals}": "Đã mở workspace; không có trong log này: {signals}",
     "Graph": "Đồ thị",
     "Folder": "Thư mục",

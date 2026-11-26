@@ -103,6 +103,10 @@ class LogSet(QObject):
         super().__init__(parent)
         self.entries: list[LogEntry] = []
         self._active: LogEntry | None = None
+        # How enabled sources are merged (a ``MergeMode`` value) and the channel mapping sets
+        # (``ChannelMapSet``) the sources refer to by name; both belong to the workspace.
+        self.merge_mode = "date_time"
+        self.mapping_sets: list = []
 
     # -- reading -------------------------------------------------------------------
 
@@ -179,9 +183,10 @@ class LogSet(QObject):
 
     def measurement(self):
         """The open logs as a :class:`~can_toolbox.canlog.measurement.Measurement`."""
-        from can_toolbox.canlog.measurement import Measurement, Source
+        from can_toolbox.canlog.measurement import Measurement, MergeMode, Source
 
-        return Measurement(tuple(Source(entry.log, entry.enabled, entry.offset_ns) for entry in self.entries))
+        return Measurement(tuple(Source(entry.log, entry.enabled, entry.offset_ns) for entry in self.entries),
+                           MergeMode(self.merge_mode))
 
     def set_database(self, database) -> None:
         """One database for every log; each view decodes its own frames with it."""

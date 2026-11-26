@@ -817,8 +817,7 @@ class LogViewerWindow(QMainWindow):
         self._loading_dbcs = list(self.dbc_assignments)
         log_path = Path(self.log_path)
         channels = self.channels_for(self.log_path)
-        known = self.logs.find(self.log_path)
-        offset_ns = known.offset_ns if known is not None else 0
+        offset_ns = self._source_offset(self.log_path)
         self.worker = Task(lambda task: load_view(log_path, assignments, task, channels=channels, offset_ns=offset_ns))
         self.worker.progress.connect(self.progress.setValue)
         self.worker.succeeded.connect(self._on_loaded)
@@ -831,6 +830,17 @@ class LogViewerWindow(QMainWindow):
         self.worker.start()
         self.busy_changed.emit(True)
         self._set_controls_enabled()
+
+    def _source_offset(self, path: str) -> int:
+        """The offset of a log: the open source's, or the one a workspace being opened gives it."""
+        known = self.logs.find(path)
+        if known is not None:
+            return known.offset_ns
+        pending = self._pending_workspace
+        for source in pending.sources if pending is not None else ():
+            if str(Path(source.path)) == str(Path(path)):
+                return source.offset_ns
+        return 0
 
     def channels_for(self, path: str) -> frozenset[int] | None:
         """Channels to load for ``path``: the user's choice, else those with a DBC (``None`` = all)."""
@@ -1132,14 +1142,20 @@ class LogViewerWindow(QMainWindow):
     # -- workspace -----------------------------------------------------------------
 
     def current_workspace(self):
-        from can_toolbox.canlog.workspace import Workspace
+        from can_toolbox.canlog.workspace import SourceEntry, Workspace
 
-        active = self.logs.active
         drawn = set(self.signals.visible_entries())
         return Workspace(
-            log=self.log_path,
-            logs=tuple(self.logs.paths()),
-            active=self.logs.index_of(active) if active is not None else 0,
+            sources=tuple(
+                SourceEntry(
+                    path=entry.path, enabled=entry.enabled, offset_ns=entry.offset_ns, mapping=entry.mapping,
+                    channels=(tuple(sorted(self.channel_choices[str(Path(entry.path))]))
+                              if str(Path(entry.path)) in self.channel_choices else None),
+                )
+                for entry in self.logs
+            ),
+            merge_mode=self.logs.merge_mode,
+            mapping_sets=tuple(self.logs.mapping_sets),
             dbcs=tuple(self.dbc_assignments),
             filter=self.filters.filter_input.text(),
             channel=int(self.filters.channel_input.currentData() or 0),
@@ -1155,10 +1171,6 @@ class LogViewerWindow(QMainWindow):
             cursors=tuple(self.graph.cursor_time),
             measure=self.graph.measuring,
             plot_mode=self.signal_panel.plot_mode,
-            channels=tuple(
-                (entry.path, tuple(sorted(self.channel_choices[str(Path(entry.path))])))
-                for entry in self.logs if str(Path(entry.path)) in self.channel_choices
-            ),
             display=self.model.display,
             filter_regex=self.filters.filter_regex(),
         )
@@ -1228,6 +1240,8 @@ class LogViewerWindow(QMainWindow):
         self.signals.clear()
         self.signal_panel.set_plot_mode(False, [])
         self.logs.clear()
+        self.logs.merge_mode = "date_time"
+        self.logs.mapping_sets = []
         self.dbc_assignments = []
         self._save_assignments()
         self.channel_choices = {}
@@ -1298,22 +1312,39 @@ class LogViewerWindow(QMainWindow):
         self._workspace_path = None
         self.dbc_assignments = list(workspace.dbcs)
         self._save_assignments()
-        self.channel_choices = {str(Path(log)): frozenset(numbers) for log, numbers in workspace.channels}
+        self.channel_choices = {str(Path(source.path)): frozenset(source.channels)
+                                for source in workspace.sources if source.channels is not None}
         self.filters.restore_display_modes(workspace.mode, workspace.time)
         self._set_display(workspace.display)
-        if not workspace.log or not Path(workspace.log).is_file():
+        present = [source for source in workspace.sources if Path(source.path).is_file()]
+        if not present:
             self._update_file_label()
-            self._set_status("The workspace log was not found: {path}", path=workspace.log)
+            first = workspace.sources[0].path if workspace.sources else ""
+            self._set_status("The workspace log was not found: {path}", path=first)
             return
+        missing = [source.path for source in workspace.sources if source not in present]
+        if missing:
+            self._set_status("Not found: {paths}", paths=", ".join(missing))
         self._pending_workspace = workspace
         self._pending_workspace_path = path
         self.logs.clear()
-        self.open_logs(workspace.logs or (workspace.log,))
+        self.logs.merge_mode = workspace.merge_mode
+        self.logs.mapping_sets = list(workspace.mapping_sets)
+        self.open_logs([source.path for source in present])
 
     def _apply_workspace(self, workspace) -> None:
         """Restore trace settings, the signal list and the cursors once the logs are loaded."""
-        if workspace.logs and workspace.active < len(self.logs):
-            self.logs.set_active(self.logs.entries[workspace.active])
+        by_path = {str(Path(entry.path)): entry for entry in self.logs}
+        for source in workspace.sources:
+            entry = by_path.get(str(Path(source.path)))
+            if entry is not None:
+                entry.offset_ns, entry.mapping = source.offset_ns, source.mapping
+        # One source is shown at a time for now: the first enabled one (the log that was active).
+        shown = next((by_path.get(str(Path(source.path))) for source in workspace.sources if source.enabled), None)
+        if shown is not None:
+            self.logs.set_active(shown)
+        for note in workspace.notes:
+            self._add_session_note(note)
         self.filters.restore_filters(workspace.filter, workspace.channel, workspace.direction, workspace.errors,
                                      workspace.filter_regex)
         self._apply_filter()
