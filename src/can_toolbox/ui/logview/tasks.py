@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import threading
 from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -58,16 +59,23 @@ def decode_series(source, refs, task: Task | None = None) -> tuple[dict, dict]:
     return decoded, errors
 
 
-def load_view(path: Path, assignments, task: Task | None = None, *, channels=None):
-    """Read a log (only ``channels`` when given), sort it and attach DBCs."""
+@dataclass(frozen=True, eq=False)
+class LoadedLog:
+    """One log as read (``log``, logged channel numbers) and the view the window shows of it."""
+
+    log: Any  # LogFile
+    view: Any  # LogView
+
+
+def load_view(path: Path, assignments, task: Task | None = None, *, channels=None, channel_map=None,
+              offset_ns: int = 0) -> LoadedLog:
+    """Read a log (only ``channels``, as logged, when given), shift and map it, sort it and attach DBCs."""
     from can_toolbox.canlog import open_log
     from can_toolbox.canlog.database import LogDatabase
+    from can_toolbox.canlog.measurement import Measurement, Source
     from can_toolbox.canlog.view import LogView
 
-    log = open_log(
-        path,
-        progress=task.report if task else None,
-        cancel=task.cancelled.is_set if task else None,
-        channels=channels,
-    )
-    return LogView(log, LogDatabase.load(assignments))
+    cancel = task.cancelled.is_set if task else None
+    log = open_log(path, progress=task.report if task else None, cancel=cancel, channels=channels)
+    built = Measurement((Source(log, True, offset_ns, channel_map),)).build(cancel=cancel)
+    return LoadedLog(log, LogView(built, LogDatabase.load(assignments)))

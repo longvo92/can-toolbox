@@ -817,7 +817,9 @@ class LogViewerWindow(QMainWindow):
         self._loading_dbcs = list(self.dbc_assignments)
         log_path = Path(self.log_path)
         channels = self.channels_for(self.log_path)
-        self.worker = Task(lambda task: load_view(log_path, assignments, task, channels=channels))
+        known = self.logs.find(self.log_path)
+        offset_ns = known.offset_ns if known is not None else 0
+        self.worker = Task(lambda task: load_view(log_path, assignments, task, channels=channels, offset_ns=offset_ns))
         self.worker.progress.connect(self.progress.setValue)
         self.worker.succeeded.connect(self._on_loaded)
         self.worker.failed.connect(self._on_failed)
@@ -839,7 +841,7 @@ class LogViewerWindow(QMainWindow):
         """Ask which channels of one log to load, then load them."""
         if entry is None or self.is_busy():
             return
-        log = entry.view.log
+        log = entry.log
         counts = dict(log.channel_counts) or {channel: len(entry.view.frames) for channel in entry.channels()}
         dialog = ChannelDialog(self, self._binder, entry.name, counts, log.channels,
                                default_channels(self.dbc_assignments))
@@ -858,10 +860,11 @@ class LogViewerWindow(QMainWindow):
             self.channel_choices.pop(key, None)
         else:
             self.channel_choices[key] = frozenset(choice)
-        if self.channels_for(entry.path) != entry.view.log.channels:
+        if self.channels_for(entry.path) != entry.log.channels:
             self.open_log(entry.path)
 
-    def _on_loaded(self, view) -> None:
+    def _on_loaded(self, loaded) -> None:
+        view = loaded.view
         if self.logs.active is not None:
             # The window binds the active log again below; it keeps its zoom and
             # cursors whether it or another log was (re)loaded.
@@ -872,9 +875,9 @@ class LogViewerWindow(QMainWindow):
             from can_toolbox.canlog.database import LogDatabase
 
             view.set_database(LogDatabase.load(self._assignments()))
-            if self.channels_for(self.log_path) != view.log.channels and self.log_path not in self._queue:
+            if self.channels_for(self.log_path) != loaded.log.channels and self.log_path not in self._queue:
                 self._queue.insert(0, self.log_path)
-        self.logs.add(self.log_path, view)
+        self.logs.add(self.log_path, loaded)
         self._settings.setValue(SETTINGS_PREFIX + "last_logs", json.dumps(self.logs.paths()))
         # A reload of the log already shown changes no active entry, so bind again here.
         self._show_active_log()
@@ -884,7 +887,7 @@ class LogViewerWindow(QMainWindow):
             self._apply_workspace(workspace)
             self._workspace_path = path
             self._mark_clean()
-        if view.log.warnings or view.database.errors:
+        if loaded.log.warnings or view.database.errors:
             self.open_panel(self.info_dock)
 
     def _show_active_log(self) -> None:
@@ -995,9 +998,10 @@ class LogViewerWindow(QMainWindow):
     def _show_info(self) -> None:
         view = self.view
         frames = view.frames
+        log = self.logs.active.log
         lines = [
-            f"{self._tr('File')}: {view.log.path}",
-            f"{self._tr('Format')}: {view.log.format}",
+            f"{self._tr('File')}: {log.path}",
+            f"{self._tr('Format')}: {log.format}",
             f"{self._tr('Frames')}: {len(frames):,}",
             f"{self._tr('Memory')}: {frames.nbytes / 1e6:.1f} MB",
         ]
@@ -1007,7 +1011,7 @@ class LogViewerWindow(QMainWindow):
         for assignment in view.database.assignments:
             scope = self._tr("All channels") if not assignment.channel else f"CAN {assignment.channel}"
             lines.append(f"DBC [{scope}]: {Path(assignment.path).name}  ({assignment.path})")
-        if view.log.channels is not None and self.logs.active is not None:
+        if log.channels is not None:
             lines.append(f"{self._tr('Channels')}: {self.logs.active.channel_summary()}")
         lines += [f"[!] {warning}" for warning in view.log.warnings]
         lines += [f"[DBC] {error}" for error in view.database.errors]
@@ -1041,7 +1045,7 @@ class LogViewerWindow(QMainWindow):
         self._show_info()
         self._reset_signals()
         # A log loaded with the channels that have a DBC follows a new DBC set.
-        stale = [entry.path for entry in self.logs if self.channels_for(entry.path) != entry.view.log.channels]
+        stale = [entry.path for entry in self.logs if self.channels_for(entry.path) != entry.log.channels]
         self.open_logs(stale)
 
     # -- export --------------------------------------------------------------------

@@ -1203,7 +1203,7 @@ def test_a_log_loads_only_the_channels_that_have_a_dbc(window, log_files, tmp_pa
     assert entry.is_channel_subset() and entry.channel_summary() == "1 / 2"
     assert "channels 1 / 2 loaded" in window.status_label.text()
     assert "Channels: 1 / 2" in window.info.toPlainText()
-    assert window.view.log.channel_counts == {1: 41, 2: 40}
+    assert window.logs.active.log.channel_counts == {1: 41, 2: 40}
 
     window.set_channel_choice(entry, frozenset({1, 2}))
     wait_until(lambda: not window.is_busy() and len(window.view.frames) == 81)
@@ -1313,7 +1313,7 @@ def test_a_log_reopens_with_another_channel_choice_from_the_file(window, log_fil
     assert set(window.view.frames.channel.tolist()) == {2}
     window.set_channel_choice(window.logs.active, frozenset({1, 2}))
     wait_until(lambda: not window.is_busy() and len(window.view.frames) == 81)
-    assert window.view.log.channel_counts == {1: 41, 2: 40}
+    assert window.logs.active.log.channel_counts == {1: 41, 2: 40}
 
 
 def _fake_cache(root):
@@ -1391,7 +1391,7 @@ def test_a_dbc_change_during_a_load_reaches_that_log(window, log_files):
     window._queue.clear()
     _scope_dbc(window, log_files, 0)
     wait_until(lambda: not window.is_busy() and window.view is not None and len(window.view.frames) == 81)
-    assert window.view.log.channels is None
+    assert window.logs.active.log.channels is None
 
 
 def test_closing_waits_for_a_running_warm_up(window, monkeypatch, app):
@@ -2210,3 +2210,20 @@ def test_an_invalid_regex_in_a_workspace_does_not_keep_the_previous_filter(windo
     window.filters.restore_filters("(", 0, "all", True, True)
     assert window.filters.filter_input.property("invalid")
     assert not window.filters.current_filter().query
+
+
+def test_open_logs_are_sources_of_one_measurement_with_one_enabled(window, log_files, tmp_path):
+    import shutil
+
+    _load(window, log_files[0])
+    second = tmp_path / "second.blf"
+    shutil.copy(log_files[0], second)
+    window.open_log(str(second))
+    wait_until(lambda: len(window.logs) == 2 and not window.is_busy() and not window.is_decoding())
+    first, last = window.logs.entries
+    assert (first.enabled, last.enabled) == (False, True) and window.logs.active is last
+    measurement = window.logs.measurement()
+    assert measurement.enabled() == (1,) and [source.log for source in measurement.sources] == [first.log, last.log]
+    window.logs.set_active(first)
+    assert window.logs.measurement().enabled() == (0,) and (first.enabled, last.enabled) == (True, False)
+    assert window.view.frames is first.log.frames  # one enabled source is shown as read

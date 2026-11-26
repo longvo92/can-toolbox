@@ -9,20 +9,15 @@ from PySide6.QtCore import QObject, Signal
 
 
 @dataclass(eq=False)
-class LogEntry:
-    """One open log: its frames, the signals decoded from it and what it costs."""
+class ViewState:
+    """What the window shows of some frames: the view, the signals decoded from it, the graph's zoom."""
 
-    path: str
     view: object  # LogView
     source: object | None = None  # SignalSource, created on first use
     series: dict = field(default_factory=dict)  # SignalRef -> SignalSeries | None
-    # What the graph showed when another log became active or this one was reloaded:
+    # What the graph showed when another view became active or this one was rebuilt:
     # x-range and cursors.
     graph_state: tuple | None = None
-
-    @property
-    def name(self) -> str:
-        return Path(self.path).name
 
     @property
     def frames(self) -> int:
@@ -41,23 +36,8 @@ class LogEntry:
 
         return [int(channel) for channel in np.unique(self.view.frames.channel) if channel]
 
-    def file_channels(self) -> list[int]:
-        """Bus channels the file holds, loaded or not."""
-        counts = getattr(self.view.log, "channel_counts", None) or {}
-        return sorted(number for number in counts if number) or self.channels()
-
-    def is_channel_subset(self) -> bool:
-        return getattr(self.view.log, "channels", None) is not None and self.channels() != self.file_channels()
-
-    def channel_summary(self) -> str:
-        """``1, 3`` when every channel is loaded, ``1, 3 of 6`` when some were left out."""
-        loaded = ", ".join(str(channel) for channel in self.channels()) or "-"
-        if not self.is_channel_subset():
-            return loaded
-        return f"{loaded} / {len(self.file_channels())}"
-
     def signal_source(self):
-        """Decode signals of this log; one source per log, kept for its lifetime."""
+        """Decode signals of this view; kept for its lifetime."""
         if self.source is None:
             from can_toolbox.canlog.signals import SignalSource
 
@@ -75,11 +55,43 @@ class LogEntry:
         self.series.clear()
 
 
+@dataclass(eq=False, kw_only=True)
+class LogEntry(ViewState):
+    """One open log, a source of the measurement: the file as read, whether it is enabled, its offset."""
+
+    path: str
+    log: object  # LogFile: the frames with the channel numbers as logged
+    enabled: bool = False
+    offset_ns: int = 0
+    # Name of the channel mapping set applied to this log; None: channels as logged.
+    mapping: str | None = None
+
+    @property
+    def name(self) -> str:
+        return Path(self.path).name
+
+    def file_channels(self) -> list[int]:
+        """Bus channels the file holds, loaded or not."""
+        counts = getattr(self.log, "channel_counts", None) or {}
+        return sorted(number for number in counts if number) or self.channels()
+
+    def is_channel_subset(self) -> bool:
+        return getattr(self.log, "channels", None) is not None and self.channels() != self.file_channels()
+
+    def channel_summary(self) -> str:
+        """``1, 3`` when every channel is loaded, ``1, 3 of 6`` when some were left out."""
+        loaded = ", ".join(str(channel) for channel in self.channels()) or "-"
+        if not self.is_channel_subset():
+            return loaded
+        return f"{loaded} / {len(self.file_channels())}"
+
+
 class LogSet(QObject):
     """Every open log, in the order they were opened, and the active one.
 
-    ``changed`` fires when the list changes, ``active_changed`` when the window
-    should show a different log.
+    Each log is a source of one measurement. For now one source is enabled at a time: the active
+    log, which the trace, the graph and the status bar show. ``changed`` fires when the list
+    changes, ``active_changed`` when the window should show a different log.
     """
 
     changed = Signal()
@@ -116,18 +128,19 @@ class LogSet(QObject):
 
     # -- editing -------------------------------------------------------------------
 
-    def add(self, path: str, view) -> LogEntry:
-        """Add a log and make it active, or replace the frames of one already open.
+    def add(self, path: str, loaded) -> LogEntry:
+        """Add a log (a ``LoadedLog``) and make it active, or replace the frames of one already open.
 
         A replaced log (a reload) keeps whichever log is active, so reloading
         several logs in a row does not leave the last one on screen.
         """
         entry = self.find(path)
         if entry is not None:
-            entry.set_view(view)
+            entry.log = loaded.log
+            entry.set_view(loaded.view)
             self.changed.emit()
             return entry
-        entry = LogEntry(str(Path(path)), view)
+        entry = LogEntry(view=loaded.view, path=str(Path(path)), log=loaded.log)
         self.entries.append(entry)
         self.changed.emit()
         self.set_active(entry)
@@ -160,7 +173,15 @@ class LogSet(QObject):
             return
         self.active_changing.emit()
         self._active = entry
+        for candidate in self.entries:
+            candidate.enabled = candidate is entry
         self.active_changed.emit()
+
+    def measurement(self):
+        """The open logs as a :class:`~can_toolbox.canlog.measurement.Measurement`."""
+        from can_toolbox.canlog.measurement import Measurement, Source
+
+        return Measurement(tuple(Source(entry.log, entry.enabled, entry.offset_ns) for entry in self.entries))
 
     def set_database(self, database) -> None:
         """One database for every log; each view decodes its own frames with it."""
