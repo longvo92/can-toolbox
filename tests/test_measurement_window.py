@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 import pytest
 
@@ -204,3 +205,161 @@ def test_the_workspace_keeps_enabled_logs_offsets_and_merge_mode(window, log_fil
         other._mark_clean()
         other.close()
         other.deleteLater()
+
+
+def test_the_source_column_names_the_file_of_each_frame_and_copy_follows_the_visible_columns(window, log_files, tmp_path):  # noqa: F811
+    from can_toolbox.ui.logview.trace import SOURCE_COLUMN
+
+    first, second = _two_logs(window, log_files, tmp_path)
+    assert window.trace.isColumnHidden(SOURCE_COLUMN)  # hidden until asked for
+    window.filters.mode_input.setCurrentIndex(window.filters.mode_input.findData("chronological"))
+    _settled(window)
+    names = {window.model.index(row, SOURCE_COLUMN).data() for row in range(window.model.rowCount())}
+    assert names == {"drive.blf", "other.blf"}
+    assert "Source" not in window.model.copy_text([0], window.trace.visible_columns()).splitlines()[0]
+
+    window.set_trace_column_visible(SOURCE_COLUMN, True)
+    header = window.model.copy_text([0], window.trace.visible_columns()).splitlines()
+    assert header[0].endswith("Source") and header[1].split("\t")[-1] in names
+    assert json.loads(window._settings.value("logview/trace/columns", type=str)) == []
+    window.set_trace_column_visible(SOURCE_COLUMN, False)
+    assert json.loads(window._settings.value("logview/trace/columns", type=str)) == ["Source"]
+
+
+def test_the_source_filter_appears_with_two_logs_and_keeps_one_of_them(window, log_files, tmp_path):  # noqa: F811
+    _load(window, log_files[0])
+    assert window.filters.source_input.isHidden()
+    first, second = _two_logs(window, log_files, tmp_path)
+    combo = window.filters.source_input
+    assert not combo.isHidden() and [combo.itemText(i) for i in range(combo.count())] == [
+        "All", "drive.blf", "other.blf"]
+
+    combo.setCurrentIndex(combo.findData(1))
+    _settled(window)
+    assert window.filters.current_filter().sources == frozenset({1})
+    assert window.view.rows is not None and len(window.view.rows) == len(second.log.frames)
+
+    window.set_source_offset(second, 1_000_000_000)  # the merged view is built again
+    _settled(window)
+    assert combo.currentData() == 1 and len(window.view.rows) == len(second.log.frames)
+
+    window.set_source_enabled(second, False)
+    _settled(window)
+    assert combo.isHidden() and window.filters.current_filter().sources == frozenset()
+
+
+def _folder_of_logs(tmp_path):
+    """``logs/``: three readable logs (starting 20, 0 and 10 s after the epoch), a corrupt one and a note."""
+    folder = tmp_path / "logs"
+    folder.mkdir()
+    for name, offset in (("a_last.blf", 20), ("b_first.blf", 0), ("c_middle.blf", 10)):
+        _write_blf(folder / name, EPOCH + offset, channel=offset // 10)
+    (folder / "broken.blf").write_bytes(b"this is not a blf file")
+    (folder / "notes.txt").write_text("not a log", encoding="utf-8")
+    return folder
+
+
+def _answer_folder_dialog(monkeypatch, folder, recursive=False):
+    from PySide6.QtWidgets import QDialog
+
+    from can_toolbox.ui.logview import dialogs
+
+    def run(self):
+        self.folder_input.setText(str(folder))
+        self.subfolders_input.setChecked(recursive)
+        return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(dialogs.AddFolderDialog, "exec", run)
+
+
+def test_the_add_folder_dialog_counts_the_logs_and_warns_about_a_lot_of_data(window, tmp_path, monkeypatch):  # noqa: F811
+    from can_toolbox.ui.logview import dialogs
+
+    folder = _folder_of_logs(tmp_path)
+    (folder / "deeper").mkdir()
+    _write_blf(folder / "deeper" / "inner.blf", EPOCH + 30)
+    dialog = dialogs.AddFolderDialog(window, window._binder)
+    try:
+        assert not dialog.ok_button.isEnabled() and not dialog.recursive()
+        dialog.folder_input.setText(str(folder))
+        assert dialog.summary_label.text().startswith("4 log files,") and dialog.ok_button.isEnabled()
+        assert [path.name for path in dialog.files()] == ["a_last.blf", "b_first.blf", "broken.blf", "c_middle.blf"]
+        assert not dialog.warning_label.text()
+        dialog.subfolders_input.setChecked(True)
+        assert dialog.summary_label.text().startswith("5 log files,")
+        monkeypatch.setattr(dialogs, "FOLDER_WARN_FILES", 4)
+        dialog._rescan()
+        assert dialog.warning_label.text()
+        dialog.folder_input.setText(str(tmp_path / "missing"))
+        assert not dialog.ok_button.isEnabled() and dialog.summary_label.text() == "Not a folder."
+        (tmp_path / "empty").mkdir()
+        dialog.folder_input.setText(str(tmp_path / "empty"))
+        assert dialog.summary_label.text() == "No log files in this folder." and not dialog.ok_button.isEnabled()
+    finally:
+        dialog.deleteLater()
+
+
+def test_add_folder_adds_every_readable_log_in_start_order_and_reports_the_broken_one(window, log_files, tmp_path, monkeypatch):  # noqa: F811
+    folder = _folder_of_logs(tmp_path)
+    _answer_folder_dialog(monkeypatch, folder)
+    window.add_folder_action.trigger()
+    wait_until(lambda: not window.is_busy() and len(window.logs) == 3)
+    _settled(window)
+    assert [entry.name for entry in window.logs] == ["b_first.blf", "c_middle.blf", "a_last.blf"]
+    assert all(entry.enabled for entry in window.logs) and window.logs.merging
+    assert len(window.view.frames) == 30
+    assert "Added 3 logs" in window.status_label.text() and "1 could not be read" in window.status_label.text()
+    info = window.info.toPlainText()
+    assert "[!] Could not read" in info and "broken.blf" in info
+    assert [entry.path for entry in window.logs] == sorted((entry.path for entry in window.logs),
+                                                           key=lambda p: {"b_first.blf": 0, "c_middle.blf": 1,
+                                                                          "a_last.blf": 2}[Path(p).name])
+    # The trace follows the new order: the Source filter lists the logs the way they were sorted.
+    combo = window.filters.source_input
+    assert [combo.itemText(i) for i in range(combo.count())] == ["All", "b_first.blf", "c_middle.blf", "a_last.blf"]
+
+
+def test_add_folder_keeps_the_logs_already_open_and_includes_subfolders_on_request(window, log_files, tmp_path, monkeypatch):  # noqa: F811
+    folder = _folder_of_logs(tmp_path)
+    (folder / "deeper").mkdir()
+    _write_blf(folder / "deeper" / "inner.blf", EPOCH + 30, channel=5)
+    _load(window, log_files[0])
+    _answer_folder_dialog(monkeypatch, folder, recursive=True)
+    window.add_folder_action.trigger()
+    wait_until(lambda: not window.is_busy() and len(window.logs) == 5)
+    _settled(window)
+    assert window.logs.entries[0].name == "drive.blf" and window.logs.entries[0].enabled
+    assert [entry.name for entry in window.logs][1:] == ["b_first.blf", "c_middle.blf", "a_last.blf", "inner.blf"]
+    assert window.logs.merging and len(window.logs.enabled_entries()) == 5
+
+    window.add_folder_action.trigger()  # the same folder again: nothing new, nothing breaks
+    _settled(window)
+    assert len(window.logs) == 5
+
+
+def test_a_dropped_folder_is_accepted_and_opens_the_add_folder_dialog(window, log_files, tmp_path, monkeypatch):  # noqa: F811
+    from PySide6.QtCore import QMimeData, QPoint, QPointF, Qt, QUrl
+    from PySide6.QtGui import QDragEnterEvent, QDropEvent
+
+    folder = _folder_of_logs(tmp_path)
+    mime = QMimeData()
+    mime.setUrls([QUrl.fromLocalFile(str(folder))])
+    enter = QDragEnterEvent(QPoint(5, 5), Qt.DropAction.CopyAction, mime, Qt.MouseButton.LeftButton,
+                            Qt.KeyboardModifier.NoModifier)
+    enter.ignore()
+    window.dragEnterEvent(enter)
+    assert enter.isAccepted()
+
+    elsewhere = QMimeData()
+    elsewhere.setUrls([QUrl.fromLocalFile(str(folder / "notes.txt"))])
+    refused = QDragEnterEvent(QPoint(5, 5), Qt.DropAction.CopyAction, elsewhere, Qt.MouseButton.LeftButton,
+                              Qt.KeyboardModifier.NoModifier)
+    window.dragEnterEvent(refused)
+    assert not refused.isAccepted()
+
+    _answer_folder_dialog(monkeypatch, folder)
+    window.dropEvent(QDropEvent(QPointF(5, 5), Qt.DropAction.CopyAction, mime, Qt.MouseButton.LeftButton,
+                                Qt.KeyboardModifier.NoModifier))
+    wait_until(lambda: not window.is_busy() and len(window.logs) == 3)
+    _settled(window)
+    assert len(window.logs) == 3 and window.logs.merging

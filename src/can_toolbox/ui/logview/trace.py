@@ -17,9 +17,11 @@ from can_toolbox.canlog.workspace import TraceDisplay
 from can_toolbox.ui import theme as app_theme
 from can_toolbox.ui.logview.trace_layout import TraceLayout
 
-COLUMNS = ("Time", "Chn", "ID", "Name", "Dir", "Type", "DLC", "Data")
+COLUMNS = ("Time", "Chn", "ID", "Name", "Dir", "Type", "DLC", "Data", "Source")
 NAME_COLUMN = 3
 DATA_COLUMN = 7
+# The file a frame came from; shown on request, since it only says something when logs are merged.
+SOURCE_COLUMN = 8
 # Column 0 of a top-level row answers this role for the delegate: None for a frame without signals,
 # False for one that can be expanded, True for one that is.
 EXPAND_ROLE = Qt.ItemDataRole.UserRole + 1
@@ -64,6 +66,8 @@ class TraceModel(QAbstractTableModel):
         self.time_digits = 6
         self.display = TraceDisplay()
         self.headers = list(COLUMNS)
+        # Names of the measurement sources, indexed like ``LogView.source_of``.
+        self.source_names: list[str] = []
         self._mono = QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont)
         self._layout = TraceLayout()
         self._decoded: dict[int, list] = {}
@@ -401,7 +405,7 @@ class TraceModel(QAbstractTableModel):
             if column or not self.has_signals(position):
                 return None
             return self._layout.is_expanded(position)
-        if not present and role == Qt.ItemDataRole.DisplayRole and column in (0, 4, 5, 6, 7):
+        if not present and role == Qt.ItemDataRole.DisplayRole and column in (0, 4, 5, 6, 7, SOURCE_COLUMN):
             return ""  # the message has not appeared yet at the cursor
         if not present and role == Qt.ItemDataRole.ForegroundRole:
             return QColor(app_theme.current_theme().disabled_text)
@@ -424,6 +428,8 @@ class TraceModel(QAbstractTableModel):
                 return str(int(frames.dlc[row]))
             if column == DATA_COLUMN:
                 return self._data_text(frames.data(row))
+            if column == SOURCE_COLUMN:
+                return self._source_text(row)
         elif role == Qt.ItemDataRole.FontRole and column in (0, 2, DATA_COLUMN):
             return self._mono
         elif role == Qt.ItemDataRole.ForegroundRole:
@@ -437,6 +443,10 @@ class TraceModel(QAbstractTableModel):
         elif role == Qt.ItemDataRole.ToolTipRole and column == NAME_COLUMN and not flags & FLAG_ERROR:
             return self.message_comment(position) or None
         return None
+
+    def _source_text(self, row: int) -> str:
+        index = self.view.source_of(row)
+        return self.source_names[index] if 0 <= index < len(self.source_names) else ""
 
     def _signal_data(self, position: int, child: int, column: int, role):
         """One decoded signal of the frame above it: the name and its value."""

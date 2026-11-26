@@ -32,10 +32,11 @@ from PySide6.QtWidgets import (
 
 from can_toolbox.ui import theme as app_theme
 from can_toolbox.ui.logview.signal_tree import SignalTree
-from can_toolbox.ui.logview.trace import EXPAND_ROLE, NAME_COLUMN
+from can_toolbox.ui.logview.trace import DATA_COLUMN, EXPAND_ROLE, NAME_COLUMN, SOURCE_COLUMN
 from can_toolbox.ui.widgets import NoWheelComboBox, TextBinder, mark_invalid, regex_toggle
 
 TRACE_REGEX_KEY = "logview/trace/filter_regex"
+TRACE_COLUMNS_KEY = "logview/trace/columns"
 BROWSER_REGEX_KEY = "logview/browser/search_regex"
 BROWSER_COLUMNS_KEY = "logview/browser/columns"
 
@@ -223,10 +224,13 @@ def build_trace_view(model) -> TraceView:
     vertical.setSectionResizeMode(QHeaderView.ResizeMode.Fixed)  # millions of rows: never measure them
     vertical.setDefaultSectionSize(trace.fontMetrics().height() + 6)
     header = trace.horizontalHeader()
-    header.setStretchLastSection(True)
+    # The data column takes the width that is left; the Source column, when shown, sits after it.
+    header.setStretchLastSection(False)
+    header.setSectionResizeMode(DATA_COLUMN, QHeaderView.ResizeMode.Stretch)
     header.setHighlightSections(False)
-    for column, width in enumerate((150, 44, 90, 200, 56, 90, 40)):
+    for column, width in enumerate((150, 44, 90, 200, 56, 90, 40, 100, 140)):
         header.resizeSection(column, width)
+    trace.setColumnHidden(SOURCE_COLUMN, True)
     return trace
 
 
@@ -299,6 +303,7 @@ class FilterBar(QWidget):
         if settings is not None:
             self.regex_button.setChecked(settings.value(TRACE_REGEX_KEY, False, type=bool))
         self.channel_input = NoWheelComboBox()
+        self.source_input = NoWheelComboBox()
         self.direction_input = NoWheelComboBox()
         for key, value in (("All", "all"), ("Rx", "rx"), ("Tx", "tx")):
             self.direction_input.addItem(key, value)
@@ -340,6 +345,8 @@ class FilterBar(QWidget):
         self._add_labeled(layout, "Filter", self.filter_input, 3, labelled=False)
         layout.addWidget(self.regex_button)
         self._add_labeled(layout, "Channel", self.channel_input)
+        self.source_label = self._add_labeled(layout, "Source", self.source_input)
+        self.populate_sources([])
         self._add_labeled(layout, "Direction", self.direction_input)
         layout.addWidget(self.errors_input)
         layout.addSpacing(8)
@@ -357,7 +364,7 @@ class FilterBar(QWidget):
         self.filter_input.textChanged.connect(lambda text: self.filter_changed.emit() if not text else None)
         self.filter_input.textChanged.connect(lambda _text: self._show_regex_error())
         self.regex_button.toggled.connect(self._regex_toggled)
-        for combo in (self.channel_input, self.direction_input):
+        for combo in (self.channel_input, self.source_input, self.direction_input):
             combo.currentIndexChanged.connect(self.filter_changed)
         self.errors_input.toggled.connect(self.filter_changed)
         self.mode_input.currentIndexChanged.connect(self.mode_changed)
@@ -370,9 +377,10 @@ class FilterBar(QWidget):
         self.update_language()
 
     def _add_labeled(self, layout: QHBoxLayout, key: str, widget: QWidget, stretch: int = 0, *,
-                     labelled: bool = True) -> None:
-        """Add ``widget`` with its name, as a label or only as a tooltip."""
+                     labelled: bool = True) -> QLabel | None:
+        """Add ``widget`` with its name, as a label or only as a tooltip; returns the label."""
         self._binder.bind(widget.setAccessibleName, key)
+        label = None
         if labelled:
             label = self._binder.widget(QLabel, key)
             label.setBuddy(widget)
@@ -380,6 +388,7 @@ class FilterBar(QWidget):
         else:
             self._binder.bind(widget.setToolTip, key)
         layout.addWidget(widget, stretch)
+        return label
 
     # -- state ---------------------------------------------------------------------
 
@@ -413,9 +422,11 @@ class FilterBar(QWidget):
         elif self._last_query is None:
             self._last_query = FrameQuery()
         channel = int(self.channel_input.currentData() or 0)
+        source = self.source_input.currentData()
         return FrameFilter(
             query=self._last_query,
             channels=frozenset({channel}) if channel else frozenset(),
+            sources=frozenset() if source is None else frozenset({int(source)}),
             direction=self.direction_input.currentData(),
             include_errors=self.errors_input.isChecked(),
         )
@@ -435,8 +446,29 @@ class FilterBar(QWidget):
             self.channel_input.addItem(f"CAN {int(channel)}", int(channel))
         self.channel_input.blockSignals(False)
 
+    def populate_sources(self, sources) -> None:
+        """Offer the logs of a merged view as ``(index, name)``; shown only with two or more.
+
+        The log picked before stays picked while it is still among them.
+        """
+        sources = list(sources)
+        previous = self.source_input.currentData()
+        self.source_input.blockSignals(True)
+        self.source_input.clear()
+        self.source_input.addItem(self._binder.tr("All"), None)
+        for index, name in sources:
+            self.source_input.addItem(name, int(index))
+        found = self.source_input.findData(previous) if previous is not None else 0
+        self.source_input.setCurrentIndex(max(found, 0))
+        self.source_input.blockSignals(False)
+        visible = len(sources) >= 2
+        self.source_input.setVisible(visible)
+        if self.source_label is not None:
+            self.source_label.setVisible(visible)
+
     def set_controls_enabled(self, enabled: bool) -> None:
-        for widget in (self.filter_input, self.regex_button, self.channel_input, self.direction_input,
+        for widget in (self.filter_input, self.regex_button, self.channel_input, self.source_input,
+                       self.direction_input,
                        self.errors_input, self.mode_input, self.time_input, self.find_input, self.find_prev_button,
                        self.find_next_button, self.expand_button, self.collapse_button):
             widget.setEnabled(enabled)
@@ -484,6 +516,8 @@ class FilterBar(QWidget):
         self.time_input.setItemText(1, tr("Absolute"))
         if self.channel_input.count():
             self.channel_input.setItemText(0, tr("All"))
+        if self.source_input.count():
+            self.source_input.setItemText(0, tr("All"))
 
 
 class SignalBrowser(QWidget):

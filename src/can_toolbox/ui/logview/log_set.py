@@ -205,6 +205,14 @@ class LogSet(QObject):
         else:
             self._settle()
 
+    def reorder(self, ordered) -> None:
+        """Put the sources in ``ordered`` (the same sources, another order); what is enabled stays."""
+        ordered = list(ordered)
+        if len(ordered) != len(self.entries) or set(ordered) != set(self.entries) or ordered == self.entries:
+            return
+        self.entries = ordered
+        self.changed.emit()
+
     def clear(self) -> None:
         if not self.entries:
             return
