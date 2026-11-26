@@ -45,8 +45,9 @@ _FLAG_FIELDS = (
 class ExportRequest:
     """What to cut. Times are seconds from the view origin (the trace's relative time), both inclusive.
 
-    ``rows`` (indexes into the log's frame table, e.g. the frames selected in the trace) replaces the
-    range and the filter: exactly those frames are cut, in time order.
+    ``rows`` (indexes into the view's frame table, e.g. the frames selected in the trace; the merged
+    table when several sources are enabled) replaces the range and the filter: exactly those frames
+    are cut, in time order.
     """
 
     start_s: float | None = None

@@ -4,13 +4,13 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from typing import Protocol
 
 import numpy as np
 
 from can_toolbox.canlog.database import LogDatabase
 from can_toolbox.canlog.decode import frame_keys
 from can_toolbox.canlog.jit import njit
-from can_toolbox.canlog.reader import LogFile
 from can_toolbox.canlog.table import (
     FLAG_BRS,
     FLAG_ERROR,
@@ -282,6 +282,17 @@ class MessageStats:
     cycle_max_ms: float | None
 
 
+class FrameSet(Protocol):
+    """What a :class:`LogView` reads: frames and the reader's notes about them.
+
+    A :class:`~can_toolbox.canlog.reader.LogFile` is one, and so is the
+    :class:`~can_toolbox.canlog.measurement.MeasuredLog` a measurement builds from several.
+    """
+
+    frames: FrameTable
+    warnings: tuple[str, ...]
+
+
 class LogView:
     """Time-ordered rows of a log with an optional filter.
 
@@ -289,9 +300,11 @@ class LogView:
     order); ``rows`` is the filtered subset that a trace window lists.
     """
 
-    def __init__(self, log: LogFile, database: LogDatabase | None = None) -> None:
+    def __init__(self, log: FrameSet, database: LogDatabase | None = None) -> None:
         self.log = log
         self.frames = log.frames
+        # Per frame, the measurement source it came from; None for a plain log or a single source.
+        self.sources: np.ndarray | None = getattr(log, "source", None)
         self.database = database or LogDatabase()
         times = self.frames.time_ns
         if len(times) < 2 or bool(np.all(times[1:] >= times[:-1])):

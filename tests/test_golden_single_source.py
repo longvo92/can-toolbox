@@ -29,8 +29,17 @@ def _direct(log, database):
     return LogView(log, database)
 
 
-# 3a-2 adds "measurement" — builders may only be ADDED, never changed or removed.
+def _via_measurement(log, database):
+    from can_toolbox.canlog.measurement import Measurement, Source
+
+    built = Measurement((Source(log),)).build()
+    assert built.frames is log.frames
+    return LogView(built, database)
+
+
+# Builders may only be ADDED, never changed or removed.
 BUILDERS = {"direct": _direct}
+BUILDERS["measurement"] = _via_measurement
 
 _BUILDER = pytest.mark.parametrize("builder", sorted(BUILDERS))
 
