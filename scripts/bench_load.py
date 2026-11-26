@@ -2,10 +2,12 @@
 
 Usage (from the repository root, with ``PYTHONPATH=src``)::
 
-    python scripts/bench_load.py --frames 3000000 [--gui]
+    python scripts/bench_load.py --frames 3000000 [--gui] [--sources 6]
 
 Prints open_log, LogView, fixed_index and position_at_time timings. With
 ``--gui`` it also times the trace model and table view offscreen in both modes.
+With ``--sources N`` it also splits the frames over N interleaved sources and times
+``Measurement.build()`` against a stable argsort of the joined table.
 The synthetic BLF lives in a temporary directory that is deleted afterwards.
 """
 
@@ -97,6 +99,35 @@ def bench_engine(path: Path):
     return view, fixed
 
 
+def bench_sources(table, count: int) -> None:
+    """Merge ``count`` sources (frames split by channel, all on one wall-clock axis)."""
+    from can_toolbox.canlog.measurement import Measurement, Source
+    from can_toolbox.canlog.reader import LogFile
+    from can_toolbox.canlog.table import FrameTable
+
+    dated = FrameTable(table.time_ns, table.arbitration_id, table.channel, table.dlc, table.flags, table.offsets,
+                       table.payload, 1_700_000_000.0)
+    logs = []
+    for index in range(count):
+        part = dated.take(np.flatnonzero(dated.channel % count == index))
+        logs.append(LogFile(Path(f"source{index}.blf"), part, "BLF"))
+    measurement = Measurement(tuple(Source(log) for log in logs))
+    seconds, built = median_time(measurement.build, 3)
+    print(f"Measurement.build  {seconds * 1000:10.2f} ms  ({count} sources, {len(built.frames)} frames)", flush=True)
+
+    def baseline():
+        # Same output as build(): the merged table and which source each frame came from.
+        joined = FrameTable.concat([log.frames for log in logs])
+        order = np.argsort(joined.time_ns, kind="stable")
+        origin = np.repeat(np.arange(count, dtype=np.uint16), [len(log.frames) for log in logs])
+        return joined.take(order), origin[order]
+
+    reference, expected = median_time(baseline, 3)
+    print(f"argsort + take     {reference * 1000:10.2f} ms  ({'ok' if seconds <= reference else 'SLOWER'})", flush=True)
+    if not np.array_equal(built.frames.time_ns, expected[0].time_ns) or not np.array_equal(built.source, expected[1]):
+        raise SystemExit("merged times differ from the stable argsort")
+
+
 def bench_gui(view, fixed) -> None:
     from can_toolbox.ui.logview.trace import TraceModel
 
@@ -138,6 +169,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--frames", type=int, default=3_000_000, help="frames in the synthetic log")
     parser.add_argument("--gui", action="store_true", help="also time the trace table offscreen")
+    parser.add_argument("--sources", type=int, default=0, help="also time merging this many sources")
     args = parser.parse_args()
     if args.frames < 1:
         parser.error("--frames must be positive")
@@ -148,12 +180,15 @@ def main() -> int:
     try:
         path = folder / "bench.blf"
         start = time.perf_counter()
-        write_blf(path, synthetic_table(args.frames))
+        table = synthetic_table(args.frames)
+        write_blf(path, table)
         print(f"synthetic BLF: {args.frames} frames, {path.stat().st_size / 1e6:.1f} MB "
               f"(written in {time.perf_counter() - start:.1f} s)", flush=True)
         view, fixed = bench_engine(path)
         if args.gui:
             bench_gui(view, fixed)
+        if args.sources > 1:
+            bench_sources(table, args.sources)
     finally:
         shutil.rmtree(folder, ignore_errors=True)
     return 0

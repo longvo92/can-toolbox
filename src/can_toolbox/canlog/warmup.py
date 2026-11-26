@@ -15,7 +15,7 @@ import struct
 def warm_up() -> None:
     import numpy as np
 
-    from can_toolbox.canlog import blf, decode, view
+    from can_toolbox.canlog import blf, decode, measurement, view
 
     # One CAN message object (header version 1, nanosecond timestamps) on channel 1.
     body = struct.pack("<HBBL8s", 1, 0, 8, 0x123, bytes(range(8)))
@@ -33,3 +33,7 @@ def warm_up() -> None:
     view.FixedIndex.from_codes(table.time_ns, rows, codes, values)
     # Logs with more than 65 535 distinct (channel, ID) pairs carry 32-bit codes.
     view.group_by_code(codes.astype(np.uint32), rows, table.time_ns, len(values))
+    # Merging sources: two interleaved runs.
+    measurement.merge_order(np.asarray([0, 2, 1, 3], np.int64), np.asarray([0, 2, 4], np.int64))
+    # Many sources use the pairwise merge.
+    measurement.merge_order(np.asarray([1, 0] * 5, np.int64), np.arange(0, 11, dtype=np.int64))
