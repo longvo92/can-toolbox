@@ -12,6 +12,9 @@ for the procedure.
 
 ### Added
 
+- **Several logs in one measurement.** Tick logs in the Logs tab and they are merged into one trace, graph, statistics table and export, by date and time (a gap between files stays a gap) or by time stamp only (runs laid over each other); give a log an **Offset** to shift it. Two logs that overlap in time on the same channel are marked in the Logs tab, its tooltip and the status bar, and a log with no start time says so. Zoom, cursors and the signal list stay when you tick, untick or change an offset, mapping or merge mode.
+- **Measurement → Add Logs… and Add Folder…** (or drop a folder on the window): add logs beside the ones already open, or every log of a folder with an optional subfolder scan, ordered by start time; unreadable files are listed in Log Info.
+- **Source column and filter:** the trace has an optional **Source** column (right-click its header) and, with two or more merged logs, the filter bar a **Source** list.
 - **Channel mapping** (Measurement → Channel Mapping…): named mapping sets move a log's channels (CAN 1 shown as CAN 3) right after reading, so DBC scopes, the trace, the graph, statistics and Export all use the new numbers; choose a set per log in the Logs panel. **Channels…** names the channels as shown (`CAN 3 (logged as 1)`), and two channels landing on one number are reported in Log Info.
 - **The chronological trace is back**, beside Fixed position (**Mode** on the filter bar): every frame in time order, and it opens at once even on very long logs. Moving cursor 1 selects the frame at it, and selecting a frame moves cursor 1. A workspace remembers the mode.
 - **Go to Time… (Ctrl+G)** in the View menu jumps cursor 1 to a time you type (seconds from the first frame, `HH:MM:SS.ffffff`, or `YYYY-MM-DD HH:MM:SS.ffffff`) and centres the graph on it; the trace follows.
@@ -25,6 +28,7 @@ for the procedure.
 
 ### Changed
 
+- **The Logs tab lists the logs as sources:** **Active**, **Source**, **Start**, **End**, **Offset**, **Channel Mapping**, **Frames**, **Channels**, **Path**. Double-clicking a log, or **Enable only this**, is the old *Set Active*: it shows that log alone.
 - **Export picks a channel mapping set** instead of the old *Channel mapping* text box (the typed value is not carried over).
 - **Signal names sit inside each plot**, horizontally in its top-left corner and in the colour of its curve, instead of rotated along the left axis, so long names read in full.
 - **Workspaces saved by this version use format 6** (open logs become measurement sources; the trace mode and display options are stored). CAN Toolbox 2.4 and older refuse to open them; this version still opens every older workspace, with its active log as the only enabled source. See [docs/migration-2.5.md](docs/migration-2.5.md).

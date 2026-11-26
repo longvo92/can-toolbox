@@ -7,10 +7,10 @@ executable.
 
 ## Log Viewer
 
-1. **File → Open Log…** (Ctrl+O) or drop `.blf`, `.asc`, `.mf4`, `.trc` (PEAK), `.log` (candump) or `.csv` files on the window. Several files can be chosen or dropped at once; each one is read in turn, in the background, and **Cancel** stops the queue. **File → Recent Logs** reopens the last eight logs, and **Reload** (F5) reads the active one again.
-2. Logs add up: the **Logs** tab beside the trace lists every open log with its duration, frames, channels and path, in bold for the active one. Double-click a row, or use **Set Active**, to show that log in the trace and the graph. Its menu also has **Export…**, **Reload**, **Channels…** and **Close** (several rows at once). Every log keeps its frames in memory, so closing the ones you are done with frees it.
+1. **File → Open Log…** (Ctrl+O) or drop `.blf`, `.asc`, `.mf4`, `.trc` (PEAK), `.log` (candump) or `.csv` files on the window. Several files can be chosen or dropped at once; each one is read in turn, in the background, and **Cancel** stops the queue. **File → Recent Logs** reopens the last eight logs, and **Reload** (F5) reads the log on screen again.
+2. Logs add up: the **Logs** tab beside the trace lists every open log as a source of the measurement, with **Active**, start and end, **Offset**, **Channel Mapping**, frames, channels and path. Tick **Active** to merge a log into the trace and the graph (see *Several logs in one measurement*); double-click a row, or use **Enable only this**, to show that log alone. Its menu also has **Enable All**, **Disable**, **Export…**, **Reload**, **Channels…** and **Close** (several rows at once). Every log keeps its frames in memory, and merging builds one more table, so close the logs you are done with.
    A log loads only the channels that have a DBC (all of them when a DBC covers every channel); **Channels…** picks others, and the status bar names what was loaded.
-3. The signal list does not change when you switch logs. A signal the active log does not carry is greyed out, with *not in this log* in its tooltip, and its lane is not drawn.
+3. The signal list does not change when you switch logs. A signal the log on screen does not carry is greyed out, with *not in this log* in its tooltip, and its lane is not drawn.
 4. **File → DBC Files…** adds databases and assign each to **All channels** or one CAN channel. A channel-specific DBC wins; dropping `.dbc` files on the window adds them for all channels.
 5. The trace lists every frame: time, channel, ID (extended IDs end in `x`, as in CANoe), message name, direction, type, DLC and data. Error frames are red.
 6. **Expand a frame** (the arrow, double-click or →) to read its decoded signals under it: the signal name in **Name** and its physical value, or the value-table text, in **Data**. Frames without a DBC message have nothing to expand. **Expand All** and **Collapse All** are the **+** and **−** buttons at the end of the filter bar and in the right-click menu; above 100,000 rows they ask first, because every expanded row is decoded.
@@ -81,6 +81,37 @@ cursor 2 is on.
 signals and cursors in a `.cantoolbox.json` file; **Open Workspace…** (or dropping the file
 on the window) brings it all back. Paths are stored relative to the workspace file, so a
 project folder can be moved or shared.
+
+### Several logs in one measurement
+
+Every open log is a source of one **measurement**, as in CANoe's Offline Mode. The ticked
+(**Active**) sources are merged into one trace, graph, statistics table and export; with one
+ticked source nothing differs from opening that log alone. **Measurement → Add Logs…** opens
+logs and ticks them beside the others.
+
+- **Merge mode:** *Merge by Date/Time* (default) puts every log at its own start time, so a gap
+  between two files stays a gap on the graph. *Merge by Time Stamp Only* starts every log at 0 and
+  lays the runs over each other. A log with no absolute start time (candump or CSV without a date)
+  cannot be placed by date: it is marked in the Logs tab, left out of the merge and reported in
+  **Log Info**; choose *Time Stamp Only* or give it an **Offset**.
+- **Offset:** double-click the **Offset** cell and type seconds (`1.5`, `-0.25`) to shift one log.
+- **Overlaps:** two ticked logs that hold frames of the same channel (after channel mapping) in the
+  same time span are marked in the Logs tab, in its tooltip and in the status bar, with the
+  channel and the span. Nothing is blocked. Different channels at the same time are normal. The
+  warning compares each log's first and last frame, so it also fires for logs that interleave
+  without ever sharing a moment.
+- **What stays:** ticking, unticking, an offset, a channel mapping or the merge mode builds the
+  merged view again in the background, and the signal list, cursors and zoom stay where they were.
+  **Enable only this** is a switch, not a setting change: the log opens as you left it.
+- **Source:** right-click the trace header and tick **Source** to show which file each frame came
+  from. With two or more logs merged the filter bar also gets a **Source** list to show one of them.
+- **Add Folder…** (Measurement menu, or drop a folder on the window) adds every log in a folder,
+  optionally with its subfolders, ordered by start time. It counts the files and warns before
+  reading a lot of data (more than 20 files or 1 GB). Files that cannot be read are listed in
+  **Log Info**; the others are added.
+- **Memory:** merging builds a second table as large as the ticked logs together, on top of the
+  logs themselves.
+- Workspaces store which logs are ticked, their offsets and mapping sets, and the merge mode.
 
 ### Channel mapping
 
