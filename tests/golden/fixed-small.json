@@ -1,0 +1,120 @@
+{
+ "before": {
+  "present": {
+   "dtype": "bool",
+   "sha256": "8855508aade16ec573d21e6a485dfd0a7624085c1a14b5ecdd6485de0c6839a4",
+   "shape": [
+    5
+   ],
+   "values": [
+    false,
+    false,
+    false,
+    false,
+    false
+   ]
+  },
+  "rows": {
+   "dtype": "int64",
+   "sha256": "30b42bbd0ddfc5b68be4c8392da4a587531635ec598e626624a193b572e9832a",
+   "shape": [
+    5
+   ],
+   "values": [
+    4,
+    0,
+    2,
+    1,
+    5
+   ]
+  }
+ },
+ "first_rows": {
+  "dtype": "int64",
+  "sha256": "30b42bbd0ddfc5b68be4c8392da4a587531635ec598e626624a193b572e9832a",
+  "shape": [
+   5
+  ],
+  "values": [
+   4,
+   0,
+   2,
+   1,
+   5
+  ]
+ },
+ "last": {
+  "present": {
+   "dtype": "bool",
+   "sha256": "377a23f52c6b357696238c3318f677a082dd3430bb6691042bd550a5cda28ebb",
+   "shape": [
+    5
+   ],
+   "values": [
+    true,
+    true,
+    true,
+    true,
+    true
+   ]
+  },
+  "rows": {
+   "dtype": "int64",
+   "sha256": "33cd3e91503102e2e9f028c6b911adad9b6399e7b2886f763d1cc48069d11bcb",
+   "shape": [
+    5
+   ],
+   "values": [
+    4,
+    3,
+    2,
+    1,
+    5
+   ]
+  }
+ },
+ "middle": {
+  "present": {
+   "dtype": "bool",
+   "sha256": "51fc634de26e6c172492798029dfc6548386208c098ed68748d78942ae133f46",
+   "shape": [
+    5
+   ],
+   "values": [
+    false,
+    true,
+    true,
+    true,
+    false
+   ]
+  },
+  "rows": {
+   "dtype": "int64",
+   "sha256": "33cd3e91503102e2e9f028c6b911adad9b6399e7b2886f763d1cc48069d11bcb",
+   "shape": [
+    5
+   ],
+   "values": [
+    4,
+    3,
+    2,
+    1,
+    5
+   ]
+  }
+ },
+ "pairs": {
+  "dtype": "int64",
+  "sha256": "8a6e24cecf728d3c0fe56dad25c6691fb71b24b36fd0c3bb772860797f4aeab4",
+  "shape": [
+   5
+  ],
+  "values": [
+   8589934592,
+   8589934848,
+   11156783105,
+   17179869440,
+   17179869696
+  ]
+ }
+}

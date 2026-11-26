@@ -1,0 +1,98 @@
+{
+ "dbcs": [
+  [
+   "pt.dbc",
+   0
+  ],
+  [
+   "body.dbc",
+   2
+  ]
+ ],
+ "graph": [
+  [
+   {
+    "color": null,
+    "ref": {
+     "channel": 1,
+     "key": 256,
+     "message": "Engine",
+     "signal": "Rpm"
+    },
+    "visible": true
+   },
+   {
+    "color": 3,
+    "ref": {
+     "channel": 1,
+     "key": 256,
+     "message": "Engine",
+     "signal": "Gear"
+    },
+    "visible": false
+   }
+  ],
+  [
+   {
+    "expanded": false,
+    "name": "Powertrain",
+    "signals": [
+     {
+      "color": null,
+      "ref": {
+       "channel": 1,
+       "key": 256,
+       "message": "Engine",
+       "signal": "Rpm"
+      },
+      "visible": true
+     },
+     {
+      "color": 3,
+      "ref": {
+       "channel": 1,
+       "key": 256,
+       "message": "Engine",
+       "signal": "Gear"
+      },
+      "visible": false
+     }
+    ]
+   }
+  ],
+  [
+   "0",
+   "2"
+  ],
+  false,
+  true
+ ],
+ "logs": [
+  [
+   "a.blf",
+   false,
+   null
+  ],
+  [
+   "b.blf",
+   true,
+   [
+    1
+   ]
+  ]
+ ],
+ "trace": [
+  "engine",
+  false,
+  0,
+  "all",
+  true,
+  "fixed",
+  "relative",
+  {
+   "data_hex": true,
+   "id_hex": true,
+   "symbolic": true
+  }
+ ]
+}

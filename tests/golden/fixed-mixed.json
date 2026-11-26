@@ -1,0 +1,64 @@
+{
+ "before": {
+  "present": {
+   "dtype": "bool",
+   "sha256": "9bff4e0fc43a214b9efe2fddbcd29b1d1d61d2d278f89d34f9cd8b9c0f11516a",
+   "shape": [
+    2349
+   ]
+  },
+  "rows": {
+   "dtype": "int64",
+   "sha256": "3507ccc035d7335f0197d87ec98883ca89874b2d0a05a1de5c4b33635cb2a4f8",
+   "shape": [
+    2349
+   ]
+  }
+ },
+ "first_rows": {
+  "dtype": "int64",
+  "sha256": "3507ccc035d7335f0197d87ec98883ca89874b2d0a05a1de5c4b33635cb2a4f8",
+  "shape": [
+   2349
+  ]
+ },
+ "last": {
+  "present": {
+   "dtype": "bool",
+   "sha256": "6f6de783f72537b0acc2749b98d07a22cf09692a531782feea20a967f879590a",
+   "shape": [
+    2349
+   ]
+  },
+  "rows": {
+   "dtype": "int64",
+   "sha256": "fca269001b05f67692ee798900a2dfed0dce70bc8855b2dc06eb6da08676dd30",
+   "shape": [
+    2349
+   ]
+  }
+ },
+ "middle": {
+  "present": {
+   "dtype": "bool",
+   "sha256": "e07136177b6ff616e0e9c31b10e95b8058dbe576feea54dd98bd4bf4c18fe973",
+   "shape": [
+    2349
+   ]
+  },
+  "rows": {
+   "dtype": "int64",
+   "sha256": "e1c0bc55287e0467023445223a05332550ef9d5b56499427703a215358625cbe",
+   "shape": [
+    2349
+   ]
+  }
+ },
+ "pairs": {
+  "dtype": "int64",
+  "sha256": "e65c32543b3ed94f14f1170b10aeca661e9b119d52f2b047ea8dd5ba632e5b3d",
+  "shape": [
+   2349
+  ]
+ }
+}

@@ -1,0 +1,316 @@
+{
+ "catalog": [
+  [
+   1,
+   2566848513,
+   "Diag",
+   1,
+   [
+    "Code"
+   ],
+   "",
+   [
+    ""
+   ]
+  ],
+  [
+   1,
+   256,
+   "Engine",
+   2,
+   [
+    "Rpm",
+    "Gear"
+   ],
+   "",
+   [
+    "",
+    ""
+   ]
+  ],
+  [
+   2,
+   256,
+   "BodyStatus",
+   1,
+   [
+    "Door"
+   ],
+   "",
+   [
+    ""
+   ]
+  ]
+ ],
+ "has": [
+  true,
+  true,
+  false
+ ],
+ "series": {
+  "Door": {
+   "change_times": {
+    "dtype": "float64",
+    "sha256": "312b95ee5a344d2f7a16ad817ff70788980da6e30b9bb04b651d53847abd476f",
+    "shape": [
+     1
+    ],
+    "values": [
+     "0.01"
+    ]
+   },
+   "choices": {},
+   "extrema": [
+    [
+     "1",
+     "1"
+    ],
+    [
+     "1",
+     "1"
+    ],
+    [
+     "1",
+     "1"
+    ]
+   ],
+   "gaps": {
+    "dtype": "int64",
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "shape": [
+     0
+    ],
+    "values": []
+   },
+   "mean_std": [
+    [
+     "1",
+     "0"
+    ],
+    [
+     "1",
+     "0"
+    ],
+    [
+     "1",
+     "0"
+    ]
+   ],
+   "period": null,
+   "text_at": [
+    "",
+    "",
+    "1",
+    "1",
+    "1"
+   ],
+   "time": {
+    "dtype": "float64",
+    "sha256": "312b95ee5a344d2f7a16ad817ff70788980da6e30b9bb04b651d53847abd476f",
+    "shape": [
+     1
+    ],
+    "values": [
+     "0.01"
+    ]
+   },
+   "unit": "",
+   "value_at": [
+    null,
+    null,
+    "1",
+    "1",
+    "1"
+   ],
+   "values": {
+    "dtype": "float64",
+    "sha256": "6b86b273ff34fce19d6b804eff5a3f5747ada4eaa22f1d49c01e52ddb7875b4b",
+    "shape": [
+     1
+    ],
+    "values": [
+     "1"
+    ]
+   }
+  },
+  "Gear": {
+   "change_times": {
+    "dtype": "float64",
+    "sha256": "8d8cb9477a5081beb8d2d74675615b0274d451d7ee0e6cf930e02f6b8986de4b",
+    "shape": [
+     2
+    ],
+    "values": [
+     "0",
+     "0.02"
+    ]
+   },
+   "choices": {
+    "0": "Park",
+    "1": "Drive"
+   },
+   "extrema": [
+    [
+     "0",
+     "1"
+    ],
+    [
+     "0",
+     "0"
+    ],
+    [
+     "0",
+     "0"
+    ]
+   ],
+   "gaps": {
+    "dtype": "int64",
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "shape": [
+     0
+    ],
+    "values": []
+   },
+   "mean_std": [
+    [
+     "0.5",
+     "0.5"
+    ],
+    [
+     "0",
+     "0"
+    ],
+    [
+     "0",
+     "0"
+    ]
+   ],
+   "period": null,
+   "text_at": [
+    "",
+    "Drive",
+    "Park",
+    "Park",
+    "Park"
+   ],
+   "time": {
+    "dtype": "float64",
+    "sha256": "8d8cb9477a5081beb8d2d74675615b0274d451d7ee0e6cf930e02f6b8986de4b",
+    "shape": [
+     2
+    ],
+    "values": [
+     "0",
+     "0.02"
+    ]
+   },
+   "unit": "",
+   "value_at": [
+    null,
+    "1",
+    "0",
+    "0",
+    "0"
+   ],
+   "values": {
+    "dtype": "float64",
+    "sha256": "4ea2ed1420659bf15773230715e87b4408625eaf88869b7e8bb51c42889579d6",
+    "shape": [
+     2
+    ],
+    "values": [
+     "1",
+     "0"
+    ]
+   }
+  },
+  "Rpm": {
+   "change_times": {
+    "dtype": "float64",
+    "sha256": "8d8cb9477a5081beb8d2d74675615b0274d451d7ee0e6cf930e02f6b8986de4b",
+    "shape": [
+     2
+    ],
+    "values": [
+     "0",
+     "0.02"
+    ]
+   },
+   "choices": {},
+   "extrema": [
+    [
+     "2000",
+     "2016"
+    ],
+    [
+     "2016",
+     "2016"
+    ],
+    [
+     "2016",
+     "2016"
+    ]
+   ],
+   "gaps": {
+    "dtype": "int64",
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "shape": [
+     0
+    ],
+    "values": []
+   },
+   "mean_std": [
+    [
+     "2008",
+     "8"
+    ],
+    [
+     "2016",
+     "0"
+    ],
+    [
+     "2016",
+     "0"
+    ]
+   ],
+   "period": null,
+   "text_at": [
+    "",
+    "2000 rpm",
+    "2016 rpm",
+    "2016 rpm",
+    "2016 rpm"
+   ],
+   "time": {
+    "dtype": "float64",
+    "sha256": "8d8cb9477a5081beb8d2d74675615b0274d451d7ee0e6cf930e02f6b8986de4b",
+    "shape": [
+     2
+    ],
+    "values": [
+     "0",
+     "0.02"
+    ]
+   },
+   "unit": "rpm",
+   "value_at": [
+    null,
+    "2000",
+    "2016",
+    "2016",
+    "2016"
+   ],
+   "values": {
+    "dtype": "float64",
+    "sha256": "8d657e36c06fae1a9fb553b23ff21717c6b76d0a3e7b539991d199fe447b75bc",
+    "shape": [
+     2
+    ],
+    "values": [
+     "2000",
+     "2016"
+    ]
+   }
+  }
+ }
+}

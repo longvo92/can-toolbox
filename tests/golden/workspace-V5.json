@@ -1,0 +1,127 @@
+{
+ "dbcs": [
+  [
+   "pt.dbc",
+   0
+  ],
+  [
+   "body.dbc",
+   2
+  ]
+ ],
+ "graph": [
+  [
+   {
+    "color": null,
+    "ref": {
+     "channel": 1,
+     "key": 256,
+     "message": "Engine",
+     "signal": "Rpm"
+    },
+    "visible": true
+   },
+   {
+    "color": 3,
+    "ref": {
+     "channel": 1,
+     "key": 256,
+     "message": "Engine",
+     "signal": "Gear"
+    },
+    "visible": false
+   },
+   {
+    "color": 1,
+    "ref": {
+     "channel": 2,
+     "key": 256,
+     "message": "BodyStatus",
+     "signal": "Door"
+    },
+    "visible": true
+   }
+  ],
+  [
+   {
+    "expanded": true,
+    "name": "Powertrain",
+    "signals": [
+     {
+      "color": null,
+      "ref": {
+       "channel": 1,
+       "key": 256,
+       "message": "Engine",
+       "signal": "Rpm"
+      },
+      "visible": true
+     },
+     {
+      "color": 3,
+      "ref": {
+       "channel": 1,
+       "key": 256,
+       "message": "Engine",
+       "signal": "Gear"
+      },
+      "visible": false
+     }
+    ]
+   },
+   {
+    "expanded": false,
+    "name": "Body",
+    "signals": [
+     {
+      "color": 1,
+      "ref": {
+       "channel": 2,
+       "key": 256,
+       "message": "BodyStatus",
+       "signal": "Door"
+      },
+      "visible": true
+     }
+    ]
+   }
+  ],
+  [
+   "1.25",
+   "3.5"
+  ],
+  true,
+  true
+ ],
+ "logs": [
+  [
+   "a.blf",
+   true,
+   [
+    1,
+    2
+   ]
+  ],
+  [
+   "b.blf",
+   false,
+   [
+    2
+   ]
+  ]
+ ],
+ "trace": [
+  "^eng",
+  true,
+  2,
+  "tx",
+  false,
+  "chronological",
+  "absolute",
+  {
+   "data_hex": false,
+   "id_hex": false,
+   "symbolic": false
+  }
+ ]
+}

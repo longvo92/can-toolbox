@@ -1,0 +1,40 @@
+{
+ "count": 2500,
+ "order": {
+  "dtype": "int64",
+  "sha256": "dfda9e56518558aae6d120abcb2937f0dd540f02fce13e6c078405d6d31de8c1",
+  "shape": [
+   2500
+  ]
+ },
+ "origin_ns": 10013,
+ "pair_codes": {
+  "dtype": "uint16",
+  "sha256": "a25f92dbc3c09dd93dc310c0b6eb2cf31e49bac96cdeff32367c42c854b74ef6",
+  "shape": [
+   2500
+  ]
+ },
+ "pair_values": {
+  "dtype": "int64",
+  "sha256": "e65c32543b3ed94f14f1170b10aeca661e9b119d52f2b047ea8dd5ba632e5b3d",
+  "shape": [
+   2349
+  ]
+ },
+ "row_times": {
+  "dtype": "int64",
+  "sha256": "2d44966280667b21bc9bc0e48b819c6dc171e7dfa8a70c108ac1bbc03ee7b3e7",
+  "shape": [
+   2500
+  ]
+ },
+ "rows": {
+  "dtype": "int64",
+  "sha256": "dfda9e56518558aae6d120abcb2937f0dd540f02fce13e6c078405d6d31de8c1",
+  "shape": [
+   2500
+  ]
+ },
+ "start_time": "1700000000"
+}

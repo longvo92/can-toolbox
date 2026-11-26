@@ -1,0 +1,50 @@
+{
+ "dbcs": [
+  [
+   "pt.dbc",
+   0
+  ]
+ ],
+ "graph": [
+  [
+   {
+    "color": null,
+    "ref": {
+     "channel": 1,
+     "key": 256,
+     "message": "Engine",
+     "signal": "Rpm"
+    },
+    "visible": true
+   }
+  ],
+  [],
+  [
+   "0.5",
+   "1.5"
+  ],
+  true,
+  false
+ ],
+ "logs": [
+  [
+   "a.blf",
+   true,
+   null
+  ]
+ ],
+ "trace": [
+  "100",
+  false,
+  1,
+  "rx",
+  false,
+  "fixed",
+  "absolute",
+  {
+   "data_hex": true,
+   "id_hex": true,
+   "symbolic": true
+  }
+ ]
+}

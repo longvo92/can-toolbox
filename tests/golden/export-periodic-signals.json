@@ -1,0 +1,70 @@
+{
+ "files": [
+  "cut.mat"
+ ],
+ "frames": 222,
+ "mat": {
+  "/Scenario/Diag/Code/Data": {
+   "dtype": "float64",
+   "sha256": "7e2a203e38977f2d336384c48b51157cb3e8a4775560deae89ca851483853294",
+   "shape": [
+    8
+   ],
+   "values": [
+    "7",
+    "7",
+    "7",
+    "7",
+    "7",
+    "7",
+    "7",
+    "7"
+   ]
+  },
+  "/Scenario/Diag/Code/Time": {
+   "dtype": "float64",
+   "sha256": "3fa06b84faa284dee1451ed02642011b4741341293de7a97398ebfd43d42df95",
+   "shape": [
+    8
+   ],
+   "values": [
+    "0",
+    "0.25",
+    "0.5",
+    "0.75",
+    "1",
+    "1.25",
+    "1.5",
+    "1.75"
+   ]
+  },
+  "/Scenario/Engine/Gear/Data": {
+   "dtype": "float64",
+   "sha256": "d3a16fb6807211f7a24fac531a531e0b630c95fc415c608eab6a4d77faae509d",
+   "shape": [
+    194
+   ]
+  },
+  "/Scenario/Engine/Gear/Time": {
+   "dtype": "float64",
+   "sha256": "0f469a78086aa591fda7a2e7946b74089a68138b65a584d743a61ae768ca5512",
+   "shape": [
+    194
+   ]
+  },
+  "/Scenario/Engine/Rpm/Data": {
+   "dtype": "float64",
+   "sha256": "3d81784fabcac1f5c723e021ad390745187626af081dbb0796017afb4d1c8ce3",
+   "shape": [
+    194
+   ]
+  },
+  "/Scenario/Engine/Rpm/Time": {
+   "dtype": "float64",
+   "sha256": "0f469a78086aa591fda7a2e7946b74089a68138b65a584d743a61ae768ca5512",
+   "shape": [
+    194
+   ]
+  }
+ }
+}
