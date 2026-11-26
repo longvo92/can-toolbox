@@ -27,6 +27,10 @@ TRACE_MODES = ("chronological", "fixed")
 MERGE_MODES = ("date_time", "timestamp_only")
 
 
+# A source can be shifted by at most this many seconds (about ten years): far below where int64 ns wrap.
+OFFSET_LIMIT_S = 3.2e8
+
+
 class WorkspaceError(ValueError):
     """The file is not a readable workspace."""
 
@@ -202,6 +206,17 @@ def save_workspace(path: Path, workspace: Workspace) -> Path:
     return path
 
 
+def _read_offset(value, file: str) -> int:
+    """An offset in ns from a workspace; one the time axis cannot hold is an error, not a silent wrap."""
+    try:
+        offset = int(value)
+    except (TypeError, ValueError):
+        raise ValueError(f"{Path(file).name}: the offset is not a number") from None
+    if abs(offset) > OFFSET_LIMIT_S * 1e9:
+        raise ValueError(f"{Path(file).name}: the offset is larger than {OFFSET_LIMIT_S:.0f} s")
+    return offset
+
+
 def _read_measurement(data: dict, base: Path) -> tuple[tuple[SourceEntry, ...], str, tuple[ChannelMapSet, ...],
                                                        tuple[str, ...]]:
     """Version 6: the ``measurement`` block."""
@@ -226,7 +241,7 @@ def _read_measurement(data: dict, base: Path) -> tuple[tuple[SourceEntry, ...], 
             mapping = None
         channels = item.get("channels")
         sources.append(SourceEntry(
-            path=file, enabled=bool(item.get("enabled", True)), offset_ns=int(item.get("offset_ns", 0)),
+            path=file, enabled=bool(item.get("enabled", True)), offset_ns=_read_offset(item.get("offset_ns", 0), file),
             mapping=None if mapping is None else str(mapping),
             channels=None if channels is None else tuple(sorted(int(number) for number in channels)),
         ))

@@ -27,7 +27,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from can_toolbox.canlog.workspace import PlottedSignal, SignalGroup, TraceDisplay
+from can_toolbox.canlog.workspace import OFFSET_LIMIT_S, PlottedSignal, SignalGroup, TraceDisplay
 from can_toolbox.ui.logview.dialogs import (
     LOG_FILTER,
     LOG_SUFFIXES,
@@ -38,7 +38,7 @@ from can_toolbox.ui.logview.dialogs import (
     default_channels,
 )
 from can_toolbox.ui.logview.export_dialog import ExportDialog
-from can_toolbox.ui.logview.log_set import LogSet
+from can_toolbox.ui.logview.log_set import LogEntry, LogSet
 from can_toolbox.ui.logview.logs_panel import LogsPanel
 from can_toolbox.ui.logview.panels import (
     STATISTICS_COLUMNS,
@@ -69,7 +69,6 @@ RECENT_LOGS = 8
 # Expanding more rows than this asks first: every one of them is decoded.
 EXPAND_CONFIRM_ROWS = 100_000
 # The largest offset the Logs panel accepts, in seconds (ten years).
-OFFSET_LIMIT_S = 3.2e8
 # "0" turns off compiling the log kernels after the window shows (tests set it).
 WARM_UP_ENV = "CAN_TOOLBOX_WARM_UP"
 # "0" turns off the Save / Discard / Cancel question before the workspace is replaced (tests set it).
@@ -113,6 +112,10 @@ class LogViewerWindow(QMainWindow):
         self._batch_failed: list[tuple[str, str]] = []
         # What to say about a folder once the merged view of it is on screen (that view sets its own status).
         self._batch_status: tuple[str, dict] | None = None
+        # True while the worker builds a merged view.
+        self._building = False
+        # Sources of the workspace that were not found: kept so saving does not drop them from the file.
+        self._missing_sources: list = []
         # Channels the user chose per log path; a log not listed loads the default.
         self.channel_choices: dict[str, frozenset[int]] = {}
         # The DBC set the running load was started with.
@@ -1133,13 +1136,36 @@ class LogViewerWindow(QMainWindow):
 
     def _request_build(self) -> None:
         """Ask for the merged view of the enabled logs; it is built once the worker is free."""
+        self._queue_build()
+        if self._build_pending and not self.is_busy():
+            self._start_build()
+
+    def _queue_build(self) -> None:
+        """Note that the merged view is out of date; the worker builds it when it is free (never between
+        the files of a batch)."""
         if not self.logs.merging:
             self._build_pending = False
             return
         self._build_generation += 1
         self._build_pending = True
-        if not self.is_busy():
-            self._start_build()
+
+    def _abandon_merge(self) -> None:
+        """A merged build was cancelled or failed: show one log again instead of a merge that is not there.
+
+        The enabled logs would otherwise stay ticked and labelled merged while the trace, statistics and
+        Export still covered only the log that was on screen.
+        """
+        self._build_pending = False
+        self._deferred_workspace = None
+        self._inherited = None
+        self._batch_status = None
+        enabled = self.logs.enabled_entries()
+        if len(enabled) < 2:
+            return
+        shown = self.logs.current if isinstance(self.logs.current, LogEntry) else None
+        self.logs.set_enabled_only([shown if shown in enabled else enabled[0]])
+        self._update_file_label()
+        self.logs_panel.refresh()
 
     def _start_build(self) -> None:
         if not self.logs.merging or self._pending_workspace is not None:
@@ -1161,6 +1187,7 @@ class LogViewerWindow(QMainWindow):
         self.progress.show()
         self.cancel_button.show()
         self._set_status("Merging {count} logs…", count=len(self.logs.enabled_entries()))
+        self._building = True
         self.worker.start()
         self.busy_changed.emit(True)
         self._set_controls_enabled()
@@ -1186,8 +1213,7 @@ class LogViewerWindow(QMainWindow):
             self.open_panel(self.info_dock)
 
     def _on_build_failed(self, message: str) -> None:
-        self._deferred_workspace = None
-        self._batch_status = None
+        self._abandon_merge()
         self._set_status("Could not merge the logs: {error}", error=message)
 
     def merge_notes(self) -> list[tuple[str, str]]:
@@ -1288,8 +1314,9 @@ class LogViewerWindow(QMainWindow):
         if fresh:
             self._add_also.update(fresh)
             if batch:
+                if not self._batch_paths:
+                    self._batch_failed = []  # a folder added while another still loads adds to its report
                 self._batch_paths.update(fresh)
-                self._batch_failed = []
             self.open_logs(fresh)
         if self.logs.merging:
             self._snapshot_graph_state()
@@ -1319,7 +1346,7 @@ class LogViewerWindow(QMainWindow):
         # A reload of the log already shown changes no current state, so bind again here.
         self._show_current_view()
         if entry.enabled and self.logs.merging:
-            self._request_build()
+            self._queue_build()
         if self._pending_workspace is not None and not self._queue:
             workspace, self._pending_workspace = self._pending_workspace, None
             path, self._pending_workspace_path = self._pending_workspace_path, None
@@ -1449,6 +1476,7 @@ class LogViewerWindow(QMainWindow):
     def _on_worker_finished(self, worker=None) -> None:
         if worker is not None and worker is not self.worker:
             return  # a worker that another one has already replaced; the newer one carries on
+        self._building = False
         self.progress.hide()
         self.cancel_button.hide()
         self.busy_changed.emit(False)
@@ -1478,7 +1506,7 @@ class LogViewerWindow(QMainWindow):
                 self._build_generation += 1
                 self._build_pending = True
         for path, error in failed:
-            self._session_notes.append(f"[!] {self._tr('Could not read {path}: {error}', path=path, error=error)}")
+            self._add_session_note(f"[!] {self._tr('Could not read {path}: {error}', path=path, error=error)}")
         if failed:
             status = ("Added {count} logs; {failed} could not be read (see Log Info).",
                       {"count": len(added), "failed": len(failed)})
@@ -1492,6 +1520,7 @@ class LogViewerWindow(QMainWindow):
             self._show_info()
 
     def _cancel_load(self) -> None:
+        was_building = self._building and bool(self.worker and self.worker.isRunning())
         self._queue.clear()
         self._requested_mapping.clear()
         self._requested_offset.clear()
@@ -1501,9 +1530,15 @@ class LogViewerWindow(QMainWindow):
         self._batch_failed = []
         self._batch_status = None
         self._build_pending = False
+        self._pending_workspace = None
+        self._pending_workspace_path = None
+        self._deferred_workspace = None
+        self._inherited = None
         self.logs_panel.refresh()
         if self.worker and self.worker.isRunning():
             self.worker.cancelled.set()
+            if was_building:
+                self._abandon_merge()
             self._set_status("Cancelled.")
 
     def _populate_channels(self) -> None:
@@ -1513,7 +1548,8 @@ class LogViewerWindow(QMainWindow):
         names = [entry.name for entry in self.logs.entries]
         self.model.source_names = names
         members = getattr(self.view.log, "members", ())
-        self.filters.populate_sources([(index, names[index]) for index in members if index < len(names)])
+        self.filters.populate_sources([(index, names[index], self.logs.entries[index].path)
+                                       for index in members if index < len(names)])
 
     # -- trace columns -------------------------------------------------------------
 
@@ -1739,7 +1775,7 @@ class LogViewerWindow(QMainWindow):
                               if str(Path(entry.path)) in self.channel_choices else None),
                 )
                 for entry in self.logs
-            ),
+            ) + tuple(source for source in self._missing_sources if self.logs.find(source.path) is None),
             merge_mode=self.logs.merge_mode,
             mapping_sets=tuple(self.logs.mapping_sets),
             dbcs=tuple(self.dbc_assignments),
@@ -1826,6 +1862,7 @@ class LogViewerWindow(QMainWindow):
         self.signals.clear()
         self.signal_panel.set_plot_mode(False, [])
         self.logs.clear()
+        self._missing_sources = []
         self.logs.merge_mode = "date_time"
         self.logs.mapping_sets = []
         self._requested_mapping.clear()
@@ -1916,12 +1953,15 @@ class LogViewerWindow(QMainWindow):
             first = workspace.sources[0].path if workspace.sources else ""
             self._set_status("The workspace log was not found: {path}", path=first)
             return
-        missing = [source.path for source in workspace.sources if source not in present]
-        if missing:
-            self._set_status("Not found: {paths}", paths=", ".join(missing))
+        missing = [source for source in workspace.sources if source not in present]
         self._pending_workspace = workspace
         self._pending_workspace_path = path
         self.logs.clear()
+        self._missing_sources = missing
+        for source in missing:
+            self._add_session_note(f"[!] {self._tr('Not found: {paths}', paths=source.path)}")
+        if missing:
+            self._set_status("Not found: {paths}", paths=", ".join(source.path for source in missing))
         self.logs.merge_mode = workspace.merge_mode
         self.logs.mapping_sets = list(workspace.mapping_sets)
         self.open_logs([source.path for source in present])
@@ -2265,7 +2305,7 @@ class LogViewerWindow(QMainWindow):
             event.ignore()
 
     def dropEvent(self, event) -> None:
-        paths = [Path(url.toLocalFile()) for url in event.mimeData().urls()]
+        paths = [Path(url.toLocalFile()) for url in event.mimeData().urls() if url.isLocalFile()]
         workspaces = [path for path in paths if path.name.endswith(".cantoolbox.json")]
         if workspaces:
             self.open_workspace(workspaces[0])
@@ -2285,7 +2325,9 @@ class LogViewerWindow(QMainWindow):
             self.apply_databases()
         if folders:
             event.acceptProposedAction()
-            self._choose_added_folder(folders[0])  # the dialog asks about subfolders and counts the logs
+            # The dialog asks about subfolders and counts the logs; it opens once the drop has ended, so
+            # the program that dragged the folder is not held up by a modal dialog.
+            QTimer.singleShot(0, lambda folder=folders[0]: self._choose_added_folder(folder))
             return
         event.acceptProposedAction()
 

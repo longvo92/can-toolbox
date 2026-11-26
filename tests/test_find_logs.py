@@ -66,3 +66,15 @@ def test_a_folder_that_cannot_be_read_is_reported_and_the_rest_is_listed(tmp_pat
     listing = find_logs(tmp_path, recursive=True)
     assert _names(listing, tmp_path) == ["ok.blf"]
     assert len(listing.errors) == 1 and "locked" in listing.errors[0] and "Permission denied" in listing.errors[0]
+
+
+def test_a_limit_stops_the_scan_and_says_so(tmp_path):
+    for index in range(5):
+        _touch(tmp_path / f"{index}.blf")
+    _touch(tmp_path / "sub" / "x.blf")
+    flat = find_logs(tmp_path, limit=3)
+    assert flat.truncated and len(flat.files) == 3
+    deep = find_logs(tmp_path, recursive=True, limit=4)
+    assert deep.truncated and len(deep.files) == 4
+    whole = find_logs(tmp_path, recursive=True, limit=6)
+    assert not whole.truncated and len(whole.files) == 6

@@ -244,3 +244,16 @@ def test_the_merge_modes_match_the_engine():
     from can_toolbox.canlog.workspace import MERGE_MODES
 
     assert MERGE_MODES == tuple(mode.value for mode in MergeMode)
+
+
+def test_an_offset_the_time_axis_cannot_hold_is_refused(tmp_path):
+    from can_toolbox.canlog.workspace import WorkspaceError, load_workspace, save_workspace
+
+    path = save_workspace(tmp_path / "far.cantoolbox.json", Workspace(sources=(SourceEntry("a.blf", True, 10**19),)))
+    with pytest.raises(WorkspaceError, match="offset"):
+        load_workspace(path)
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data["measurement"]["sources"][0]["offset_ns"] = "soon"
+    path.write_text(json.dumps(data), encoding="utf-8")
+    with pytest.raises(WorkspaceError, match="not a number"):
+        load_workspace(path)

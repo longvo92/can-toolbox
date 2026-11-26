@@ -208,6 +208,17 @@ def test_views_and_exports_read_the_merged_table(tmp_path):
     assert len(again) == len(built.frames) and (np.diff(again.time_ns) >= 0).all()
 
 
+def test_a_merged_export_still_reports_skipped_objects_of_its_sources(tmp_path):
+    from can_toolbox.canlog.export import ExportRequest, export_log
+    from can_toolbox.canlog.view import LogView
+
+    a = _log("a.blf", [_message(EPOCH)], EPOCH, warnings=("Skipped non-CAN objects: 1 global marker", "Ignored 7 bytes"))
+    b = _log("b.blf", [_message(EPOCH + 1, channel=1)], EPOCH)
+    view = LogView(Measurement((Source(a), Source(b))).build())
+    result = export_log(view, ExportRequest(), tmp_path / "merged_cut.blf")
+    assert result.warnings == ("Not exported: a.blf: Skipped non-CAN objects: 1 global marker",)
+
+
 def test_cancel_stops_a_build():
     a, b = _run("a.blf", EPOCH, start_time=EPOCH), _run("b.blf", EPOCH, channel=1, start_time=EPOCH)
     with pytest.raises(ReadCancelled):

@@ -381,6 +381,7 @@ SHELL_VI = {
     "Cannot read the folder: {error}": "Không đọc được thư mục: {error}",
     "{count} log files, {size} MB": "{count} file log, {size} MB",
     "No log files in this folder.": "Thư mục này không có file log.",
+    "More than {limit} log files: choose a narrower folder.": "Hơn {limit} file log: hãy chọn thư mục hẹp hơn.",
     "That is a lot of data: every log is read into memory, and merging them needs more again. Consider adding fewer logs.":
         "Dữ liệu khá lớn: mọi log đều được đọc vào bộ nhớ, và gộp lại cần thêm bộ nhớ. Hãy cân nhắc thêm ít log hơn.",
     "Could not read {error}": "Không đọc được {error}",

@@ -267,6 +267,7 @@ def _answer_folder_dialog(monkeypatch, folder, recursive=False):
     def run(self):
         self.folder_input.setText(str(folder))
         self.subfolders_input.setChecked(recursive)
+        self._rescan()
         return QDialog.DialogCode.Accepted
 
     monkeypatch.setattr(dialogs.AddFolderDialog, "exec", run)
@@ -282,6 +283,7 @@ def test_the_add_folder_dialog_counts_the_logs_and_warns_about_a_lot_of_data(win
     try:
         assert not dialog.ok_button.isEnabled() and not dialog.recursive()
         dialog.folder_input.setText(str(folder))
+        dialog.folder_input.editingFinished.emit()
         assert dialog.summary_label.text().startswith("4 log files,") and dialog.ok_button.isEnabled()
         assert [path.name for path in dialog.files()] == ["a_last.blf", "b_first.blf", "broken.blf", "c_middle.blf"]
         assert not dialog.warning_label.text()
@@ -291,9 +293,11 @@ def test_the_add_folder_dialog_counts_the_logs_and_warns_about_a_lot_of_data(win
         dialog._rescan()
         assert dialog.warning_label.text()
         dialog.folder_input.setText(str(tmp_path / "missing"))
+        dialog.folder_input.editingFinished.emit()
         assert not dialog.ok_button.isEnabled() and dialog.summary_label.text() == "Not a folder."
         (tmp_path / "empty").mkdir()
         dialog.folder_input.setText(str(tmp_path / "empty"))
+        dialog.folder_input.editingFinished.emit()
         assert dialog.summary_label.text() == "No log files in this folder." and not dialog.ok_button.isEnabled()
     finally:
         dialog.deleteLater()
@@ -363,3 +367,75 @@ def test_a_dropped_folder_is_accepted_and_opens_the_add_folder_dialog(window, lo
     wait_until(lambda: not window.is_busy() and len(window.logs) == 3)
     _settled(window)
     assert len(window.logs) == 3 and window.logs.merging
+
+
+def test_the_add_folder_dialog_scans_on_confirmation_and_refuses_an_endless_folder(window, tmp_path, monkeypatch):  # noqa: F811
+    from can_toolbox.ui.logview import dialogs
+
+    folder = _folder_of_logs(tmp_path)
+    dialog = dialogs.AddFolderDialog(window, window._binder)
+    try:
+        dialog.folder_input.setText(str(folder))  # typing alone scans nothing
+        assert dialog.summary_label.text() == "Choose a folder." and not dialog.files()
+        dialog.accept()  # OK confirms the folder first
+        assert len(dialog.files()) == 4 and dialog.result() == dialog.DialogCode.Accepted
+        monkeypatch.setattr(dialogs, "FOLDER_SCAN_LIMIT", 2)
+        dialog._rescan()
+        assert "More than 2 log files" in dialog.summary_label.text()
+        assert not dialog.files() and not dialog.ok_button.isEnabled()
+    finally:
+        dialog.deleteLater()
+
+
+def test_a_failed_or_cancelled_merge_goes_back_to_the_log_on_screen(window, log_files, tmp_path):  # noqa: F811
+    first, second = _two_logs(window, log_files, tmp_path)
+    window.set_source_enabled(second, False)
+    _settled(window)
+    window._snapshot_graph_state()
+    window.logs.set_enabled(second, True)  # ticked, merged view not built yet
+    assert window.logs.merging and window.logs.current is first
+    window._deferred_workspace = object()
+    window._on_build_failed("boom")
+    assert window._deferred_workspace is None and window._inherited is None
+    assert [entry.enabled for entry in window.logs] == [True, False]
+    assert "boom" in window.status_label.text() and window.logs.current is first
+    assert "merged" not in window.file_label.text()
+
+    window._deferred_workspace = object()
+    window._inherited = (0, 1)
+    window._cancel_load()
+    assert window._deferred_workspace is None and window._inherited is None
+
+
+def test_the_source_filter_keeps_its_log_when_another_one_is_closed(window, log_files, tmp_path):  # noqa: F811
+    first, second = _two_logs(window, log_files, tmp_path)
+    third = _write_blf(tmp_path / "third.blf", EPOCH + 9, channel=2)
+    window.add_logs([str(third)])
+    wait_until(lambda: len(window.logs) == 3)
+    _settled(window)
+    combo = window.filters.source_input
+    combo.setCurrentIndex(combo.findText("other.blf"))
+    _settled(window)
+    assert window.filters.current_filter().sources == frozenset({1})
+
+    window.close_logs([first])  # other.blf is source 0 now
+    _settled(window)
+    assert combo.currentText() == "other.blf" and window.filters.current_filter().sources == frozenset({0})
+    assert len(window.view.rows) == len(second.log.frames)
+
+
+def test_sources_the_workspace_could_not_find_stay_in_the_saved_file(window, log_files, tmp_path, legacy):  # noqa: F811
+    from can_toolbox.canlog.workspace import SourceEntry, Workspace, save_workspace
+
+    present = _write_blf(tmp_path / "present.blf", EPOCH)
+    absent = tmp_path / "gone.blf"
+    path = save_workspace(tmp_path / "partial.cantoolbox.json",
+                          Workspace(sources=(SourceEntry(str(present)), SourceEntry(str(absent), False, 5))))
+    window.open_workspace(path)
+    wait_until(lambda: len(window.logs) == 1)
+    _settled(window)
+    assert "[!] Not found" in window.info.toPlainText() and "gone.blf" in window.info.toPlainText()
+    window.save_workspace(tmp_path / "again.json")
+    sources = json.loads((tmp_path / "again.cantoolbox.json").read_text(encoding="utf-8"))["measurement"]["sources"]
+    assert [Path(source["path"]).name for source in sources] == ["present.blf", "gone.blf"]
+    assert sources[1]["offset_ns"] == 5 and sources[1]["enabled"] is False

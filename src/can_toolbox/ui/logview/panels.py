@@ -346,6 +346,8 @@ class FilterBar(QWidget):
         layout.addWidget(self.regex_button)
         self._add_labeled(layout, "Channel", self.channel_input)
         self.source_label = self._add_labeled(layout, "Source", self.source_input)
+        # Key (the log's path) of each source index on offer, so a pick survives a new order.
+        self._source_keys: dict[int, str] = {}
         self.populate_sources([])
         self._add_labeled(layout, "Direction", self.direction_input)
         layout.addWidget(self.errors_input)
@@ -447,18 +449,21 @@ class FilterBar(QWidget):
         self.channel_input.blockSignals(False)
 
     def populate_sources(self, sources) -> None:
-        """Offer the logs of a merged view as ``(index, name)``; shown only with two or more.
+        """Offer the logs of a merged view as ``(index, name, key)``; shown only with two or more.
 
-        The log picked before stays picked while it is still among them.
+        The log picked before (found again by its ``key``, not its index, which changes when logs are
+        closed or reordered) stays picked while it is still among them.
         """
         sources = list(sources)
-        previous = self.source_input.currentData()
+        previous = self._source_keys.get(self.source_input.currentData())
+        self._source_keys = {int(index): key for index, _name, key in sources}
         self.source_input.blockSignals(True)
         self.source_input.clear()
         self.source_input.addItem(self._binder.tr("All"), None)
-        for index, name in sources:
+        for index, name, _key in sources:
             self.source_input.addItem(name, int(index))
-        found = self.source_input.findData(previous) if previous is not None else 0
+        wanted = next((index for index, key in self._source_keys.items() if key == previous), None)
+        found = self.source_input.findData(wanted) if wanted is not None else 0
         self.source_input.setCurrentIndex(max(found, 0))
         self.source_input.blockSignals(False)
         visible = len(sources) >= 2

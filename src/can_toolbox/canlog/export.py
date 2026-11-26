@@ -150,8 +150,17 @@ def export_log(
     path = Path(path)
     fmt = (fmt or path.suffix.lstrip(".")).lower()
     table = cut_table(view, request)
-    warnings = [f"Not exported: {warning}" for warning in view.log.warnings if warning.startswith("Skipped")]
+    warnings = _skipped_warnings(view)
     return export_table(table, path, fmt, progress=progress, cancel=cancel, warnings=tuple(warnings))
+
+
+def _skipped_warnings(view) -> list[str]:
+    """Reader warnings about objects that were skipped, as export warnings.
+
+    A merged measurement prefixes each warning with the file it came from (``a.blf: Skipped ...``).
+    """
+    return [f"Not exported: {warning}" for warning in view.log.warnings
+            if warning.startswith("Skipped") or ": Skipped" in warning]
 
 
 def export_table(
@@ -207,7 +216,7 @@ def run_export(
     table = cut_table(view, job.request)
     if not len(table):
         raise ValueError("No frames in the selected range and filter")
-    warnings = [f"Not exported: {warning}" for warning in view.log.warnings if warning.startswith("Skipped")]
+    warnings = _skipped_warnings(view)
     written: list[Path] = []
     steps = len(job.formats)
     for index, fmt in enumerate(job.frame_formats):

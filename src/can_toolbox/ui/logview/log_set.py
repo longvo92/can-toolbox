@@ -269,10 +269,17 @@ class LogSet(QObject):
         else:
             wanted = self.merged if merged_ready else self._current
         if wanted is self._current and not (merged_ready and wanted is self.merged):
+            self._drop_merged(len(enabled))
             return
         self.view_changing.emit()
         self._current = wanted
         self.view_changed.emit()
+        self._drop_merged(len(enabled))
+
+    def _drop_merged(self, enabled: int) -> None:
+        """Free the merged table once fewer than two sources are enabled: it would be built again anyway."""
+        if enabled < 2 and self.merged is not self._current:
+            self.merged = None
 
     def mapping_named(self, name: str | None):
         """The channel mapping set called ``name``, or ``None`` (no name, or no such set)."""

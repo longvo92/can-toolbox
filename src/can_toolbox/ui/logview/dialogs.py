@@ -7,6 +7,7 @@ from pathlib import Path
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QApplication,
     QCheckBox,
     QDialog,
     QDialogButtonBox,
@@ -34,6 +35,8 @@ MAX_CHANNEL_CHOICES = 16
 # Adding more logs than this, or more data, asks for a second look: every log is read into memory.
 FOLDER_WARN_FILES = 20
 FOLDER_WARN_BYTES = 1 << 30
+# A folder with more logs than this is refused: the scan stops there instead of walking a whole drive.
+FOLDER_SCAN_LIMIT = 5000
 
 
 class AddFolderDialog(QDialog):
@@ -48,6 +51,7 @@ class AddFolderDialog(QDialog):
         self._tr = binder.tr
         self._start_dir = start_dir
         self._files: tuple[Path, ...] = ()
+        self._scanned: tuple[str, bool] | None = None
         self.setWindowTitle(self._tr("Add Folder"))
         self.resize(560, 220)
         layout = QVBoxLayout(self)
@@ -81,9 +85,17 @@ class AddFolderDialog(QDialog):
         layout.addWidget(buttons)
 
         self.browse_button.clicked.connect(self._browse)
-        self.folder_input.textChanged.connect(self._rescan)
+        # Scan when the folder is confirmed (Enter, leaving the box, Browse), not on every keystroke:
+        # with subfolders a half-typed ``C:\\`` would walk a whole drive on the GUI thread.
+        self.folder_input.editingFinished.connect(self._rescan)
         self.subfolders_input.toggled.connect(self._rescan)
         self._rescan()
+
+    def accept(self) -> None:
+        if self._scanned != (self.folder(), self.recursive()):
+            self._rescan()
+        if self._files:
+            super().accept()
 
     def folder(self) -> str:
         return self.folder_input.text().strip()
@@ -105,6 +117,7 @@ class AddFolderDialog(QDialog):
         from can_toolbox.canlog.reader import find_logs
 
         self._files = ()
+        self._scanned = (self.folder(), self.recursive())
         self.warning_label.clear()
         self.error_label.clear()
         folder = self.folder()
@@ -112,12 +125,22 @@ class AddFolderDialog(QDialog):
             self.summary_label.setText(self._tr("Choose a folder."))
         else:
             try:
-                listing = find_logs(folder, self.recursive())
+                QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+                try:
+                    listing = find_logs(folder, self.recursive(), FOLDER_SCAN_LIMIT)
+                finally:
+                    QApplication.restoreOverrideCursor()
             except NotADirectoryError:
                 self.summary_label.setText(self._tr("Not a folder."))
             except OSError as exc:
                 self.summary_label.setText(self._tr("Cannot read the folder: {error}", error=exc.strerror or exc))
             else:
+                if listing.truncated:
+                    self.summary_label.setText(self._tr("More than {limit} log files: choose a narrower folder.",
+                                                        limit=FOLDER_SCAN_LIMIT))
+                    self.error_label.setText("")
+                    self.ok_button.setEnabled(False)
+                    return
                 self._files = listing.files
                 megabytes = f"{listing.total_bytes / 1e6:,.1f}"
                 if listing.files:
