@@ -64,6 +64,7 @@ class ExportDialog(QDialog):
         dbc_paths: tuple[tuple[Path, int], ...] = (),
         loaded_channels: str = "",
         selection=None,
+        mapping_sets=(),
     ) -> None:
         super().__init__(parent)
         # Frame-table rows picked in the trace: they replace the range and the filter.
@@ -74,6 +75,7 @@ class ExportDialog(QDialog):
         self._cursors = cursors
         self._dbc_paths = dbc_paths
         self._loaded_channels = loaded_channels
+        self._mapping_sets = tuple(mapping_sets)
         self._default_config = _default_config()
         self.job = None
         tr = self._tr
@@ -152,8 +154,11 @@ class ExportDialog(QDialog):
             grid.addWidget(self.channels_note, 5, 0, 1, 2)
 
         options = QFormLayout()
-        self.channel_map_input = QLineEdit()
-        self.channel_map_input.setPlaceholderText(tr("Optional, for example 1=2, 2=1"))
+        # The channels written are the ones the viewer shows; a set moves them once more.
+        self.channel_map_input = NoWheelComboBox()
+        self.channel_map_input.addItem(tr("None"), None)
+        for mapping in self._mapping_sets:
+            self.channel_map_input.addItem(mapping.name, mapping.name)
         self.time_input = NoWheelComboBox()
         self.time_input.addItem(tr("Keep original times"), False)
         self.time_input.addItem(tr("Start at 0"), True)
@@ -302,7 +307,7 @@ class ExportDialog(QDialog):
 
     def build(self):
         """The validated :class:`ExportJob`; raises ValueError with a message for the user."""
-        from can_toolbox.canlog.export import ExportJob, ExportRequest, parse_channel_map
+        from can_toolbox.canlog.export import ExportJob, ExportRequest
 
         formats = self.selected_formats()
         if not formats:
@@ -319,7 +324,9 @@ class ExportDialog(QDialog):
                 raise ValueError(self._tr("Enter the range in seconds, for example 1.5 and 12.")) from None
             if end < start:
                 raise ValueError(self._tr("The end of the range is before its start."))
-        channel_map = parse_channel_map(self.channel_map_input.text())
+        chosen = self.channel_map_input.currentData()
+        mapping = next((item for item in self._mapping_sets if item.name == chosen), None)
+        channel_map = tuple((pair.source, pair.destination) for pair in mapping.pairs) if mapping else ()
         folder = Path(self.folder_input.text().strip() or ".")
         name = self.name_input.text().strip()
         if not name:

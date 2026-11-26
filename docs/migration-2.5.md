@@ -10,3 +10,6 @@ logs are merged into the one trace, graph and export you see. A single log behav
 |---|---|---|
 | One **active** log: the trace, graph and status bar show only that log | Every open log is a source; the **enabled** sources are merged. With one enabled source nothing differs | Nothing. Double-clicking a log, or **Enable only this**, is the old *Set Active* |
 | Workspace format 5 (`log`, `logs`, `active`, `channels`) | Format 6, one `measurement` block (sources, merge mode, channel mapping sets) | Older workspaces open as they are: the log that was active becomes the only enabled source, the others open disabled. Workspaces saved by 2.5 do not open in 2.4 and older |
+| Export had a *Channel mapping* text box (`1=2, 2=1`) | Export has a **Channel mapping** list of the sets made in **Measurement → Channel Mapping…**; **None** writes the channels as shown | Make a set with the pairs you used to type. The typed value was never stored, so no workspace or setting needs converting |
+| Logs tab: Name, Duration, Frames, Channels, Path | A **Channel Mapping** column before Path | Nothing |
+| `canlog.export.parse_channel_map` (`ValueError`) | `canlog.channel_map.parse_pairs` (`ChannelMapError`, a `ValueError`) returning `ChannelPair`s | Replace the import; the accepted text (`1=2`, `1>2`, `1->2`, `1→2`) is the same |

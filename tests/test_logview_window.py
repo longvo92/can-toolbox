@@ -365,11 +365,16 @@ def test_export_writes_every_selected_format_from_one_cut(window, log_files, tmp
     _load(window, log_files[0])
     window.filters.filter_input.setText("engine")
     window.filters.filter_input.returnPressed.emit()
-    dialog = _dialog(window, tmp_path, dbc_paths=((log_files[1], 0),))
+    from can_toolbox.canlog.channel_map import ChannelMapSet, ChannelPair
+
+    # The export writes the channels as shown; a mapping set moves them once more (the typed
+    # "1=2, 2=1" box of earlier versions is now a choice among the sets of the measurement).
+    dialog = _dialog(window, tmp_path, dbc_paths=((log_files[1], 0),),
+                     mapping_sets=(ChannelMapSet("to5", (ChannelPair(1, 5),)),))
     dialog.custom.setChecked(True)
     dialog.start_input.setText("0.2")
     dialog.end_input.setText("0.25")
-    dialog.channel_map_input.setText("1=5")
+    dialog.channel_map_input.setCurrentIndex(dialog.channel_map_input.findData("to5"))
     dialog.time_input.setCurrentIndex(1)
     for key in ("blf", "csv", "signals"):
         dialog.format_inputs[key].setChecked(True)

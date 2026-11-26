@@ -233,7 +233,7 @@ class GuiInputTests(unittest.TestCase):
         from can_toolbox.ui import theme as app_theme
 
         self.assertEqual([action.text() for action in self.window.menuBar().actions()],
-                         ["File", "View", "Tools", "Settings", "Help"])
+                         ["File", "View", "Measurement", "Tools", "Settings", "Help"])
         action, = self.window.settings_menu.actions()
         self.assertEqual(action.text(), "Settings…")
         self.assertEqual(self.tab.findChildren(QComboBox), [self.tab.input_mode])
@@ -262,7 +262,7 @@ class GuiInputTests(unittest.TestCase):
         with patch.object(QDialog, "exec", new=lambda dialog: choose(dialog, True)):
             action.trigger()
         self.assertEqual([item.text() for item in self.window.menuBar().actions()],
-                         ["File", "Hiển thị", "Công cụ", "Cài đặt", "Trợ giúp"])
+                         ["File", "Hiển thị", "Measurement", "Công cụ", "Cài đặt", "Trợ giúp"])
         self.assertEqual(action.text(), "Cài đặt…")
         self.assertEqual(self.tab.run_button.text(), "Chạy so sánh")
         self.assertEqual(self.settings.value("gui_language"), "vi")

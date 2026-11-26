@@ -126,7 +126,10 @@ class ChannelDialog(QDialog):
     """Pick the channels of one log to keep in memory; the others are not read into memory."""
 
     def __init__(self, parent, binder: TextBinder, name: str, counts: dict[int, int],
-                 loaded: frozenset[int] | None, default: frozenset[int] | None) -> None:
+                 loaded: frozenset[int] | None, default: frozenset[int] | None,
+                 logged_as: dict[int, tuple[int, ...]] | None = None) -> None:
+        """``counts`` and ``loaded`` are destination channels; ``logged_as`` says which logged channels a
+        channel mapping moved onto a destination that differs from them."""
         super().__init__(parent)
         self._tr = binder.tr
         self._default = default
@@ -139,6 +142,10 @@ class ChannelDialog(QDialog):
         self.boxes: dict[int, QCheckBox] = {}
         for number, count in sorted(counts.items()):
             label = f"CAN {number}" if number else self._tr("No channel")
+            moved = (logged_as or {}).get(number)
+            if moved:
+                label = self._tr("{channel} (logged as {logged})", channel=label,
+                                 logged=", ".join(str(channel) for channel in moved))
             box = QCheckBox(self._tr("{channel}  ({count} frames)", channel=label, count=f"{count:,}"))
             box.setChecked(loaded is None or number in loaded)
             self.boxes[number] = box

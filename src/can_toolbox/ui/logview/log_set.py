@@ -132,19 +132,22 @@ class LogSet(QObject):
 
     # -- editing -------------------------------------------------------------------
 
-    def add(self, path: str, loaded) -> LogEntry:
+    def add(self, path: str, loaded, *, offset_ns: int = 0, mapping: str | None = None) -> LogEntry:
         """Add a log (a ``LoadedLog``) and make it active, or replace the frames of one already open.
 
-        A replaced log (a reload) keeps whichever log is active, so reloading
-        several logs in a row does not leave the last one on screen.
+        ``offset_ns`` and ``mapping`` are what the view was built with. A replaced log (a reload)
+        keeps whichever log is active, so reloading several logs in a row does not leave the last
+        one on screen.
         """
         entry = self.find(path)
         if entry is not None:
             entry.log = loaded.log
+            entry.offset_ns, entry.mapping = offset_ns, mapping
             entry.set_view(loaded.view)
             self.changed.emit()
             return entry
-        entry = LogEntry(view=loaded.view, path=str(Path(path)), log=loaded.log)
+        entry = LogEntry(view=loaded.view, path=str(Path(path)), log=loaded.log, offset_ns=offset_ns,
+                         mapping=mapping)
         self.entries.append(entry)
         self.changed.emit()
         self.set_active(entry)
@@ -181,12 +184,16 @@ class LogSet(QObject):
             candidate.enabled = candidate is entry
         self.active_changed.emit()
 
+    def mapping_named(self, name: str | None):
+        """The channel mapping set called ``name``, or ``None`` (no name, or no such set)."""
+        return next((mapping for mapping in self.mapping_sets if mapping.name == name), None) if name else None
+
     def measurement(self):
         """The open logs as a :class:`~can_toolbox.canlog.measurement.Measurement`."""
         from can_toolbox.canlog.measurement import Measurement, MergeMode, Source
 
-        return Measurement(tuple(Source(entry.log, entry.enabled, entry.offset_ns) for entry in self.entries),
-                           MergeMode(self.merge_mode))
+        return Measurement(tuple(Source(entry.log, entry.enabled, entry.offset_ns, self.mapping_named(entry.mapping))
+                                 for entry in self.entries), MergeMode(self.merge_mode))
 
     def set_database(self, database) -> None:
         """One database for every log; each view decodes its own frames with it."""

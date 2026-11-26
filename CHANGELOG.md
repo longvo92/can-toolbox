@@ -12,6 +12,7 @@ for the procedure.
 
 ### Added
 
+- **Channel mapping** (Measurement → Channel Mapping…): named mapping sets move a log's channels (CAN 1 shown as CAN 3) right after reading, so DBC scopes, the trace, the graph, statistics and Export all use the new numbers; choose a set per log in the Logs panel. **Channels…** names the channels as shown (`CAN 3 (logged as 1)`), and two channels landing on one number are reported in Log Info.
 - **The chronological trace is back**, beside Fixed position (**Mode** on the filter bar): every frame in time order, and it opens at once even on very long logs. Moving cursor 1 selects the frame at it, and selecting a frame moves cursor 1. A workspace remembers the mode.
 - **Go to Time… (Ctrl+G)** in the View menu jumps cursor 1 to a time you type (seconds from the first frame, `HH:MM:SS.ffffff`, or `YYYY-MM-DD HH:MM:SS.ffffff`) and centres the graph on it; the trace follows.
 - **Hover a plot to read its value:** the tooltip shows the signal, the time under the mouse and the value held there (the named value and the number behind it for signals with a value table).
@@ -24,6 +25,7 @@ for the procedure.
 
 ### Changed
 
+- **Export picks a channel mapping set** instead of the old *Channel mapping* text box (the typed value is not carried over).
 - **Signal names sit inside each plot**, horizontally in its top-left corner and in the colour of its curve, instead of rotated along the left axis, so long names read in full.
 - **Workspaces saved by this version use format 6** (open logs become measurement sources; the trace mode and display options are stored). CAN Toolbox 2.4 and older refuse to open them; this version still opens every older workspace, with its active log as the only enabled source. See [docs/migration-2.5.md](docs/migration-2.5.md).
 - Long logs open and filter faster, because the fixed-position trace is built in a fraction of the time.

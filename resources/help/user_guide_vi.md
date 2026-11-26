@@ -81,11 +81,24 @@ cursor vào file `.cantoolbox.json`; **Mở workspace…** (hoặc kéo thả fi
 phục lại tất cả. Đường dẫn lưu tương đối so với file workspace nên có thể di chuyển hoặc
 chia sẻ cả thư mục dự án.
 
+### Channel mapping
+
+**Measurement → Channel Mapping…** giữ các bộ cặp channel có tên (CAN 1 hiện thành CAN 3), như
+Offline Mode của CANoe. Tạo bộ bằng **Mới**, thêm dòng hoặc gõ `1=3, 2=4` rồi bấm **Áp dụng**,
+sau đó **Save**. Channel không có trong bộ giữ nguyên số.
+
+Chọn bộ cho từng log ở cột **Channel Mapping** của tab Logs. Log được đổi số ngay sau khi đọc, nên
+trace, đồ thị, thống kê, phạm vi channel của DBC và Export đều dùng số mới: DBC gán cho CAN 3 sẽ
+decode các frame ghi ở CAN 1. **Channel…** liệt kê channel như đang hiện và cho biết nơi chúng được
+ghi (`CAN 3 (ghi ở 1)`); log có frame của hai channel dồn vào cùng một số sẽ được báo trong **Log
+Info**. Thanh trạng thái hiện *Channel mapping đang bật* khi log đang bật dùng bộ có đổi channel.
+Xóa bộ đang dùng thì các log hiện lại như đã ghi; đổi tên thì log theo tên mới. Workspace lưu các bộ.
+
 ## Export
 
 **Export…** làm việc trên log đang mở và ghi mọi định dạng đã chọn từ cùng một lát cắt.
 
-1. **Khoảng:** toàn bộ log, đoạn giữa hai cursor của đồ thị, hoặc nhập từ/đến theo giây. Tích **Chỉ các frame đang hiện trong trace** để áp dụng bộ lọc hiện tại. **Đổi channel** đánh số lại bus (`1=2, 2=1`), **Mốc thời gian** giữ nguyên hoặc bắt đầu lại từ 0.
+1. **Khoảng:** toàn bộ log, đoạn giữa hai cursor của đồ thị, hoặc nhập từ/đến theo giây. Tích **Chỉ các frame đang hiện trong trace** để áp dụng bộ lọc hiện tại. **Channel mapping** đánh số lại channel đang hiện bằng một bộ của **Measurement → Channel Mapping…**, **Mốc thời gian** giữ nguyên hoặc bắt đầu lại từ 0.
 2. **Định dạng output:** BLF, ASC, MF4, CSV, **MAT frames**, **MAT signals**, **Simulink Dataset**. Hai định dạng signal cần định nghĩa: DBC đã gán trong Log Viewer, file config mapping, Excel template, hoặc kết hợp.
 3. **Định nghĩa signal:** **Config mapping** (`.yaml`, `.yml`, `.json` hoặc `.txt`) và **Excel template** tùy chọn. **Lưu Excel template…** tạo workbook rỗng đúng cột; **Lưu config nâng cấp…** ghi lại file cũ theo schema hiện tại.
 4. **Output:** chọn thư mục và một tên file, ghi đúng như bạn gõ. Mỗi định dạng tự thêm phần mở rộng. MAT frames, MAT signals và Dataset đều ghi thành `<tên>.mat`, nên tích nhiều hơn một trong số đó thì chỉ còn file ghi sau cùng.

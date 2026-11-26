@@ -15,9 +15,10 @@ from PySide6.QtWidgets import (
 
 from can_toolbox.ui import theme as app_theme
 from can_toolbox.ui.logview.log_set import LogEntry, LogSet
-from can_toolbox.ui.widgets import TextBinder
+from can_toolbox.ui.widgets import NoWheelComboBox, TextBinder
 
-COLUMNS = ("Name", "Duration", "Frames", "Channels", "Path")
+COLUMNS = ("Name", "Duration", "Frames", "Channels", "Channel Mapping", "Path")
+MAPPING_COLUMN = COLUMNS.index("Channel Mapping")
 
 
 class LogsPanel(QWidget):
@@ -27,6 +28,8 @@ class LogsPanel(QWidget):
     export_requested = Signal(object)
     reload_requested = Signal(object)
     channels_requested = Signal(object)
+    # (entry, name of the channel mapping set or None)
+    mapping_requested = Signal(object, object)
     close_requested = Signal(list)
 
     def __init__(self, logs: LogSet, binder: TextBinder, parent: QWidget | None = None) -> None:
@@ -71,6 +74,7 @@ class LogsPanel(QWidget):
                 f"{entry.duration:.3f} s",
                 f"{entry.frames:,}",
                 entry.channel_summary(),
+                entry.mapping or "",
                 entry.path,
             )
             for column, text in enumerate(values):
@@ -85,7 +89,30 @@ class LogsPanel(QWidget):
                 item.setFont(font)
                 if column:
                     item.setToolTip(entry.path)
+            self._set_mapping_combo(row, entry)
         self.table.resizeColumnsToContents()
+
+    def mapping_combo(self, row: int) -> NoWheelComboBox:
+        return self.table.cellWidget(row, MAPPING_COLUMN)
+
+    def _set_mapping_combo(self, row: int, entry: LogEntry) -> None:
+        """A combo of the channel mapping sets in this row; picking one asks the window to apply it."""
+        names = [mapping.name for mapping in self.logs.mapping_sets]
+        combo = self.table.cellWidget(row, MAPPING_COLUMN)
+        if combo is None:
+            combo = NoWheelComboBox()
+            self.table.setCellWidget(row, MAPPING_COLUMN, combo)
+            combo.activated.connect(lambda _index, box=combo: self.mapping_requested.emit(
+                box.property("entry"), box.currentData()))
+        # A new entry may sit in this row: the handler reads it from the combo, not from a closure.
+        combo.setProperty("entry", entry)
+        combo.blockSignals(True)
+        combo.clear()
+        combo.addItem(self._binder.tr("None"), None)
+        for name in names:
+            combo.addItem(name, name)
+        combo.setCurrentIndex(names.index(entry.mapping) + 1 if entry.mapping in names else 0)
+        combo.blockSignals(False)
 
     def selected_entries(self) -> list[LogEntry]:
         rows = sorted({index.row() for index in self.table.selectedIndexes()})

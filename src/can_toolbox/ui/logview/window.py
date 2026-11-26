@@ -51,7 +51,7 @@ from can_toolbox.ui.logview.panels import (
 )
 from can_toolbox.ui.logview.signal_panel import SignalPanel
 from can_toolbox.ui.logview.signal_set import SignalSet
-from can_toolbox.ui.logview.tasks import Task, decode_series, load_view
+from can_toolbox.ui.logview.tasks import Task, decode_series, load_view, rebuild_view
 from can_toolbox.ui.logview.trace import COLUMNS, TraceModel
 from can_toolbox.ui.theme import icon as themed_icon
 from can_toolbox.ui.theme import manager as theme_manager
@@ -125,6 +125,10 @@ class LogViewerWindow(QMainWindow):
         self._go_to_text = ""
         self._closing = False
         self._pending_workspace = None
+        # Channel mapping a log was just asked to take (by path) and the logs to map again from memory.
+        self._requested_mapping: dict[str, str | None] = {}
+        self._rebuild_paths: set[str] = set()
+        self._loading_setup: tuple[int, str | None] = (0, None)
         self._pending_workspace_path: Path | None = None
         # The workspace file opened or saved in this session, and what it held then (see is_dirty).
         self._workspace_path: Path | None = None
@@ -211,6 +215,7 @@ class LogViewerWindow(QMainWindow):
         self.open_workspace_action = self._action("Open Workspace…")
         self.save_workspace_action = self._action("Save Workspace…", "Ctrl+S")
         self.quit_action = self._action("Quit", "Ctrl+Q")
+        self.channel_mapping_action = self._action("Channel Mapping…")
         self.fit_action = self._action("Fit", "Ctrl+0", icon="fit")
         self.fit_x_action = self._action("Fit X", "Ctrl+Shift+X", icon="fit-x")
         self.fit_y_action = self._action("Fit Y", "Ctrl+Shift+Y", icon="fit-y")
@@ -304,6 +309,9 @@ class LogViewerWindow(QMainWindow):
         self.file_label = QLabel()
         self.file_label.setObjectName("hintLabel")
         self.file_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.mapping_label = QLabel()
+        self.mapping_label.setObjectName("hintLabel")
+        self.mapping_label.hide()
         self.progress = QProgressBar()
         self.progress.setRange(0, 1000)
         self.progress.setTextVisible(False)
@@ -313,6 +321,7 @@ class LogViewerWindow(QMainWindow):
         self.cancel_button.hide()
         bar = self.statusBar()
         bar.addWidget(self.status_label, 1)
+        bar.addPermanentWidget(self.mapping_label)
         bar.addPermanentWidget(self.file_label)
         bar.addPermanentWidget(self.progress)
         bar.addPermanentWidget(self.cancel_button)
@@ -355,6 +364,9 @@ class LogViewerWindow(QMainWindow):
         self._build_display_menu()
         self.view_menu.addMenu(self.display_menu)
 
+        self.measurement_menu = self.menuBar().addMenu("")
+        self._binder.bind(self.measurement_menu.setTitle, "Measurement")
+        self.measurement_menu.addAction(self.channel_mapping_action)
 
     def _build_display_menu(self) -> None:
         """Hex or decimal IDs and data bytes, symbolic or numeric signal values: one choice each."""
@@ -404,6 +416,7 @@ class LogViewerWindow(QMainWindow):
         self.open_workspace_action.triggered.connect(self._choose_workspace)
         self.save_workspace_action.triggered.connect(self._save_workspace_as)
         self.quit_action.triggered.connect(self.close)
+        self.channel_mapping_action.triggered.connect(self.edit_channel_mappings)
         self.cancel_button.clicked.connect(self._cancel_load)
         self.filters.filter_changed.connect(self._apply_filter)
         self.filters.mode_changed.connect(self._apply_filter)
@@ -416,6 +429,7 @@ class LogViewerWindow(QMainWindow):
         self.logs_panel.export_requested.connect(self.export_log)
         self.logs_panel.reload_requested.connect(self.reload_log)
         self.logs_panel.channels_requested.connect(self.choose_channels)
+        self.logs_panel.mapping_requested.connect(self.set_source_mapping)
         self.logs_panel.close_requested.connect(self.close_logs)
         self.trace.customContextMenuRequested.connect(self._show_trace_menu)
         self.trace.selectionModel().currentRowChanged.connect(self._trace_moved)
@@ -519,6 +533,12 @@ class LogViewerWindow(QMainWindow):
         name = Path(self.log_path).name if self.log_path else self._tr("No log loaded")
         self.file_label.setText(self._tr("{log}  ·  {count} DBC file(s)", log=name, count=dbcs))
         self.file_label.setToolTip(self.log_path)
+        mapped = [entry for entry in self.logs
+                  if entry.enabled and (mapping := self.logs.mapping_named(entry.mapping)) is not None
+                  and not mapping.is_identity()]
+        self.mapping_label.setVisible(bool(mapped))
+        self.mapping_label.setText(self._tr("Channel mappings active"))
+        self.mapping_label.setToolTip(", ".join(f"{entry.name}: {entry.mapping}" for entry in mapped))
 
     def _set_controls_enabled(self) -> None:
         loaded = self.view is not None
@@ -526,6 +546,7 @@ class LogViewerWindow(QMainWindow):
         self.open_action.setEnabled(not busy)
         self.reload_action.setEnabled(not busy and bool(self.log_path) and Path(self.log_path).is_file())
         self.dbc_action.setEnabled(not busy)
+        self.channel_mapping_action.setEnabled(not busy)
         self.export_action.setEnabled(loaded and not busy)
         self.export_selection_action.setEnabled(loaded and not busy)
         self.new_workspace_action.setEnabled(not busy)
@@ -804,6 +825,7 @@ class LogViewerWindow(QMainWindow):
         self.open_log(queued[0])
 
     def open_log(self, path: str) -> None:
+        """Read a log, or rebuild its view from what is in memory when only its mapping changed."""
         if not path:
             return
         if self.is_busy():
@@ -816,9 +838,22 @@ class LogViewerWindow(QMainWindow):
         assignments = self._assignments()
         self._loading_dbcs = list(self.dbc_assignments)
         log_path = Path(self.log_path)
-        channels = self.channels_for(self.log_path)
-        offset_ns = self._source_offset(self.log_path)
-        self.worker = Task(lambda task: load_view(log_path, assignments, task, channels=channels, offset_ns=offset_ns))
+        channels = self.read_channels(self.log_path)
+        offset_ns, mapping_name = self._source_setup(self.log_path)
+        mapping = self.logs.mapping_named(mapping_name)
+        self._loading_setup = (offset_ns, mapping.name if mapping else None)
+        known = self.logs.find(self.log_path)
+        if self.log_path in self._rebuild_paths and known is not None and known.log.channels == channels:
+            # Same channels read from the file: map the frames in memory again, do not read the file.
+            log = known.log
+            work = lambda task: rebuild_view(log, assignments, task, channel_map=mapping, offset_ns=offset_ns)  # noqa: E731
+            status = "Applying the channel mapping to {name}…"
+        else:
+            work = lambda task: load_view(log_path, assignments, task, channels=channels, channel_map=mapping,  # noqa: E731
+                                          offset_ns=offset_ns)
+            status = "Reading {name}…"
+        self._rebuild_paths.discard(self.log_path)
+        self.worker = Task(work)
         self.worker.progress.connect(self.progress.setValue)
         self.worker.succeeded.connect(self._on_loaded)
         self.worker.failed.connect(self._on_failed)
@@ -826,26 +861,34 @@ class LogViewerWindow(QMainWindow):
         self.progress.setValue(0)
         self.progress.show()
         self.cancel_button.show()
-        self._set_status("Reading {name}…", name=log_path.name)
+        self._set_status(status, name=log_path.name)
         self.worker.start()
         self.busy_changed.emit(True)
         self._set_controls_enabled()
 
-    def _source_offset(self, path: str) -> int:
-        """The offset of a log: the open source's, or the one a workspace being opened gives it."""
+    def _source_setup(self, path: str) -> tuple[int, str | None]:
+        """Offset and channel mapping name of a log: a change just asked for, the open source's, or the one
+        a workspace being opened gives it."""
+        key = str(Path(path))
         known = self.logs.find(path)
         if known is not None:
-            return known.offset_ns
+            return known.offset_ns, self._requested_mapping.get(key, known.mapping)
         pending = self._pending_workspace
         for source in pending.sources if pending is not None else ():
-            if str(Path(source.path)) == str(Path(path)):
-                return source.offset_ns
-        return 0
+            if str(Path(source.path)) == key:
+                return source.offset_ns, source.mapping
+        return 0, None
 
     def channels_for(self, path: str) -> frozenset[int] | None:
         """Channels to load for ``path``: the user's choice, else those with a DBC (``None`` = all)."""
         chosen = self.channel_choices.get(str(Path(path)))
         return chosen if chosen is not None else default_channels(self.dbc_assignments)
+
+    def read_channels(self, path: str) -> frozenset[int] | None:
+        """Channels to read from the file (as logged) so that ``channels_for`` (as shown) is loaded."""
+        chosen = self.channels_for(path)
+        mapping = self.logs.mapping_named(self._source_setup(path)[1])
+        return chosen if chosen is None or mapping is None else mapping.sources_for(chosen)
 
     def choose_channels(self, entry) -> None:
         """Ask which channels of one log to load, then load them."""
@@ -853,8 +896,23 @@ class LogViewerWindow(QMainWindow):
             return
         log = entry.log
         counts = dict(log.channel_counts) or {channel: len(entry.view.frames) for channel in entry.channels()}
-        dialog = ChannelDialog(self, self._binder, entry.name, counts, log.channels,
-                               default_channels(self.dbc_assignments))
+        loaded = log.channels
+        logged_as: dict[int, tuple[int, ...]] = {}
+        mapping = self.logs.mapping_named(entry.mapping)
+        if mapping is not None:
+            # The dialog speaks of the channels as shown: the destinations of the logged ones.
+            landed: dict[int, list[int]] = {}
+            shown: dict[int, int] = {}
+            for channel, count in counts.items():
+                destination = mapping.destination(channel) if channel else 0
+                shown[destination] = shown.get(destination, 0) + count
+                landed.setdefault(destination, []).append(channel)
+            logged_as = {destination: tuple(sorted(sources)) for destination, sources in landed.items()
+                         if sources != [destination]}
+            counts = shown
+            loaded = None if loaded is None else frozenset(mapping.destination(c) if c else 0 for c in loaded)
+        dialog = ChannelDialog(self, self._binder, entry.name, counts, loaded,
+                               default_channels(self.dbc_assignments), logged_as)
         try:
             if dialog.exec() != QDialog.DialogCode.Accepted:
                 return
@@ -870,8 +928,68 @@ class LogViewerWindow(QMainWindow):
             self.channel_choices.pop(key, None)
         else:
             self.channel_choices[key] = frozenset(choice)
-        if self.channels_for(entry.path) != entry.log.channels:
+        if self.read_channels(entry.path) != entry.log.channels:
             self.open_log(entry.path)
+
+    def set_source_mapping(self, entry, name: str | None) -> None:
+        """Apply the channel mapping set ``name`` (``None``: channels as logged) to one log.
+
+        The file is read again only when the channels to read change; otherwise the frames in
+        memory are mapped again in the background and the graph keeps its zoom and cursors.
+        """
+        name = name or None
+        if entry is None or self.is_busy() or name == entry.mapping:
+            self.logs_panel.refresh()
+            return
+        key = str(Path(entry.path))
+        self._requested_mapping[key] = name
+        self._rebuild_paths.add(key)
+        self.open_logs([entry.path])
+
+    def edit_channel_mappings(self) -> None:
+        """Open the Channel Mapping dialog and apply what it returns to the open logs."""
+        if self.is_busy():
+            return
+        from collections import Counter
+
+        from can_toolbox.ui.logview.channel_map_dialog import ChannelMappingDialog
+
+        used = Counter(entry.mapping for entry in self.logs if entry.mapping)
+        dialog = ChannelMappingDialog(self, self._binder, self.logs.mapping_sets, used)
+        try:
+            if dialog.exec() != QDialog.DialogCode.Accepted:
+                return
+            sets, renames, removed = dialog.sets(), dialog.renames(), dialog.removed()
+        finally:
+            dialog.deleteLater()
+        self.apply_mapping_sets(sets, renames, removed)
+
+    def apply_mapping_sets(self, sets, renames=None, removed=()) -> None:
+        """Replace the channel mapping sets; logs that used a renamed set follow it, those that used a
+        deleted one go back to their logged channels, and every log whose pairs changed is mapped again."""
+        renames, removed = dict(renames or {}), set(removed)
+        old = {mapping.name: mapping for mapping in self.logs.mapping_sets}
+        new = {mapping.name: mapping for mapping in sets}
+        self.logs.mapping_sets = list(sets)
+        redo: list[str] = []
+        for entry in self.logs:
+            if entry.mapping is None:
+                continue
+            name = None if entry.mapping in removed else renames.get(entry.mapping, entry.mapping)
+            before = old.get(entry.mapping)
+            after = new.get(name) if name is not None else None
+            if name is not None and after is None:
+                name = None
+            same = (before.pairs if before else ()) == (after.pairs if after else ())
+            if same:
+                entry.mapping = name
+            else:
+                self._requested_mapping[str(Path(entry.path))] = name
+                self._rebuild_paths.add(str(Path(entry.path)))
+                redo.append(entry.path)
+        self.logs.changed.emit()
+        self._update_file_label()
+        self.open_logs(redo)
 
     def _on_loaded(self, loaded) -> None:
         view = loaded.view
@@ -885,9 +1003,11 @@ class LogViewerWindow(QMainWindow):
             from can_toolbox.canlog.database import LogDatabase
 
             view.set_database(LogDatabase.load(self._assignments()))
-            if self.channels_for(self.log_path) != loaded.log.channels and self.log_path not in self._queue:
+            if self.read_channels(self.log_path) != loaded.log.channels and self.log_path not in self._queue:
                 self._queue.insert(0, self.log_path)
-        self.logs.add(self.log_path, loaded)
+        offset_ns, mapping_name = self._loading_setup
+        self._requested_mapping.pop(self.log_path, None)
+        self.logs.add(self.log_path, loaded, offset_ns=offset_ns, mapping=mapping_name)
         self._settings.setValue(SETTINGS_PREFIX + "last_logs", json.dumps(self.logs.paths()))
         # A reload of the log already shown changes no active entry, so bind again here.
         self._show_active_log()
@@ -897,7 +1017,7 @@ class LogViewerWindow(QMainWindow):
             self._apply_workspace(workspace)
             self._workspace_path = path
             self._mark_clean()
-        if loaded.log.warnings or view.database.errors:
+        if view.log.warnings or view.database.errors:
             self.open_panel(self.info_dock)
 
     def _show_active_log(self) -> None:
@@ -984,6 +1104,10 @@ class LogViewerWindow(QMainWindow):
     def _on_failed(self, message: str) -> None:
         self._pending_workspace = None
         self._pending_workspace_path = None
+        # A mapping that was asked for but not applied: the Logs panel shows what the log really has.
+        self._requested_mapping.pop(self.log_path, None)
+        self._rebuild_paths.discard(self.log_path)
+        self.logs_panel.refresh()
         self._set_status("Could not open the log: {error}", error=message)
 
     def _on_worker_finished(self) -> None:
@@ -996,6 +1120,9 @@ class LogViewerWindow(QMainWindow):
 
     def _cancel_load(self) -> None:
         self._queue.clear()
+        self._requested_mapping.clear()
+        self._rebuild_paths.clear()
+        self.logs_panel.refresh()
         if self.worker and self.worker.isRunning():
             self.worker.cancelled.set()
             self._set_status("Cancelled.")
@@ -1023,6 +1150,8 @@ class LogViewerWindow(QMainWindow):
             lines.append(f"DBC [{scope}]: {Path(assignment.path).name}  ({assignment.path})")
         if log.channels is not None:
             lines.append(f"{self._tr('Channels')}: {self.logs.active.channel_summary()}")
+        if self.logs.active.mapping:
+            lines.append(f"{self._tr('Channel Mapping')}: {self.logs.active.mapping}")
         lines += [f"[!] {warning}" for warning in view.log.warnings]
         lines += [f"[DBC] {error}" for error in view.database.errors]
         lines += self._session_notes
@@ -1055,7 +1184,7 @@ class LogViewerWindow(QMainWindow):
         self._show_info()
         self._reset_signals()
         # A log loaded with the channels that have a DBC follows a new DBC set.
-        stale = [entry.path for entry in self.logs if self.channels_for(entry.path) != entry.log.channels]
+        stale = [entry.path for entry in self.logs if self.read_channels(entry.path) != entry.log.channels]
         self.open_logs(stale)
 
     # -- export --------------------------------------------------------------------
@@ -1084,7 +1213,7 @@ class LogViewerWindow(QMainWindow):
             folder=folder or str(log_path.parent), base_name=f"{log_path.stem}_cut",
             dbc_paths=tuple((Path(path), int(channel)) for path, channel in self.dbc_assignments),
             loaded_channels=entry.channel_summary() if entry.is_channel_subset() else "",
-            selection=selection,
+            selection=selection, mapping_sets=tuple(self.logs.mapping_sets),
         )
         try:
             if dialog.exec() != QDialog.DialogCode.Accepted:
@@ -1242,6 +1371,8 @@ class LogViewerWindow(QMainWindow):
         self.logs.clear()
         self.logs.merge_mode = "date_time"
         self.logs.mapping_sets = []
+        self._requested_mapping.clear()
+        self._rebuild_paths.clear()
         self.dbc_assignments = []
         self._save_assignments()
         self.channel_choices = {}

@@ -71,11 +71,18 @@ def load_view(path: Path, assignments, task: Task | None = None, *, channels=Non
               offset_ns: int = 0) -> LoadedLog:
     """Read a log (only ``channels``, as logged, when given), shift and map it, sort it and attach DBCs."""
     from can_toolbox.canlog import open_log
+
+    cancel = task.cancelled.is_set if task else None
+    log = open_log(path, progress=task.report if task else None, cancel=cancel, channels=channels)
+    return rebuild_view(log, assignments, task, channel_map=channel_map, offset_ns=offset_ns)
+
+
+def rebuild_view(log, assignments, task: Task | None = None, *, channel_map=None, offset_ns: int = 0) -> LoadedLog:
+    """Shift and map a log already read, sort it and attach DBCs; the file is not read again."""
     from can_toolbox.canlog.database import LogDatabase
     from can_toolbox.canlog.measurement import Measurement, Source
     from can_toolbox.canlog.view import LogView
 
     cancel = task.cancelled.is_set if task else None
-    log = open_log(path, progress=task.report if task else None, cancel=cancel, channels=channels)
     built = Measurement((Source(log, True, offset_ns, channel_map),)).build(cancel=cancel)
     return LoadedLog(log, LogView(built, LogDatabase.load(assignments)))
