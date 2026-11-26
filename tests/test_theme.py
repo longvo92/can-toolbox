@@ -72,7 +72,8 @@ def test_text_stays_readable_in_both_themes(theme):
     for token, background, minimum in (
         ("text", "window", 4.5), ("text", "surface", 4.5), ("heading", "window", 4.5),
         ("subtle", "chrome", 4.5), ("muted", "window", 3.0), ("muted_strong", "window", 4.5),
-        ("accent", "window", 3.0), ("error", "surface", 4.0), ("text", "alternate", 4.5),
+        ("accent", "window", 3.0), ("error", "surface", 4.0), ("warning", "surface", 4.5), ("warning", "alternate", 4.5),
+        ("text", "alternate", 4.5),
         ("text", "accent_soft", 4.5), ("accent_text", "accent", 4.5), ("link", "surface", 4.0),
         ("text", "dock_title", 4.5), ("plot_fg", "plot_bg", 4.5), ("chevron", "surface", 3.0),
         ("text", "group_row", 4.5),

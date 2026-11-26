@@ -77,6 +77,15 @@ def load_view(path: Path, assignments, task: Task | None = None, *, channels=Non
     return rebuild_view(log, assignments, task, channel_map=channel_map, offset_ns=offset_ns)
 
 
+def build_merged_view(measurement, assignments, task: Task | None = None):
+    """Merge the enabled sources of ``measurement`` and attach DBCs; returns the :class:`LogView`."""
+    from can_toolbox.canlog.database import LogDatabase
+    from can_toolbox.canlog.view import LogView
+
+    built = measurement.build(cancel=task.cancelled.is_set if task else None)
+    return LogView(built, LogDatabase.load(assignments))
+
+
 def rebuild_view(log, assignments, task: Task | None = None, *, channel_map=None, offset_ns: int = 0) -> LoadedLog:
     """Shift and map a log already read, sort it and attach DBCs; the file is not read again."""
     from can_toolbox.canlog.database import LogDatabase

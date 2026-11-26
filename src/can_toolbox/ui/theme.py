@@ -54,6 +54,8 @@ class Theme:
     accent_disabled: str
     accent_text: str
     error: str
+    # Notices that need a look but stop nothing, such as logs that overlap in time.
+    warning: str
     check_disabled: str
     chevron: str
     alternate: str
@@ -108,6 +110,7 @@ LIGHT = Theme(
     accent_disabled="#9dc2e8",
     accent_text="#ffffff",
     error="#b3261e",
+    warning="#8a5a00",
     check_disabled="#9b9b9b",
     chevron="#3c3c3c",
     alternate="#f7f7f7",
@@ -158,6 +161,7 @@ DARK = Theme(
     accent_disabled="#2f5a86",
     accent_text="#0b1118",
     error="#f47067",
+    warning="#e3b341",
     check_disabled="#4d4d4d",
     chevron="#c0c0c0",
     alternate="#232323",
@@ -362,6 +366,9 @@ QLabel#hintLabel {
 }
 QLabel#errorLabel {
     color: $error;
+}
+QLabel#warningLabel {
+    color: $warning;
 }
 QToolBar {
     background: $chrome;

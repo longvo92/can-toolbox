@@ -869,8 +869,8 @@ def test_several_logs_stay_open_and_the_active_one_drives_the_window(window, log
     # The Logs panel lists them, and double-clicking one makes it active.
     panel = window.logs_panel
     assert panel.table.rowCount() == 2
-    assert panel.table.item(1, 0).text() == "second.blf"
-    assert panel.table.item(1, 2).text() == "10"
+    assert panel.table.item(1, 1).text() == "second.blf"
+    assert panel.table.item(1, 6).text() == "10"
     panel.activate_requested.emit(window.logs.entries[1])
     app.processEvents()
     assert window.logs.active.name == "second.blf"

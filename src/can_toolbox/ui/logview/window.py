@@ -5,6 +5,7 @@ from __future__ import annotations
 import dataclasses
 import datetime
 import json
+import math
 import os
 from functools import partial
 from pathlib import Path
@@ -51,7 +52,7 @@ from can_toolbox.ui.logview.panels import (
 )
 from can_toolbox.ui.logview.signal_panel import SignalPanel
 from can_toolbox.ui.logview.signal_set import SignalSet
-from can_toolbox.ui.logview.tasks import Task, decode_series, load_view, rebuild_view
+from can_toolbox.ui.logview.tasks import Task, build_merged_view, decode_series, load_view, rebuild_view
 from can_toolbox.ui.logview.trace import COLUMNS, TraceModel
 from can_toolbox.ui.theme import icon as themed_icon
 from can_toolbox.ui.theme import manager as theme_manager
@@ -66,6 +67,8 @@ ZOOM_STEP = 1.6
 RECENT_LOGS = 8
 # Expanding more rows than this asks first: every one of them is decoded.
 EXPAND_CONFIRM_ROWS = 100_000
+# The largest offset the Logs panel accepts, in seconds (ten years).
+OFFSET_LIMIT_S = 3.2e8
 # "0" turns off compiling the log kernels after the window shows (tests set it).
 WARM_UP_ENV = "CAN_TOOLBOX_WARM_UP"
 # "0" turns off the Save / Discard / Cancel question before the workspace is replaced (tests set it).
@@ -129,6 +132,18 @@ class LogViewerWindow(QMainWindow):
         self._requested_mapping: dict[str, str | None] = {}
         self._rebuild_paths: set[str] = set()
         self._loading_setup: tuple[int, str | None] = (0, None)
+        self._requested_offset: dict[str, int] = {}
+        # Logs read for Add Logs / Add Folder: enabled beside the others instead of alone.
+        self._add_also: set[str] = set()
+        # The merged view is built on the one worker, after loads; a change asks for another build and
+        # a result older than the last request is dropped.
+        self._build_pending = False
+        self._build_generation = 0
+        self._build_dbcs: list = []
+        # Zoom and cursors a change of settings hands on to the view that replaces the one on screen.
+        self._inherited: tuple | None = None
+        # Finishes a workspace once its merged view exists.
+        self._deferred_workspace = None
         self._pending_workspace_path: Path | None = None
         # The workspace file opened or saved in this session, and what it held then (see is_dirty).
         self._workspace_path: Path | None = None
@@ -183,6 +198,7 @@ class LogViewerWindow(QMainWindow):
         self.signal_panel = SignalPanel(self.signals, self._binder, self._settings)
         self.signal_browser = SignalBrowser(self._binder, settings=self._settings)
         self.logs_panel = LogsPanel(self.logs, self._binder)
+        self.logs_panel.notes = self.merge_entry_notes
         self.filters = FilterBar(self._binder, settings=self._settings)
         # Graphics is the work surface every dock arranges itself around. Without a
         # real central widget Qt hands the leftover width to the dock areas, which
@@ -216,6 +232,10 @@ class LogViewerWindow(QMainWindow):
         self.save_workspace_action = self._action("Save Workspace…", "Ctrl+S")
         self.quit_action = self._action("Quit", "Ctrl+Q")
         self.channel_mapping_action = self._action("Channel Mapping…")
+        self.merge_date_time_action = self._action("Merge by Date/Time", checkable=True)
+        self.merge_timestamp_action = self._action("Merge by Time Stamp Only", checkable=True)
+        self.merge_date_time_action.setChecked(True)
+        self.add_logs_action = self._action("Add Logs…")
         self.fit_action = self._action("Fit", "Ctrl+0", icon="fit")
         self.fit_x_action = self._action("Fit X", "Ctrl+Shift+X", icon="fit-x")
         self.fit_y_action = self._action("Fit Y", "Ctrl+Shift+Y", icon="fit-y")
@@ -247,6 +267,9 @@ class LogViewerWindow(QMainWindow):
             action.setIcon(themed_icon(icon))
         action.setCheckable(checkable)
         return action
+
+    def _theme_changed(self, _theme=None) -> None:
+        self._update_icons()
 
     def _update_icons(self) -> None:
         """Re-tint every toolbar icon after a theme change."""
@@ -312,6 +335,9 @@ class LogViewerWindow(QMainWindow):
         self.mapping_label = QLabel()
         self.mapping_label.setObjectName("hintLabel")
         self.mapping_label.hide()
+        self.merge_label = QLabel()
+        self.merge_label.setObjectName("warningLabel")
+        self.merge_label.hide()
         self.progress = QProgressBar()
         self.progress.setRange(0, 1000)
         self.progress.setTextVisible(False)
@@ -321,6 +347,7 @@ class LogViewerWindow(QMainWindow):
         self.cancel_button.hide()
         bar = self.statusBar()
         bar.addWidget(self.status_label, 1)
+        bar.addPermanentWidget(self.merge_label)
         bar.addPermanentWidget(self.mapping_label)
         bar.addPermanentWidget(self.file_label)
         bar.addPermanentWidget(self.progress)
@@ -366,6 +393,15 @@ class LogViewerWindow(QMainWindow):
 
         self.measurement_menu = self.menuBar().addMenu("")
         self._binder.bind(self.measurement_menu.setTitle, "Measurement")
+        from PySide6.QtGui import QActionGroup
+
+        merge_group = QActionGroup(self)
+        for action in (self.merge_date_time_action, self.merge_timestamp_action):
+            merge_group.addAction(action)
+            self.measurement_menu.addAction(action)
+        self.measurement_menu.addSeparator()
+        self.measurement_menu.addAction(self.add_logs_action)
+        self.measurement_menu.addSeparator()
         self.measurement_menu.addAction(self.channel_mapping_action)
 
     def _build_display_menu(self) -> None:
@@ -407,7 +443,7 @@ class LogViewerWindow(QMainWindow):
 
     def _wire_events(self) -> None:
         self.open_action.triggered.connect(self._choose_log)
-        self.reload_action.triggered.connect(lambda: self.reload_log(self.logs.active))
+        self.reload_action.triggered.connect(self._reload_shown)
         self.dbc_action.triggered.connect(self._edit_dbcs)
         self.export_action.triggered.connect(self._export)
         self.export_selection_action.triggered.connect(self.export_selection)
@@ -423,9 +459,16 @@ class LogViewerWindow(QMainWindow):
         self.filters.time_mode_changed.connect(self._apply_time_mode)
         self.filters.find_requested.connect(self._find)
         self.filters.expand_requested.connect(self.expand_trace)
-        self.logs.active_changed.connect(self._show_active_log)
-        self.logs.active_changing.connect(self._remember_graph_state)
-        self.logs_panel.activate_requested.connect(self.logs.set_active)
+        self.logs.view_changed.connect(self._show_current_view)
+        self.logs.view_changing.connect(self._remember_graph_state)
+        self.add_logs_action.triggered.connect(self._choose_added_logs)
+        self.merge_date_time_action.triggered.connect(lambda: self.set_merge_mode("date_time"))
+        self.merge_timestamp_action.triggered.connect(lambda: self.set_merge_mode("timestamp_only"))
+        self.logs_panel.activate_requested.connect(self.enable_only)
+        self.logs_panel.enabled_requested.connect(self.set_source_enabled)
+        self.logs_panel.enable_all_requested.connect(self.enable_all)
+        self.logs_panel.disable_requested.connect(self.disable_sources)
+        self.logs_panel.offset_requested.connect(self.set_source_offset_text)
         self.logs_panel.export_requested.connect(self.export_log)
         self.logs_panel.reload_requested.connect(self.reload_log)
         self.logs_panel.channels_requested.connect(self.choose_channels)
@@ -462,21 +505,21 @@ class LogViewerWindow(QMainWindow):
         self.statistics_action.triggered.connect(lambda: self.open_panel(self.statistics_dock))
         self.info_action.triggered.connect(lambda: self.open_panel(self.info_dock))
         self.signal_search_action.triggered.connect(self._open_signal_search)
-        theme_manager.changed.connect(lambda _theme: self._update_icons())
+        theme_manager.changed.connect(self._theme_changed)  # a bound method: dropped with the window
 
     # -- the open logs -------------------------------------------------------------
 
     @property
     def view(self):
-        """Frames of the active log, or ``None`` when nothing is open."""
-        entry = self.logs.active
-        return entry.view if entry is not None else None
+        """Frames on screen (one log, or the enabled logs merged), or ``None`` when there are none."""
+        state = self.logs.current
+        return state.view if state is not None else None
 
     @property
     def source(self):
-        """Signal decoder of the active log."""
-        entry = self.logs.active
-        return entry.signal_source() if entry is not None else None
+        """Signal decoder of what is on screen."""
+        state = self.logs.current
+        return state.signal_source() if state is not None else None
 
     # -- language ------------------------------------------------------------------
 
@@ -530,7 +573,11 @@ class LogViewerWindow(QMainWindow):
 
     def _update_file_label(self) -> None:
         dbcs = len(self.dbc_assignments)
-        name = Path(self.log_path).name if self.log_path else self._tr("No log loaded")
+        enabled = len(self.logs.enabled_entries())
+        if enabled >= 2:
+            name = self._tr("{count} logs merged", count=enabled)
+        else:
+            name = Path(self.log_path).name if self.log_path else self._tr("No log loaded")
         self.file_label.setText(self._tr("{log}  ·  {count} DBC file(s)", log=name, count=dbcs))
         self.file_label.setToolTip(self.log_path)
         mapped = [entry for entry in self.logs
@@ -737,7 +784,7 @@ class LogViewerWindow(QMainWindow):
         if not len(frames):
             self._set_status("Select frames in the trace first.")
             return
-        self.export_log(self.logs.active, selection=frames)
+        self.export_log(self.logs.current, selection=frames)
 
     def expand_trace(self, expanded: bool) -> None:
         """Expand or collapse every filtered frame; a huge trace asks first."""
@@ -872,7 +919,8 @@ class LogViewerWindow(QMainWindow):
         key = str(Path(path))
         known = self.logs.find(path)
         if known is not None:
-            return known.offset_ns, self._requested_mapping.get(key, known.mapping)
+            return (self._requested_offset.get(key, known.offset_ns),
+                    self._requested_mapping.get(key, known.mapping))
         pending = self._pending_workspace
         for source in pending.sources if pending is not None else ():
             if str(Path(source.path)) == key:
@@ -991,10 +1039,229 @@ class LogViewerWindow(QMainWindow):
         self._update_file_label()
         self.open_logs(redo)
 
+    # -- the measurement -----------------------------------------------------------
+
+    def enable_only(self, entry) -> None:
+        """Show one log on its own, with the zoom and cursors it had (the old *Set Active*)."""
+        if entry is None or self.is_busy():
+            self.logs_panel.refresh()
+            return
+        self._inherited = None
+        self.logs.set_active(entry)
+        self._update_file_label()
+
+    def enable_all(self) -> None:
+        if self.is_busy() or not len(self.logs):
+            return
+        self._snapshot_graph_state()
+        self.logs.enable_all()
+        self._enabled_changed()
+
+    def disable_sources(self, entries) -> None:
+        if self.is_busy():
+            self.logs_panel.refresh()
+            return
+        self._snapshot_graph_state()
+        self.logs.set_enabled_only([entry for entry in self.logs.enabled_entries() if entry not in set(entries)])
+        self._enabled_changed()
+
+    def set_source_enabled(self, entry, enabled: bool) -> None:
+        """Tick or untick a log: the enabled logs are merged, and the zoom and cursors stay."""
+        if entry is None or self.is_busy() or entry.enabled == enabled:
+            self.logs_panel.refresh()
+            return
+        self._snapshot_graph_state()
+        self.logs.set_enabled(entry, enabled)
+        self._enabled_changed()
+
+    def _enabled_changed(self) -> None:
+        self._update_file_label()
+        if self.logs.merging:
+            self._request_build()
+        elif self.logs.current is not None:
+            self._show_current_view()  # a single log shows at once, with the zoom it inherits
+
+    def set_merge_mode(self, mode: str) -> None:
+        """Merge by date/time or by time stamp only; with several enabled logs the view is built again."""
+        if mode == self.logs.merge_mode:
+            return
+        if self.is_busy():
+            self.merge_date_time_action.setChecked(self.logs.merge_mode == "date_time")
+            self.merge_timestamp_action.setChecked(self.logs.merge_mode != "date_time")
+            return
+        self.logs.merge_mode = mode
+        self.merge_date_time_action.setChecked(mode == "date_time")
+        self.merge_timestamp_action.setChecked(mode != "date_time")
+        if self.logs.merging:
+            self._snapshot_graph_state()
+            self._request_build()
+
+    def set_source_offset_text(self, entry, text: str) -> None:
+        """Offset in seconds as typed in the Logs panel (a decimal comma is fine, negative too)."""
+        try:
+            seconds = float(text.strip().replace(",", "."))
+            if not math.isfinite(seconds) or abs(seconds) > OFFSET_LIMIT_S:
+                raise ValueError(text)
+        except ValueError:
+            self._set_status("The offset is a number of seconds, for example 1.5 or -0.25: {text}", text=text.strip())
+            self.logs_panel.refresh()
+            return
+        self.set_source_offset(entry, round(seconds * 1e9))
+
+    def set_source_offset(self, entry, offset_ns: int) -> None:
+        """Shift one log in time; its own view and, when enabled with others, the merged view follow."""
+        if entry is None or self.is_busy() or offset_ns == entry.offset_ns:
+            self.logs_panel.refresh()
+            return
+        key = str(Path(entry.path))
+        self._requested_offset[key] = offset_ns
+        self._rebuild_paths.add(key)
+        if entry.enabled:
+            self._snapshot_graph_state()
+        self.open_logs([entry.path])
+
+    def _request_build(self) -> None:
+        """Ask for the merged view of the enabled logs; it is built once the worker is free."""
+        if not self.logs.merging:
+            self._build_pending = False
+            return
+        self._build_generation += 1
+        self._build_pending = True
+        if not self.is_busy():
+            self._start_build()
+
+    def _start_build(self) -> None:
+        if not self.logs.merging or self._pending_workspace is not None:
+            if not self.logs.merging:
+                self._build_pending = False
+            return
+        self._build_pending = False
+        generation = self._build_generation
+        measurement = self.logs.measurement()
+        assignments = self._assignments()
+        self._build_dbcs = list(self.dbc_assignments)
+        self.worker = Task(lambda task: build_merged_view(measurement, assignments, task))
+        self.worker.progress.connect(self.progress.setValue)
+        self.worker.succeeded.connect(lambda view: self._on_built(generation, view))
+        self.worker.failed.connect(self._on_build_failed)
+        self.worker.finished.connect(self._on_worker_finished)
+        self.progress.setValue(0)
+        self.progress.show()
+        self.cancel_button.show()
+        self._set_status("Merging {count} logs…", count=len(self.logs.enabled_entries()))
+        self.worker.start()
+        self.busy_changed.emit(True)
+        self._set_controls_enabled()
+
+    def _on_built(self, generation: int, view) -> None:
+        if generation != self._build_generation or not self.logs.merging:
+            return  # the enabled logs changed while this was built; the newer build follows
+        if self._build_dbcs != self.dbc_assignments:
+            from can_toolbox.canlog.database import LogDatabase
+
+            view.set_database(LogDatabase.load(self._assignments()))
+        if self.logs.current is not None and self._inherited is None:
+            self._snapshot_graph_state()
+        self.logs.set_merged_view(view)
+        if self._deferred_workspace is not None:
+            workspace, self._deferred_workspace = self._deferred_workspace, None
+            self._restore_view_settings(workspace)
+            self._mark_clean()
+        if view.log.warnings or view.log.issues:
+            self.open_panel(self.info_dock)
+
+    def _on_build_failed(self, message: str) -> None:
+        self._deferred_workspace = None
+        self._set_status("Could not merge the logs: {error}", error=message)
+
+    def merge_notes(self) -> list[tuple[str, str]]:
+        """Time overlaps and logs without a start time in the merged view on screen, as ``(kind, text)``.
+
+        Empty unless the merged view is shown and still matches the open logs.
+        """
+        state = self.logs.merged
+        if state is None or self.logs.current is not state or not self.logs.merging:
+            return []
+        measured = state.view.log
+        sources = measured.measurement.sources
+        if len(sources) != len(self.logs.entries) or any(
+                source.log is not entry.log for source, entry in zip(sources, self.logs.entries)):
+            return []
+        names = [entry.name for entry in self.logs.entries]
+        origin = state.view.origin_ns
+        notes = []
+        for item in measured.overlaps:
+            notes.append(("overlap", self._tr(
+                "Time overlap on CAN {channel}: {first} and {second} ({start}–{end} s)",
+                channel=item.channel, first=names[item.first], second=names[item.second],
+                start=f"{(item.start_ns - origin) / 1e9:.3f}", end=f"{(item.end_ns - origin) / 1e9:.3f}")))
+        for issue in measured.issues:
+            notes.append(("no_start_time", self._tr(
+                "{name} has no absolute start time and is not merged by date/time", name=names[issue.source])))
+        return notes
+
+    def merge_entry_notes(self) -> dict:
+        """The same findings per log, worded for the Logs panel: ``{entry: [(kind, text)]}``."""
+        state = self.logs.merged
+        if not self.merge_notes():
+            return {}
+        measured = state.view.log
+        entries = self.logs.entries
+        origin = state.view.origin_ns
+        found: dict = {}
+        for item in measured.overlaps:
+            span = (f"{(item.start_ns - origin) / 1e9:.3f}", f"{(item.end_ns - origin) / 1e9:.3f}")
+            for mine, other in ((item.first, item.second), (item.second, item.first)):
+                found.setdefault(entries[mine], []).append(("overlap", self._tr(
+                    "Overlaps {other} on CAN {channel} from {start} s to {end} s",
+                    other=entries[other].name, channel=item.channel, start=span[0], end=span[1])))
+        for issue in measured.issues:
+            found.setdefault(entries[issue.source], []).append(("no_start_time", self._tr(
+                "No absolute start time: not merged by date/time. Choose Measurement → Merge by Time Stamp Only.")))
+        return found
+
+    def _update_merge_notice(self) -> None:
+        """The first overlap or missing start time in the status bar, ``(+N more)`` for the rest."""
+        notes = self.merge_notes()
+        if not notes:
+            self.merge_label.hide()
+            return
+        text = notes[0][1] + (self._tr(" (+{count} more)", count=len(notes) - 1) if len(notes) > 1 else "")
+        self.merge_label.setText(text)
+        self.merge_label.setToolTip("\n".join(note for _kind, note in notes))
+        self.merge_label.show()
+
+    # -- adding logs ---------------------------------------------------------------
+
+    def _choose_added_logs(self) -> None:
+        from PySide6.QtWidgets import QFileDialog
+
+        start = str(Path(self.log_path).parent) if self.log_path else ""
+        paths, _ = QFileDialog.getOpenFileNames(self, self._tr("Add Logs…"), start, LOG_FILTER)
+        if paths:
+            self.add_logs(paths)
+
+    def add_logs(self, paths) -> None:
+        """Add logs to the measurement and enable them beside the ones already enabled."""
+        fresh = []
+        for path in paths:
+            known = self.logs.find(path)
+            if known is not None:
+                if not known.enabled and not self.is_busy():
+                    self.logs.set_enabled(known, True)
+                continue
+            fresh.append(str(Path(path)))
+        if fresh:
+            self._add_also.update(fresh)
+            self.open_logs(fresh)
+        if self.logs.merging:
+            self._snapshot_graph_state()
+            self._request_build()
+
     def _on_loaded(self, loaded) -> None:
         view = loaded.view
-        if self.logs.active is not None:
-            # The window binds the active log again below; it keeps its zoom and
+        if self.logs.current is not None:
+            # The window binds what is on screen again below; it keeps its zoom and
             # cursors whether it or another log was (re)loaded.
             self._remember_graph_state()
         if self._loading_dbcs != self.dbc_assignments:
@@ -1007,10 +1274,15 @@ class LogViewerWindow(QMainWindow):
                 self._queue.insert(0, self.log_path)
         offset_ns, mapping_name = self._loading_setup
         self._requested_mapping.pop(self.log_path, None)
-        self.logs.add(self.log_path, loaded, offset_ns=offset_ns, mapping=mapping_name)
+        self._requested_offset.pop(self.log_path, None)
+        also = self.log_path in self._add_also
+        self._add_also.discard(self.log_path)
+        entry = self.logs.add(self.log_path, loaded, offset_ns=offset_ns, mapping=mapping_name, exclusive=not also)
         self._settings.setValue(SETTINGS_PREFIX + "last_logs", json.dumps(self.logs.paths()))
-        # A reload of the log already shown changes no active entry, so bind again here.
-        self._show_active_log()
+        # A reload of the log already shown changes no current state, so bind again here.
+        self._show_current_view()
+        if entry.enabled and self.logs.merging:
+            self._request_build()
         if self._pending_workspace is not None and not self._queue:
             workspace, self._pending_workspace = self._pending_workspace, None
             path, self._pending_workspace_path = self._pending_workspace_path, None
@@ -1020,8 +1292,8 @@ class LogViewerWindow(QMainWindow):
         if view.log.warnings or view.database.errors:
             self.open_panel(self.info_dock)
 
-    def _show_active_log(self) -> None:
-        """Bind the trace, the graph and the panels to the active log."""
+    def _show_current_view(self) -> None:
+        """Bind the trace, the graph and the panels to what is on screen: one log, or the merged logs."""
         view = self.view
         if view is None:
             self._loaded_summary = {}
@@ -1029,19 +1301,28 @@ class LogViewerWindow(QMainWindow):
             self.signal_browser.populate([])
             self._refresh_graph()
             self._update_file_label()
+            self._update_merge_notice()
             self._set_controls_enabled()
             return
-        self.log_path = self.logs.active.path
-        self._show_graph_state(self.logs.active)
+        state = self.logs.current
+        active = self.logs.active
+        shown = active or next(iter(self.logs.enabled_entries()), None)
+        if shown is not None:
+            self.log_path = shown.path
+        if self._inherited is not None:
+            # A change of settings: the new view opens where the old one was looking.
+            state.graph_state, self._inherited = self._inherited, None
+        self._show_graph_state(state)
         self._loaded_summary = {"count": f"{len(view.frames):,}", "duration": f"{self.duration():.3f}"}
-        if self.logs.active.is_channel_subset():
-            self._loaded_summary["channels"] = self.logs.active.channel_summary()
+        if active is not None and active.is_channel_subset():
+            self._loaded_summary["channels"] = active.channel_summary()
         self._populate_channels()
         self._stats_dirty = True
         self._apply_filter()
         self._show_info()
         self._reset_signals()
         self._update_file_label()
+        self._update_merge_notice()
 
     def _show_graph_state(self, entry) -> None:
         """Bounds of the log on the time axis, then what the graph showed for it last, or its end.
@@ -1062,9 +1343,15 @@ class LogViewerWindow(QMainWindow):
         self.graph.set_cursor(duration)
 
     def _remember_graph_state(self) -> None:
-        entry = self.logs.active
-        if entry is not None:
-            entry.graph_state = (self.graph.x_range(), *self.graph.cursor_time, self.graph.measuring)
+        state = self.logs.current
+        if state is not None:
+            state.graph_state = (self.graph.x_range(), *self.graph.cursor_time, self.graph.measuring)
+
+    def _snapshot_graph_state(self) -> None:
+        """Hand the zoom and cursors on to whichever view is shown next (a settings change, not a switch)."""
+        self._remember_graph_state()
+        state = self.logs.current
+        self._inherited = state.graph_state if state is not None else None
 
     def apply_graph_settings(self) -> None:
         """The fit limit changed in Settings: bound the time axis again."""
@@ -1106,6 +1393,8 @@ class LogViewerWindow(QMainWindow):
         self._pending_workspace_path = None
         # A mapping that was asked for but not applied: the Logs panel shows what the log really has.
         self._requested_mapping.pop(self.log_path, None)
+        self._requested_offset.pop(self.log_path, None)
+        self._add_also.discard(self.log_path)
         self._rebuild_paths.discard(self.log_path)
         self.logs_panel.refresh()
         self._set_status("Could not open the log: {error}", error=message)
@@ -1117,11 +1406,16 @@ class LogViewerWindow(QMainWindow):
         self._set_controls_enabled()
         if self._queue:
             self.open_log(self._queue.pop(0))
+        elif self._build_pending:
+            self._start_build()
 
     def _cancel_load(self) -> None:
         self._queue.clear()
         self._requested_mapping.clear()
+        self._requested_offset.clear()
+        self._add_also.clear()
         self._rebuild_paths.clear()
+        self._build_pending = False
         self.logs_panel.refresh()
         if self.worker and self.worker.isRunning():
             self.worker.cancelled.set()
@@ -1135,27 +1429,50 @@ class LogViewerWindow(QMainWindow):
     def _show_info(self) -> None:
         view = self.view
         frames = view.frames
-        log = self.logs.active.log
-        lines = [
-            f"{self._tr('File')}: {log.path}",
-            f"{self._tr('Format')}: {log.format}",
-            f"{self._tr('Frames')}: {len(frames):,}",
-            f"{self._tr('Memory')}: {frames.nbytes / 1e6:.1f} MB",
-        ]
+        entry = self.logs.active
+        lines = self._info_head(view, entry)
         if frames.start_time > 0:
             start = datetime.datetime.fromtimestamp(frames.start_time + view.origin_ns / 1e9)
             lines.append(f"{self._tr('Start')}: {start.isoformat(sep=' ', timespec='milliseconds')}")
         for assignment in view.database.assignments:
             scope = self._tr("All channels") if not assignment.channel else f"CAN {assignment.channel}"
             lines.append(f"DBC [{scope}]: {Path(assignment.path).name}  ({assignment.path})")
-        if log.channels is not None:
-            lines.append(f"{self._tr('Channels')}: {self.logs.active.channel_summary()}")
-        if self.logs.active.mapping:
-            lines.append(f"{self._tr('Channel Mapping')}: {self.logs.active.mapping}")
+        if entry is not None and entry.log.channels is not None:
+            lines.append(f"{self._tr('Channels')}: {entry.channel_summary()}")
+        if entry is not None and entry.mapping:
+            lines.append(f"{self._tr('Channel Mapping')}: {entry.mapping}")
         lines += [f"[!] {warning}" for warning in view.log.warnings]
+        lines += [f"[!] {text}" for _kind, text in self.merge_notes()]
         lines += [f"[DBC] {error}" for error in view.database.errors]
         lines += self._session_notes
         self.info.setPlainText("\n".join(lines))
+
+    def _info_head(self, view, entry) -> list[str]:
+        """The lines that open Log Info: the file of one log, or the logs merged into the view."""
+        frames = view.frames
+        if entry is not None:
+            log = entry.log
+            return [
+                f"{self._tr('File')}: {log.path}",
+                f"{self._tr('Format')}: {log.format}",
+                f"{self._tr('Frames')}: {len(frames):,}",
+                f"{self._tr('Memory')}: {frames.nbytes / 1e6:.1f} MB",
+            ]
+        measured = view.log
+        sources = measured.measurement.sources
+        mode = self._tr("by date/time" if self.logs.merge_mode == "date_time" else "by time stamp only")
+        lines = [
+            f"{self._tr('Sources')}: {len(measured.members)} ({self._tr('merged')} {mode})",
+            f"{self._tr('Frames')}: {len(frames):,}",
+            f"{self._tr('Memory')}: {frames.nbytes / 1e6:.1f} MB",
+        ]
+        for index in measured.members:
+            source = sources[index]
+            when = (datetime.datetime.fromtimestamp(source.start_time).isoformat(sep=" ", timespec="milliseconds")
+                    if source.has_start_time else self._tr("no start time"))
+            lines.append(f"  {Path(source.path).name} — {source.log.format}, "
+                         f"{len(source.log.frames):,} {self._tr('frames')}, {when}")
+        return lines
 
     def _edit_dbcs(self) -> None:
         start = str(Path(self.dbc_assignments[-1][0]).parent) if self.dbc_assignments else ""
@@ -1190,18 +1507,21 @@ class LogViewerWindow(QMainWindow):
     # -- export --------------------------------------------------------------------
 
     def _export(self) -> None:
-        self.export_log(self.logs.active)
+        self.export_log(self.logs.current)
 
     def export_log(self, entry, selection=None) -> None:
-        """Export one open log; the cursors apply only to the log on screen.
+        """Export one open log, or the merged logs when ``entry`` is the merged state; the cursors apply
+        only to what is on screen.
 
         ``selection`` is a set of frame-table rows (from the trace) that replaces range and filter.
         """
         if entry is None or self.is_busy():
             return
         view = entry.view
-        log_path = Path(entry.path)
-        active = entry is self.logs.active
+        merged = entry is self.logs.merged
+        first = next(iter(self.logs.enabled_entries()), None)
+        log_path = Path(first.path if merged and first is not None else entry.path)
+        active = entry is self.logs.current
         folder = self._settings.value(SETTINGS_PREFIX + "export_folder", "", type=str)
         duration = entry.duration
         cursors = tuple(self.graph.cursor_time) if active and self.graph.measuring and self.graph.series \
@@ -1210,9 +1530,9 @@ class LogViewerWindow(QMainWindow):
             self, self._binder, settings=self._settings, duration=duration,
             cursors=cursors,
             filtered_count=len(view.rows), total_count=len(view.order),
-            folder=folder or str(log_path.parent), base_name=f"{log_path.stem}_cut",
+            folder=folder or str(log_path.parent), base_name="merged_cut" if merged else f"{log_path.stem}_cut",
             dbc_paths=tuple((Path(path), int(channel)) for path, channel in self.dbc_assignments),
-            loaded_channels=entry.channel_summary() if entry.is_channel_subset() else "",
+            loaded_channels=entry.channel_summary() if not merged and entry.is_channel_subset() else "",
             selection=selection, mapping_sets=tuple(self.logs.mapping_sets),
         )
         try:
@@ -1261,12 +1581,25 @@ class LogViewerWindow(QMainWindow):
             return
         self.open_log(entry.path)
 
+    def _reload_shown(self) -> None:
+        """F5: read the log on screen again, or every enabled log when they are merged."""
+        if self.is_busy():
+            return
+        entries = self.logs.enabled_entries()
+        if len(entries) >= 2:
+            self.open_logs([entry.path for entry in entries])
+        else:
+            self.reload_log(self.logs.active)
+
     def close_logs(self, entries) -> None:
         """Close logs; the newest of the rest becomes active, or nothing is shown."""
         self.logs.close(list(entries))
         self._settings.setValue(SETTINGS_PREFIX + "last_logs", json.dumps(self.logs.paths()))
-        if self.logs.active is None:
-            self._show_active_log()
+        if self.logs.current is None:
+            self._show_current_view()
+        elif self.logs.merging:
+            self._request_build()
+        self._update_file_label()
 
     # -- workspace -----------------------------------------------------------------
 
@@ -1372,7 +1705,13 @@ class LogViewerWindow(QMainWindow):
         self.logs.merge_mode = "date_time"
         self.logs.mapping_sets = []
         self._requested_mapping.clear()
+        self._requested_offset.clear()
+        self._add_also.clear()
         self._rebuild_paths.clear()
+        self._build_pending = False
+        self._deferred_workspace = None
+        self._inherited = None
+        self.merge_date_time_action.setChecked(True)
         self.dbc_assignments = []
         self._save_assignments()
         self.channel_choices = {}
@@ -1384,7 +1723,7 @@ class LogViewerWindow(QMainWindow):
         self._session_notes = []
         self.info.clear()
         self._update_file_label()
-        self._show_active_log()
+        self._show_current_view()
         self._workspace_path = None
         self._mark_clean()
 
@@ -1470,12 +1809,22 @@ class LogViewerWindow(QMainWindow):
             entry = by_path.get(str(Path(source.path)))
             if entry is not None:
                 entry.offset_ns, entry.mapping = source.offset_ns, source.mapping
-        # One source is shown at a time for now: the first enabled one (the log that was active).
-        shown = next((by_path.get(str(Path(source.path))) for source in workspace.sources if source.enabled), None)
-        if shown is not None:
-            self.logs.set_active(shown)
+        enabled = [by_path[str(Path(source.path))] for source in workspace.sources
+                   if source.enabled and str(Path(source.path)) in by_path]
+        self.logs.set_enabled_only(enabled)
+        self.merge_date_time_action.setChecked(workspace.merge_mode == "date_time")
+        self.merge_timestamp_action.setChecked(workspace.merge_mode != "date_time")
         for note in workspace.notes:
             self._add_session_note(note)
+        if self.logs.merging:
+            # The signal list is restored against the merged view, once it is built.
+            self._deferred_workspace = workspace
+            self._request_build()
+            return
+        self._restore_view_settings(workspace)
+
+    def _restore_view_settings(self, workspace) -> None:
+        """The trace settings, signal list and cursors of a workspace, for the view that is on screen."""
         self.filters.restore_filters(workspace.filter, workspace.channel, workspace.direction, workspace.errors,
                                      workspace.filter_regex)
         self._apply_filter()
@@ -1588,8 +1937,8 @@ class LogViewerWindow(QMainWindow):
 
         Never decodes: :meth:`_request_decode` does that on a worker thread.
         """
-        entry = self.logs.active
-        return entry.series.get(ref) if entry is not None else None
+        state = self.logs.current
+        return state.series.get(ref) if state is not None else None
 
     def is_decoding(self) -> bool:
         return bool(self._decoding or self._decode_queue)
@@ -1600,7 +1949,7 @@ class LogViewerWindow(QMainWindow):
 
     def _request_decode(self) -> None:
         """Decode every signal in the list the active log has not decoded yet, checked or not."""
-        entry = self.logs.active
+        entry = self.logs.current
         if entry is None:
             return
         wanted = [item.ref for item in self.signals.entries()
@@ -1612,7 +1961,7 @@ class LogViewerWindow(QMainWindow):
     def _start_decode(self) -> None:
         if (self.decode_worker is not None and self.decode_worker.isRunning()) or not self._decode_queue:
             return
-        entry = self.logs.active
+        entry = self.logs.current
         if entry is None:
             self._decode_queue.clear()
             return
@@ -1628,23 +1977,23 @@ class LogViewerWindow(QMainWindow):
 
     def _on_decoded(self, entry, source, decoded: dict, errors: dict) -> None:
         # A reload or a DBC change replaced the source meanwhile: this result is stale.
-        if entry not in self.logs.entries or entry.source is not source:
+        if entry not in self.logs.states() or entry.source is not source:
             return
         entry.series.update(decoded)
         if errors:
             ref, error = next(iter(errors.items()))
             self._set_status("Cannot decode {signal}: {error}", signal=ref.signal, error=error)
-        if entry is self.logs.active:
+        if entry is self.logs.current:
             self._refresh_graph()
 
     def _on_decode_failed(self, entry, source, refs, message: str) -> None:
-        if entry not in self.logs.entries or entry.source is not source:
+        if entry not in self.logs.states() or entry.source is not source:
             return  # the log changed under the worker; the new source decodes again
         # Mark the batch as done so it is not queued again and again.
         for ref in refs:
             entry.series.setdefault(ref, None)
         self._set_status("Cannot decode signals: {error}", error=message)
-        if entry is self.logs.active:
+        if entry is self.logs.current:
             self._refresh_graph()
 
     def _decode_finished(self) -> None:
