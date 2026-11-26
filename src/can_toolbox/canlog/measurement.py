@@ -45,6 +45,22 @@ class SourceIssue:
 
 
 @dataclass(frozen=True)
+class Overlap:
+    """Two merged sources that both have frames on one channel during the same stretch of time.
+
+    ``first`` < ``second`` are indexes into ``Measurement.sources``; ``start_ns`` and ``end_ns`` are on
+    the time base of the merged table. Each source is taken from its first to its last frame on the
+    channel, so a log lying in a hole of another one on that channel is still reported.
+    """
+
+    channel: int
+    first: int
+    second: int
+    start_ns: int
+    end_ns: int
+
+
+@dataclass(frozen=True)
 class Source:
     """One log of a measurement. ``log`` holds the frames as read, with the logged channel numbers."""
 
@@ -109,6 +125,8 @@ class MeasuredLog:
     # Reader warnings of the members; prefixed "<file name>: " when there are several members.
     warnings: tuple[str, ...] = ()
     issues: tuple[SourceIssue, ...] = ()
+    # Merged sources whose frames overlap in time on the same channel (channel 0 is no bus), sorted.
+    overlaps: tuple[Overlap, ...] = ()
 
     def source_index(self) -> np.ndarray:
         """``source`` as an array in every case (``members[0]`` repeated when ``source`` is None)."""
@@ -171,6 +189,7 @@ class Measurement:
             base = 0.0
             shifts = [0] * len(members)
         runs = []
+        spans: list[dict[int, tuple[int, int]]] = []
         for index, shift in zip(members, shifts):
             _check_cancel(cancel)
             source = self.sources[index]
@@ -181,6 +200,7 @@ class Measurement:
             if len(times) > 1 and not bool(np.all(times[1:] >= times[:-1])):
                 table = table.take(np.argsort(times, kind="stable"))
             runs.append(table)
+            spans.append(_channel_spans(table))
         _check_cancel(cancel)
         joined = FrameTable.concat(runs, start_time=base)
         lengths = np.fromiter((len(run) for run in runs), np.int64, len(runs))
@@ -195,7 +215,51 @@ class Measurement:
         warnings = tuple(f"{Path(self.sources[index].path).name}: {warning}"
                          for index in members
                          for warning in (*self.sources[index].log.warnings, *self.sources[index].merge_warnings()))
-        return MeasuredLog(joined, self, members, source_column, warnings, issues)
+        return MeasuredLog(joined, self, members, source_column, warnings, issues, _overlaps(members, spans))
+
+
+def _channel_spans(table: FrameTable) -> dict[int, tuple[int, int]]:
+    """Per channel (0 left out): the time stamps of its first and last frame, for a table sorted by time."""
+    channel = table.channel
+    spans: dict[int, tuple[int, int]] = {}
+    if not len(channel):
+        return spans
+    for number in np.flatnonzero(np.bincount(channel)):
+        if number == 0:
+            continue
+        hit = channel == number
+        first = int(np.argmax(hit))
+        last = len(hit) - 1 - int(np.argmax(hit[::-1]))
+        spans[int(number)] = (int(table.time_ns[first]), int(table.time_ns[last]))
+    return spans
+
+
+def _overlaps(members: tuple[int, ...], spans: list[dict[int, tuple[int, int]]]) -> tuple[Overlap, ...]:
+    found = []
+    for low in range(len(members)):
+        for high in range(low + 1, len(members)):
+            for channel, (first_a, last_a) in spans[low].items():
+                if channel not in spans[high]:
+                    continue
+                first_b, last_b = spans[high][channel]
+                start, end = max(first_a, first_b), min(last_a, last_b)
+                if end > start:  # touching at one instant is no overlap
+                    found.append(Overlap(channel, members[low], members[high], start, end))
+    return tuple(sorted(found, key=lambda item: (item.channel, item.first, item.second)))
+
+
+def start_order(sources) -> list[int]:
+    """Indexes of ``sources`` by start: those with a date first, by the wall-clock time of their
+    first frame, then by path (case-insensitive) so equal starts stay in a stable order."""
+
+    def key(index: int):
+        source = sources[index]
+        times = source.log.frames.time_ns
+        started = source.has_start_time and len(times) > 0
+        when = source.start_time + int(times.min()) / 1e9 if started else 0.0
+        return (not started, when, str(source.path).casefold())
+
+    return sorted(range(len(sources)), key=key)
 
 
 def _replace(table: FrameTable, **changes) -> FrameTable:

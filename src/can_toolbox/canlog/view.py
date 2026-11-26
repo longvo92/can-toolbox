@@ -122,12 +122,17 @@ class FrameFilter:
     direction: str = "all"
     include_errors: bool = True
     include_remote: bool = True
+    # Indexes of the measurement sources to keep; empty keeps all of them.
+    sources: frozenset[int] = frozenset()
 
-    def mask(self, table: FrameTable, rows: np.ndarray, names: dict[tuple[int, int], str]) -> np.ndarray:
+    def mask(self, table: FrameTable, rows: np.ndarray, names: dict[tuple[int, int], str],
+             sources: np.ndarray | None = None) -> np.ndarray:
         flags = table.flags[rows]
         keep = self.query.mask(table, rows, names)
         if self.channels:
             keep &= np.isin(table.channel[rows], np.fromiter(self.channels, np.int64))
+        if self.sources and sources is not None:
+            keep &= np.isin(sources[rows], np.fromiter(self.sources, np.int64))
         if self.direction == "rx":
             keep &= (flags & FLAG_RX) != 0
         elif self.direction == "tx":
@@ -340,10 +345,14 @@ class LogView:
 
     def apply(self, frame_filter: FrameFilter) -> np.ndarray:
         self.filter = frame_filter
-        keep = frame_filter.mask(self.frames, self.order, self._names)
+        keep = frame_filter.mask(self.frames, self.order, self._names, self.sources)
         self.rows = self.order[keep]
         self.row_times = self.frames.time_ns[self.rows]
         return self.rows
+
+    def source_of(self, row: int) -> int:
+        """Index (into the measurement's sources) of the source a frame-table row came from; 0 for a plain log."""
+        return 0 if self.sources is None else int(self.sources[row])
 
     def find(self, query: FrameQuery, start: int, forward: bool = True, rows: np.ndarray | None = None,
              where: np.ndarray | None = None) -> int:
