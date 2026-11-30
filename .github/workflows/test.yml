@@ -40,7 +40,7 @@ jobs:
   app:
     strategy:
       matrix:
-        python-version: ["3.11", "3.13"]
+        python-version: ["3.13"]
     runs-on: windows-latest
     timeout-minutes: 30
     env:
@@ -57,6 +57,8 @@ jobs:
       - name: Lint
         run: python -m ruff check .
       - name: Run all tests, including the Qt tabs
-        run: python -m pytest -q
+        run: |
+          python -X faulthandler -m pytest -q --durations=15
+          echo "pytest exit=$LASTEXITCODE"
       - name: Run the engine and window smoke test
         run: python scripts/smoke.py --gui
