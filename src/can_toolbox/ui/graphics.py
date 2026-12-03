@@ -304,8 +304,10 @@ def samples_fit(times, start: int, stop: int, low: float, high: float, width_px:
     The median gap decides, so a few outliers (a burst, a hole) do not.
     """
     count = stop - start
-    if count < 2 or high <= low or count > width_px:
+    if count < 1 or high <= low or count > width_px:
         return False
+    if count == 1:
+        return True  # alone in view: the marker is what shows where it is
     gap = float(np.median(np.diff(times[start:stop])))
     return gap * width_px / (high - low) >= SAMPLE_GAP_FACTOR * symbol_px
 

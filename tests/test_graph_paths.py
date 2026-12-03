@@ -95,5 +95,5 @@ def test_sample_markers_need_room_between_them():
     assert samples_fit(dense, 0, 11, 0.0, 0.1, 1000.0, 7)
     sparse = np.array([0.0, 1.0, 2.0, 3.0, 3.001, 3.002, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0])
     assert samples_fit(sparse, 0, len(sparse), 0.0, 10.0, 1000.0, 7)
-    assert not samples_fit(sparse, 0, 1, 0.0, 10.0, 1000.0, 7)
+    assert samples_fit(sparse, 0, 1, 0.0, 10.0, 1000.0, 7)
     assert not samples_fit(sparse, 0, 0, 0.0, 10.0, 1000.0, 7)
