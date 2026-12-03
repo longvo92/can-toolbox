@@ -82,3 +82,14 @@ def test_unrelated_files_are_not_reported(export, tmp_path):
     folder.mkdir()
     (folder / "cut_old.mat").write_bytes(b"x")
     assert [file.name for file in export("signals").files] == ["cut.mat"]
+
+
+def test_a_file_written_twice_in_one_run_is_listed_once(scoped_log, tmp_path):  # noqa: F811
+    path, _dbc = scoped_log
+    config = tmp_path / "mapping.yaml"
+    config.write_text("input_forces:\n- {interface: Inputs, element: Enable, value: 3}\n", encoding="utf-8")
+    job = ExportJob(request=ExportRequest(), formats=("signals",), folder=tmp_path / "out", base_name="cut",
+                    config_path=config)
+    result = run_export(LogView(open_log(path), LogDatabase.load([])), job, log_callback=lambda _line: None)
+    assert [file.name for file in result.files] == ["cut.mat"]
+    assert "Scenario" in loadmat(tmp_path / "out" / "cut.mat")

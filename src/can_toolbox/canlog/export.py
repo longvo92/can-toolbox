@@ -281,7 +281,8 @@ def _export_signals(table: FrameTable, job: ExportJob, log_callback) -> list[Pat
             plain_names=True,
         )
         written.extend(convert(paths, log_callback=log_callback))
-    return written
+    # Without a DBC the converter writes frames and then the scenario under one name: report the file once.
+    return list(dict.fromkeys(written))
 
 
 def frame_fields(table: FrameTable) -> dict[str, np.ndarray]:
