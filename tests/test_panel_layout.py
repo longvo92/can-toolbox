@@ -95,3 +95,33 @@ def test_a_small_window_collapses_the_side_docks_and_brings_them_back(tmp_path):
     window = _open(tmp_path / "s.ini", width=1600)
     assert not window.dbc_dock.isHidden() and not window.statistics_dock.isHidden()
     window.close()
+
+
+def test_a_first_show_in_a_narrow_window_folds_the_left_column(tmp_path):
+    window = _open(tmp_path / "s.ini", width=1000)
+    assert window.logs_dock.isHidden() and window.dbc_dock.isHidden()
+    window.close()
+
+
+def test_a_dock_closed_by_hand_while_narrow_stays_closed(tmp_path):
+    window = _open(tmp_path / "s.ini")
+    _resize(window, 1000)
+    toggle = window.logs_dock.toggleViewAction()
+    toggle.trigger()
+    toggle.trigger()
+    _pump()
+    assert window.logs_dock.isHidden()
+    _resize(window, 1600)
+    assert window.logs_dock.isHidden() and not window.dbc_dock.isHidden()
+    window.close()
+
+
+def test_log_notes_do_not_take_the_front_from_statistics(tmp_path):
+    window = _open(tmp_path / "s.ini")
+    window.open_panel(window.statistics_dock)
+    _pump()
+    window._show_log_notes()
+    _pump()
+    assert not window.info_dock.isHidden()
+    assert not window.statistics_tabs.visibleRegion().isEmpty()
+    window.close()

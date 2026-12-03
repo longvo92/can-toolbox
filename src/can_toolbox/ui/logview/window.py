@@ -512,6 +512,8 @@ class LogViewerWindow(QMainWindow):
             dock.hide()
         # The docks a small window collapses (see _apply_compact).
         self.side_docks = (self.logs_dock, self.dbc_dock, *self.panel_docks)
+        for dock in self.side_docks:
+            dock.toggleViewAction().triggered.connect(partial(self._dock_chosen, dock.objectName()))
         self._apply_default_dock_sizes()
         self._titles_timer = QTimer(self)
         self._titles_timer.setSingleShot(True)
@@ -550,6 +552,10 @@ class LogViewerWindow(QMainWindow):
         self.resizeDocks([self.logs_dock], [LEFT_COLUMN_WIDTH], Qt.Orientation.Horizontal)
         self.resizeDocks([self.trace_dock, self.statistics_dock], [760, 340], Qt.Orientation.Horizontal)
         self.resizeDocks([self.trace_dock], [320], Qt.Orientation.Vertical)
+
+    def _dock_chosen(self, name: str, _shown: bool = False) -> None:
+        """The user showed or hid a side dock: it is theirs now, widening must not undo that."""
+        self._auto_hidden.discard(name)
 
     def _apply_compact(self, width: int) -> None:
         """A narrow window collapses the side docks; widening it again brings back the ones it collapsed.
@@ -1446,6 +1452,12 @@ class LogViewerWindow(QMainWindow):
             dock.activateWindow()
         return dock
 
+    def _show_log_notes(self) -> None:
+        """A log with warnings brings Log Info up on its own: without taking the front from another tab, and not
+        into a window too narrow for it."""
+        if self.info_dock.isHidden() and not self._compact:
+            self.info_dock.show()
+
     def _open_signal_search(self) -> None:
         self._open_signal_browser()
         self.signal_browser.search_input.setFocus()
@@ -2073,7 +2085,7 @@ class LogViewerWindow(QMainWindow):
             status, self._batch_status = self._batch_status, None
             self._set_status(status[0], **status[1])
         if view.log.warnings or view.log.issues:
-            self.open_panel(self.info_dock)
+            self._show_log_notes()
 
     def _on_build_failed(self, message: str) -> None:
         self._abandon_merge()
@@ -2228,7 +2240,7 @@ class LogViewerWindow(QMainWindow):
         if not self._queue:
             self._finish_pending_workspace()
         if view.log.warnings or view.database.errors:
-            self.open_panel(self.info_dock)
+            self._show_log_notes()
 
     def _relocated(self, missing: MissingSource, path: str) -> None:
         """A missing log was read from ``path``: it is no longer missing, and pins and the reference follow it."""
