@@ -61,8 +61,14 @@ name, direction, type, DLC and data. Error frames are red.
 
 One field above the trace does both jobs. Type IDs, ranges and name fragments, for example
 `100, 200-2FF, 18FF00x, Engine`, or a **signal condition**; the label at its left shows which one
-it took (**ID** or **ƒ**). Press Enter to apply. **Filters** narrows the trace by **Channel**,
+it took (**ID** or **ƒ**). Press Enter to apply. **Show** narrows the trace by **Channel**,
 **Direction** and **Show error frames**; the **.\*** button reads the text as a regular expression.
+
+- Put `!` before a term to hide what it matches: `!100`, `!100-1FF`, `!Engine`.
+- Signal and message names are suggested as you type; press ↓ in the empty field for your last ten
+  searches.
+- Right-click a frame → **Show only this message** or **Hide this message**.
+- **N IDs without a DBC** in the status bar filters the trace to those IDs.
 
 A signal condition keeps the frames whose decoded signals meet a test:
 
@@ -77,7 +83,7 @@ combine tests with `and`, `or`, `not` and brackets. Prefix `CAN2::` or `Message.
 signal. A frame that does not carry the signal never passes, so `and` between two messages
 matches nothing; use `or`. A mistake is marked at the field and the previous condition stays on.
 
-Switch **Filter** off to keep every frame on screen and step through the matches instead: Enter or
+Choose **Find** instead of **Filter** to keep every frame on screen and step through the matches: Enter or
 **▶** (F3) goes to the next matching frame, **◀** (Shift+F3) to the previous one. Ctrl+F puts the
 cursor in the field.
 

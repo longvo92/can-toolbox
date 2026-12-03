@@ -12,6 +12,7 @@ for the procedure.
 
 ### Added
 
+- **Trace search:** `!` terms hide what they match; name suggestions and the last ten searches; **Show only this message** / **Hide this message**; a status bar link for IDs without a DBC.
 - **Open folder** link in the status bar after an export.
 - **Main toolbar:** Open Log, Add DBC, Add Signals, Export and Start/Stop.
 - The empty graph shows one button for the next step: **Open Log…**, **Add DBC…**, then **Add Signals…**.
@@ -24,6 +25,7 @@ for the procedure.
 
 - **Tidier window.** The signal list starts narrower and hides the **y** column, sample dots show only when they stay apart, the axis shows the unit under the name, trace rows are shorter with headers aligned to their values, the search bar is compact, and a tabbed panel shows its name once (on its tab; drag the tab to float it). Column widths of the signal list reset once.
 - **New panel layout:** Logs and DBC Files in a left column; Statistics, Log Info and Markers in one tab group right of the trace, no longer floating. Narrow windows fold the side panels. A saved layout resets once.
+- The search's **Filter** toggle is now a **Filter** / **Find** choice, and the **Filters** menu is called **Show**.
 - **Clear Graph** moved from the graph toolbar to the plot's right-click menu.
 
 ## [2.9.0] - 2026-12-01

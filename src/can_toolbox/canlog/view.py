@@ -38,11 +38,12 @@ class QueryError(ValueError):
 
 @dataclass(frozen=True)
 class FrameQuery:
-    """Identifiers, ID ranges and message-name fragments; a frame matching any term passes.
+    """Identifiers, ID ranges and message-name fragments; a frame matching any term (and no ``!`` term) passes.
 
     Text syntax, terms separated by commas or spaces: ``100`` (hex ID),
     ``18FF0001x`` (extended, CANoe notation), ``100-1FF`` (range) and any
-    other word as a case-insensitive message-name fragment. With ``regex=True`` the
+    other word as a case-insensitive message-name fragment. A term starting with ``!``
+    excludes what it matches (``!100``); with only such terms, everything else passes. With ``regex=True`` the
     whole text is one case-insensitive regular expression searched in the message
     name and in the ID in hexadecimal (``100``, ``18FF0001x``), whatever the trace displays.
     """
@@ -50,6 +51,8 @@ class FrameQuery:
     ids: tuple[IdMatch, ...] = ()
     names: tuple[str, ...] = ()
     pattern: re.Pattern | None = None
+    excluded_ids: tuple[IdMatch, ...] = ()
+    excluded_names: tuple[str, ...] = ()
 
     @classmethod
     def parse(cls, text: str, regex: bool = False) -> FrameQuery:
@@ -60,9 +63,11 @@ class FrameQuery:
                 return cls(pattern=re.compile(text.strip(), re.IGNORECASE))
             except re.error as error:
                 raise QueryError(str(error)) from error
-        ids: list[IdMatch] = []
-        names: list[str] = []
+        wanted: tuple[list[IdMatch], list[str]] = ([], [])
+        excluded: tuple[list[IdMatch], list[str]] = ([], [])
         for term in re.split(r"[,\s;]+", text.strip()):
+            ids, names = excluded if term.startswith("!") else wanted
+            term = term.removeprefix("!")
             if not term:
                 continue
             bounds = term.split("-", 1)
@@ -74,10 +79,10 @@ class FrameQuery:
                     ids.append(IdMatch(min(values), max(values), extended))
                     continue
             names.append(term.casefold())
-        return cls(tuple(ids), tuple(names))
+        return cls(tuple(wanted[0]), tuple(wanted[1]), None, tuple(excluded[0]), tuple(excluded[1]))
 
     def __bool__(self) -> bool:
-        return bool(self.ids or self.names or self.pattern)
+        return bool(self.ids or self.names or self.pattern or self.excluded_ids or self.excluded_names)
 
     def _pattern_hit(self, pair: tuple[int, int], names: dict[tuple[int, int], str]) -> bool:
         """Whether the regex matches the message name or the ID text of one (channel, key) pair."""
@@ -87,30 +92,42 @@ class FrameQuery:
         """Boolean mask over ``rows``; ``names`` maps (channel, message key) to a message name."""
         if not self:
             return np.ones(len(rows), np.bool_)
-        hit = np.zeros(len(rows), np.bool_)
         if self.pattern is not None:
             pairs = pair_keys(table, rows)
             unique, inverse = np.unique(pairs, return_inverse=True)
             wanted = np.asarray([self._pattern_hit(_split_pair(int(pair)), names) for pair in unique], np.bool_)
-            return wanted[inverse] if len(unique) else hit
+            return wanted[inverse] if len(unique) else np.zeros(len(rows), np.bool_)
+        if self.ids or self.names:
+            hit = self._matches(table, rows, names, self.ids, self.names)
+        else:
+            hit = np.ones(len(rows), np.bool_)  # only exclusions
+        if self.excluded_ids or self.excluded_names:
+            hit &= ~self._matches(table, rows, names, self.excluded_ids, self.excluded_names)
+        return hit
+
+    @staticmethod
+    def _matches(table: FrameTable, rows: np.ndarray, names: dict[tuple[int, int], str],
+                 id_terms: tuple[IdMatch, ...], name_terms: tuple[str, ...]) -> np.ndarray:
+        """The rows any of the terms matches."""
+        hit = np.zeros(len(rows), np.bool_)
         ids = table.arbitration_id[rows]
         extended = table.has_flag(FLAG_EXTENDED)[rows]
-        for match in self.ids:
+        for match in id_terms:
             term = (ids >= match.low) & (ids <= match.high)
             if match.extended is not None:
                 term &= extended == match.extended
             hit |= term
-        if self.names:
+        if name_terms and len(rows):
             pairs = pair_keys(table, rows)
             unique, inverse = np.unique(pairs, return_inverse=True)
             wanted = np.asarray(
                 [
-                    any(fragment in names.get(_split_pair(int(pair)), "").casefold() for fragment in self.names)
+                    any(fragment in names.get(_split_pair(int(pair)), "").casefold() for fragment in name_terms)
                     for pair in unique
                 ],
                 np.bool_,
             )
-            hit |= wanted[inverse] if len(unique) else np.zeros(len(rows), np.bool_)
+            hit |= wanted[inverse]
         return hit
 
 
@@ -363,6 +380,18 @@ class LogView:
             name = database.message_name(key, channel) if database else ""
             if name:
                 self._names[(channel, key)] = name
+
+    def undescribed_keys(self) -> list[int]:
+        """Message keys seen on a channel where no assigned database describes them, sorted.
+
+        Error and remote frames have no message key and are not counted.
+        """
+        found = set()
+        for pair in self.pair_values.tolist():
+            channel, key = _split_pair(pair)
+            if key >= 0 and (channel, key) not in self._names:
+                found.add(key)
+        return sorted(found)
 
     def message_name(self, row: int) -> str:
         channel, key = _split_pair(int(self._pairs[row]))

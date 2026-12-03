@@ -69,3 +69,12 @@ def parse_search(text: str, *, regex: bool = False) -> TraceSearch:
     if kind == "condition":
         return TraceSearch(text, "condition", condition=parse_condition(text))
     return TraceSearch(text, "frames", query=FrameQuery.parse(text, regex=regex))
+
+
+def search_words(database) -> list[str]:
+    """The message and signal names of ``database``, unique and sorted: what the search field suggests."""
+    words: set[str] = set()
+    for _channel, message in database.messages():
+        words.add(message.name)
+        words.update(signal.name for signal in message.signals)
+    return sorted(words, key=lambda word: (word.casefold(), word))

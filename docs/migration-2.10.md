@@ -18,6 +18,14 @@ Version 2.10 makes export safer and tidies the window.
 | Statistics and Log Info opened as floating windows | Docked, one tab group with Markers, right of the trace | Drag a tab out to float it |
 | | Below 1200 px of width the side panels are folded away | Open one from **View** |
 
+## Trace search
+
+| Before | Now | What to do |
+|---|---|---|
+| A **Filter** button, on or off | **Filter** / **Find**; ◀ ▶ work in Find | Nothing |
+| **Filters** menu | **Show** | Nothing |
+| A term starting with `!` was a name fragment | It excludes what it matches. A workspace saved with such a search shows no frames in 2.9 | Nothing |
+
 ## For code that drives the engine or the window
 
 - `ExportJob` has `overwrite` (default `False`), `stem(fmt)` and `candidate_paths()`. `run_export`

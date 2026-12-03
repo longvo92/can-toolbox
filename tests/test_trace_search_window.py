@@ -95,15 +95,15 @@ def test_filter_off_steps_through_matches_for_both_kinds(window, log_files):
 def test_the_filters_menu_sets_and_counts_the_filters(window, log_files):
     _load(window, log_files[0])
     bar = window.filters
-    assert bar.filters_button.text() == "Filters" and not bar.filters_button.property("active")
+    assert bar.filters_button.text() == "Show" and not bar.filters_button.property("active")
     bar.set_direction("rx")
     bar.set_errors(False)
-    assert bar.filters_button.text() == "Filters (2)" and bar.filters_button.property("active")
+    assert bar.filters_button.text() == "Show (2)" and bar.filters_button.property("active")
     assert bar.current_filter().direction == "rx" and not bar.current_filter().include_errors
     bar.errors_action.setChecked(True)
-    assert bar.errors() and bar.filters_button.text() == "Filters (1)"
+    assert bar.errors() and bar.filters_button.text() == "Show (1)"
     bar.set_direction("all")
-    assert bar.filters_button.text() == "Filters"
+    assert bar.filters_button.text() == "Show"
 
 
 def test_the_search_and_filters_round_trip_through_a_workspace(window, log_files, tmp_path):

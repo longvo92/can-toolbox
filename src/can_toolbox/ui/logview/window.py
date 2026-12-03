@@ -586,6 +586,14 @@ class LogViewerWindow(QMainWindow):
         self.merge_label = QLabel()
         self.merge_label.setObjectName("warningLabel")
         self.merge_label.hide()
+        # IDs the assigned DBCs do not describe; a click filters the trace to them.
+        self._undescribed: list[int] = []
+        self.undescribed_button = QPushButton()
+        self.undescribed_button.setObjectName("linkButton")
+        self.undescribed_button.setFlat(True)
+        self.undescribed_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.undescribed_button.hide()
+        self.undescribed_button.clicked.connect(self._show_undescribed)
         # DBC files and logs the workspace names that are not there; a click offers to locate them.
         self.missing_button = QPushButton()
         self.missing_button.setObjectName("missingButton")
@@ -610,6 +618,7 @@ class LogViewerWindow(QMainWindow):
         self.cancel_button.hide()
         bar = self.statusBar()
         bar.addWidget(self.status_label, 1)
+        bar.addPermanentWidget(self.undescribed_button)
         bar.addPermanentWidget(self.missing_button)
         bar.addPermanentWidget(self.merge_label)
         bar.addPermanentWidget(self.open_folder_button)
@@ -647,6 +656,57 @@ class LogViewerWindow(QMainWindow):
                      else Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
             bar.setToolButtonStyle(style)
             self.measure_button.setToolButtonStyle(style)
+
+    def _update_search_help(self) -> None:
+        """The names the search field suggests and the status link for IDs without a DBC."""
+        view = self.view
+        if view is None or self.is_online():
+            self._undescribed = []
+        else:
+            from can_toolbox.canlog.search import search_words
+
+            self.filters.set_words(search_words(view.database))
+            # With no DBC at all every ID would count.
+            self._undescribed = view.undescribed_keys() if self.dbc_assignments else []
+        self._label_undescribed()
+
+    def _label_undescribed(self) -> None:
+        keys = self._undescribed
+        self.undescribed_button.setVisible(bool(keys))
+        if keys:
+            from can_toolbox.canlog.view import format_key
+
+            self.undescribed_button.setText(self._tr("{count} IDs without a DBC", count=len(keys)))
+            self.undescribed_button.setToolTip(", ".join(format_key(key) for key in keys[:20])
+                                               + (" …" if len(keys) > 20 else ""))
+
+    def _show_undescribed(self) -> None:
+        from can_toolbox.canlog.view import format_key
+
+        self._search_frames(" ".join(format_key(key) for key in self._undescribed))
+
+    def _search_frames(self, text: str) -> None:
+        """Filter the trace by the frame query ``text``."""
+        self.filters.set_filter_mode()
+        self.filters.set_search(text, regex=False)
+
+    def _filter_message(self, index, hide: bool) -> None:
+        """Show only, or hide, the message of the frame under ``index``."""
+        from can_toolbox.canlog.table import FLAG_EXTENDED
+        from can_toolbox.canlog.view import format_key
+
+        position = self.model.frame_position(index)
+        if position is None:
+            return
+        row = self.model.frame_row(position)
+        frames = self.view.frames
+        key = int(frames.arbitration_id[row]) | (0x80000000 if int(frames.flags[row]) & FLAG_EXTENDED else 0)
+        term = format_key(key)
+        if hide:
+            applied = "" if self.filters.filter_regex() else self.filters.frame_text().strip()
+            self._search_frames(f"{applied} !{term}".strip())
+        else:
+            self._search_frames(term)
 
     def _next_step_name(self) -> str:
         return "open_log" if self.view is None else "add_dbc" if not self.dbc_assignments else "add_signals"
@@ -1079,6 +1139,7 @@ class LogViewerWindow(QMainWindow):
         self._binder.set_language(self._binder.language)
         tr = self._tr
         self.filters.update_language()
+        self._label_undescribed()
         self.model.headers = [tr(column) for column in COLUMNS]
         self.model.headerDataChanged.emit(Qt.Orientation.Horizontal, 0, len(COLUMNS) - 1)
         self.pinned_panel.model.headers = self.model.headers
@@ -1287,6 +1348,7 @@ class LogViewerWindow(QMainWindow):
         self.stop_action.setEnabled(online)
         self.add_dbc_action.setEnabled(not working)
         self.signal_browser_action.setEnabled(not working)
+        self._update_search_help()
         self.recent_menu.setEnabled(not busy and bool(self.recent_logs()))
         self.recent_workspaces_menu.setEnabled(not busy and bool(self._recent_workspaces.paths()))
         measure = self.stop_action if online else self.start_action
@@ -1494,6 +1556,17 @@ class LogViewerWindow(QMainWindow):
             plot_signal_action = menu.addAction(tr("Plot this signal"))
         plot_action = menu.addAction(tr("Plot signals of this message"))
         cursor_action = menu.addAction(tr("Set cursor here"))
+        only_action = menu.addAction(tr("Show only this message"))
+        hide_action = menu.addAction(tr("Hide this message"))
+        message_row = False
+        if self.view is not None and index.isValid() and marker is None:
+            from can_toolbox.canlog.table import FLAG_ERROR
+
+            position = self.model.frame_position(index)
+            message_row = position is not None and not int(
+                self.view.frames.flags[self.model.frame_row(position)]) & FLAG_ERROR
+        only_action.setEnabled(message_row)
+        hide_action.setEnabled(message_row)
         plot_action.setEnabled(index.isValid() and self.source is not None and marker is None)
         cursor_action.setEnabled(index.isValid())
         menu.addSeparator()
@@ -1527,6 +1600,8 @@ class LogViewerWindow(QMainWindow):
             self._plot_trace_signal(index)
         elif chosen is plot_action:
             self._plot_message(index)
+        elif chosen is not None and chosen in (only_action, hide_action):
+            self._filter_message(index, hide=chosen is hide_action)
         elif chosen is cursor_action:
             self.cursor_to_frame(index)
         elif chosen is copy_action:
@@ -2353,6 +2428,7 @@ class LogViewerWindow(QMainWindow):
         self._refresh_pins()
         self._refresh_reference()
         self._refresh_detail()
+        self._update_search_help()
 
     def _show_graph_state(self, entry) -> None:
         """Bounds of the log on the time axis, then what the graph showed for it last, or its end.

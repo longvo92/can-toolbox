@@ -7,7 +7,7 @@ import re
 from functools import partial
 
 import numpy as np
-from PySide6.QtCore import QEvent, QModelIndex, QPointF, QRect, QSettings, QSize, Qt, Signal
+from PySide6.QtCore import QEvent, QModelIndex, QPointF, QRect, QSettings, QSize, QStringListModel, Qt, Signal
 from PySide6.QtGui import (
     QActionGroup,
     QColor,
@@ -22,6 +22,7 @@ from PySide6.QtGui import (
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
+    QCompleter,
     QHBoxLayout,
     QHeaderView,
     QLabel,
@@ -54,6 +55,10 @@ from can_toolbox.ui.logview.trace import (
 from can_toolbox.ui.widgets import NoWheelComboBox, TextBinder, add_menu_heading, mark_invalid, regex_toggle
 
 TRACE_REGEX_KEY = "logview/trace/filter_regex"
+SEARCH_HISTORY_KEY = "logview/trace/search_history"
+SEARCH_HISTORY_LIMIT = 10
+# The last term of a search: what the suggestions complete.
+_LAST_TERM = re.compile(r"[^\s,;!()<>=]*$")
 TRACE_FILTER_KEY = "logview/trace/search_filters"
 TRACE_COLUMNS_KEY = "logview/trace/columns"
 BROWSER_REGEX_KEY = "logview/browser/search_regex"
@@ -474,11 +479,23 @@ def wrap_filter_bar(bar: QWidget) -> QScrollArea:
     return area
 
 
-class FilterBar(QWidget):
-    """The trace's one search field, its Filters menu and the display modes; owns no log state.
+class TokenCompleter(QCompleter):
+    """Completes the last term of a search; what was typed before it stays."""
 
-    The field holds either a frame query or a signal condition (`canlog.search` decides). With **Filter**
-    on, Enter applies it to the trace; with it off, Enter and ◀ ▶ step through the matches instead.
+    def splitPath(self, path: str) -> list[str]:
+        return [_LAST_TERM.search(path).group(0)]
+
+    def pathFromIndex(self, index) -> str:
+        field = self.widget()
+        before = _LAST_TERM.sub("", field.text()) if isinstance(field, QLineEdit) else ""
+        return before + super().pathFromIndex(index)
+
+
+class FilterBar(QWidget):
+    """The trace's one search field, its Show menu and the display modes; owns no log state.
+
+    The field holds either a frame query or a signal condition (`canlog.search` decides). In **Filter**
+    mode Enter applies it to the trace; in **Find** mode Enter and ◀ ▶ step through the matches instead.
     """
 
     filter_changed = Signal()
@@ -495,6 +512,7 @@ class FilterBar(QWidget):
         self._settings = settings
         self._last_query = None  # the last frame query that parsed, kept while a new regex is invalid
         self._condition_error: str | None = None
+        self._enabled = True
         self._applied = ""  # the text last submitted: what filters the trace, whatever is typed since
         self._channels: list[int] = []
         self._sources: list[tuple[int, str]] = []
@@ -518,6 +536,22 @@ class FilterBar(QWidget):
         self.filter_button.setCheckable(True)
         self.filter_button.setMinimumWidth(58)
         self.filter_button.setChecked(True if settings is None else settings.value(TRACE_FILTER_KEY, True, type=bool))
+        self.find_button = QPushButton()
+        self.find_button.setObjectName("compactButton")
+        self.find_button.setCheckable(True)
+        self.find_button.setMinimumWidth(48)
+        self.find_button.setChecked(not self.filter_button.isChecked())
+        self._words = QStringListModel(self)
+        self.completer = TokenCompleter(self._words, self)
+        self.completer.setCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive)
+        self.search_input.setCompleter(self.completer)
+        self._history = QStringListModel(self)
+        self.history_completer = QCompleter(self._history, self)
+        self.history_completer.setCompletionMode(QCompleter.CompletionMode.UnfilteredPopupCompletion)
+        self.history_completer.setWidget(self.search_input)
+        self.history_completer.activated[str].connect(self.search_input.setText)
+        self._history.setStringList(self.history())
+        self.search_input.installEventFilter(self)
         self.find_prev_button = QPushButton("◀")
         self.find_next_button = QPushButton("▶")
         for button in (self.find_prev_button, self.find_next_button):
@@ -554,6 +588,7 @@ class FilterBar(QWidget):
         layout.addWidget(self.search_input, 100)  # grows to its maximum before the stretch takes the rest
         layout.addWidget(self.regex_button)
         layout.addWidget(self.filter_button)
+        layout.addWidget(self.find_button)
         layout.addWidget(self.find_prev_button)
         layout.addWidget(self.find_next_button)
         layout.addSpacing(8)
@@ -570,6 +605,11 @@ class FilterBar(QWidget):
         self.search_input.textChanged.connect(self._text_changed)
         self.regex_button.toggled.connect(self._regex_toggled)
         self.filter_button.toggled.connect(self._filter_toggled)
+        # Two halves of one choice: a click on the one already chosen keeps it.
+        self.filter_button.clicked.connect(lambda: self.filter_button.setChecked(True))
+        self.find_button.clicked.connect(lambda: self.filter_button.setChecked(False))
+        self.find_button.clicked.connect(lambda: self.find_button.setChecked(True))
+        self.find_button.toggled.connect(lambda on: self.filter_button.setChecked(not on))
         self.find_next_button.clicked.connect(partial(self.find_requested.emit, True))
         self.find_prev_button.clicked.connect(partial(self.find_requested.emit, False))
         self.mode_input.currentIndexChanged.connect(self.mode_changed)
@@ -581,7 +621,7 @@ class FilterBar(QWidget):
     def _level_heights(self) -> None:
         """One height for the whole bar: the search field's."""
         height = self.search_input.sizeHint().height()
-        for widget in (self.regex_button, self.filter_button, self.find_prev_button, self.find_next_button,
+        for widget in (self.regex_button, self.filter_button, self.find_button, self.find_prev_button, self.find_next_button,
                        self.filters_button, self.mode_input, self.time_input, self.follow_button):
             widget.setFixedHeight(height)
 
@@ -628,7 +668,43 @@ class FilterBar(QWidget):
         self.search_input.setText(text)
         self._submit()
 
+    def set_words(self, words) -> None:
+        """The names the search field suggests."""
+        words = list(words)
+        if words != self._words.stringList():
+            self._words.setStringList(words)
+
+    def history(self) -> list[str]:
+        """The last searches submitted, newest first."""
+        if self._settings is None:
+            return []
+        try:
+            stored = json.loads(self._settings.value(SEARCH_HISTORY_KEY, "[]", type=str))
+            return [str(text) for text in stored][:SEARCH_HISTORY_LIMIT]
+        except (ValueError, TypeError):
+            return []
+
+    def _remember_search(self) -> None:
+        text = self.search_input.text().strip()
+        if not text or self._settings is None:
+            return
+        recent = [text] + [other for other in self.history() if other != text]
+        self._settings.setValue(SEARCH_HISTORY_KEY, json.dumps(recent[:SEARCH_HISTORY_LIMIT]))
+        self._history.setStringList(recent[:SEARCH_HISTORY_LIMIT])
+
+    def eventFilter(self, watched, event) -> bool:
+        # The empty field offers the history: on Down, or a click.
+        if watched is self.search_input and not self.search_input.text() and self._history.rowCount() and (
+                event.type() == QEvent.Type.MouseButtonPress
+                or (event.type() == QEvent.Type.KeyPress and event.key() == Qt.Key.Key_Down)):
+            self.history_completer.complete()
+        return super().eventFilter(watched, event)
+
+    def set_filter_mode(self) -> None:
+        self.filter_button.setChecked(True)
+
     def _submit(self) -> None:
+        self._remember_search()
         if self.filters_on():
             self._emit_filters()
         else:
@@ -654,6 +730,8 @@ class FilterBar(QWidget):
             self._emit_filters()
 
     def _filter_toggled(self, checked: bool) -> None:
+        self.find_button.setChecked(not checked)
+        self._enable_steps()
         if self._settings is not None:
             self._settings.setValue(TRACE_FILTER_KEY, checked)
         if self.search_input.text().strip():
@@ -772,7 +850,7 @@ class FilterBar(QWidget):
         self.errors_action.setChecked(self._errors)
         self.errors_action.toggled.connect(self.set_errors)
         changed = sum((self._channel != 0, self._source is not None, self._direction != "all", not self._errors))
-        self.filters_button.setText(tr("Filters") + (f" ({changed})" if changed else ""))
+        self.filters_button.setText(tr("Show") + (f" ({changed})" if changed else ""))
         self.filters_button.setProperty("active", bool(changed))
         self.filters_button.style().unpolish(self.filters_button)
         self.filters_button.style().polish(self.filters_button)
@@ -807,9 +885,16 @@ class FilterBar(QWidget):
         return str(self.time_input.currentData())
 
     def set_controls_enabled(self, enabled: bool) -> None:
-        for widget in (self.search_input, self.regex_button, self.filter_button, self.filters_button,
-                       self.mode_input, self.time_input, self.find_prev_button, self.find_next_button):
+        for widget in (self.search_input, self.regex_button, self.filter_button, self.find_button,
+                       self.filters_button, self.mode_input, self.time_input):
             widget.setEnabled(enabled)
+        self._enabled = enabled
+        self._enable_steps()
+
+    def _enable_steps(self) -> None:
+        """◀ ▶ belong to Find."""
+        for button in (self.find_prev_button, self.find_next_button):
+            button.setEnabled(self._enabled and not self.filter_button.isChecked())
 
     def restore_display_modes(self, mode: str, time_mode: str) -> None:
         """The workspace's trace mode and time display, applied before the log is read."""
@@ -834,16 +919,18 @@ class FilterBar(QWidget):
         dropped so an invalid restored pattern cannot show the previous session's filter.
         """
         # A workspace stores a search that was applied, so Filter is on again (the preference is kept).
-        widgets = (self.search_input, self.regex_button, self.filter_button)
+        widgets = (self.search_input, self.regex_button, self.filter_button, self.find_button)
         for widget in widgets:
             widget.blockSignals(True)
         try:
             self.regex_button.setChecked(regex)
             self.filter_button.setChecked(True)
+            self.find_button.setChecked(False)
             self.search_input.setText(text)
         finally:
             for widget in widgets:
                 widget.blockSignals(False)
+        self._enable_steps()
         self._applied = text
         self._channel = int(channel)
         self._direction = direction if direction in ("all", "rx", "tx") else "all"
@@ -857,7 +944,9 @@ class FilterBar(QWidget):
     def update_language(self) -> None:
         tr = self._binder.tr
         self.filter_button.setText(tr("Filter"))
-        self.filter_button.setToolTip(tr("On: the search filters the trace. Off: it steps through the matches."))
+        self.find_button.setText(tr("Find"))
+        self.find_button.setToolTip(tr("Enter and ◀ ▶ step through the matches; the trace keeps every frame."))
+        self.filter_button.setToolTip(tr("The search filters the trace."))
         self.mode_input.setItemText(0, tr("Chronological"))
         self.mode_input.setItemText(1, tr("Fixed position"))
         self.time_input.setItemText(0, tr("Relative"))

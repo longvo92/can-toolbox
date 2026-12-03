@@ -60,8 +60,13 @@ message, hướng, loại, DLC và dữ liệu. Error frame màu đỏ.
 
 Một ô phía trên trace làm cả hai việc. Gõ ID, khoảng ID và một phần tên, ví dụ
 `100, 200-2FF, 18FF00x, Engine`, hoặc một **điều kiện signal**; nhãn bên trái ô cho biết nó hiểu là
-loại nào (**ID** hay **ƒ**). Nhấn Enter để áp dụng. **Bộ lọc** thu hẹp thêm theo **Channel**,
+loại nào (**ID** hay **ƒ**). Nhấn Enter để áp dụng. **Hiện** thu hẹp thêm theo **Channel**,
 **Hướng** và **Hiện error frame**; nút **.\*** đọc nội dung ô như một regular expression.
+
+- Thêm `!` trước một mục để ẩn những gì nó khớp: `!100`, `!100-1FF`, `!Engine`.
+- Tên signal và message được gợi ý khi gõ; nhấn ↓ ở ô trống để xem mười lần tìm gần nhất.
+- Chuột phải một frame → **Chỉ hiện message này** hoặc **Ẩn message này**.
+- **N ID không có DBC** ở thanh trạng thái lọc trace theo các ID đó.
 
 Điều kiện signal chỉ giữ các frame có signal đã decode thỏa một phép thử:
 
@@ -76,7 +81,7 @@ bằng `and`, `or`, `not` và dấu ngoặc. Thêm tiền tố `CAN2::` hoặc `
 signal. Frame không chứa signal thì không bao giờ thỏa phép thử, nên `and` giữa hai message
 không khớp frame nào; hãy dùng `or`. Lỗi được đánh dấu tại ô và điều kiện trước đó vẫn được giữ.
 
-Tắt **Lọc** để giữ nguyên mọi frame và nhảy qua các kết quả: Enter hoặc **▶** (F3) tới frame khớp
+Chọn **Tìm** thay cho **Lọc** để giữ nguyên mọi frame và nhảy qua các kết quả: Enter hoặc **▶** (F3) tới frame khớp
 kế tiếp, **◀** (Shift+F3) tới frame khớp trước đó. Ctrl+F đưa con trỏ vào ô.
 
 ### Ghim, tham chiếu và sao chép
