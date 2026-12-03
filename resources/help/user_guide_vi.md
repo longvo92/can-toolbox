@@ -253,8 +253,9 @@ menu trace chỉ export các frame đang chọn.
    Dataset**. Hai định dạng signal decode phần đã cắt và cần định nghĩa: DBC đã gán trong viewer,
    file mapping config, Excel template, hoặc kết hợp.
 4. **Đầu ra:** một thư mục và một tên file, ghi đúng như bạn gõ. Mỗi định dạng thêm đuôi riêng.
-   MAT frames, MAT signals và Dataset đều ghi `<tên>.mat`, nên tick nhiều hơn một cái thì chỉ còn
-   cái cuối. File đã có sẽ bị ghi đè.
+   Khi tick từ hai trong số MAT frames, MAT signals và Simulink Dataset, mỗi loại thêm `_frames`,
+   `_signals` hoặc `_dataset` vào tên. Export hỏi trước khi ghi đè file.
+5. Export xong, **Mở thư mục** ở thanh trạng thái mở nơi chứa các file.
 
 | Đầu vào | File |
 |---|---|

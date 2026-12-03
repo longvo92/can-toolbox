@@ -552,6 +552,14 @@ class LogViewerWindow(QMainWindow):
         self.missing_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.missing_button.hide()
         self.missing_button.clicked.connect(self.resolve_missing_files)
+        # After an export: the folder it wrote to.
+        self.export_folder: Path | None = None
+        self.open_folder_button = self._binder.widget(QPushButton, "Open folder")
+        self.open_folder_button.setObjectName("linkButton")
+        self.open_folder_button.setFlat(True)
+        self.open_folder_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.open_folder_button.hide()
+        self.open_folder_button.clicked.connect(self._open_export_folder)
         self.progress = QProgressBar()
         self.progress.setRange(0, 1000)
         self.progress.setTextVisible(False)
@@ -563,6 +571,7 @@ class LogViewerWindow(QMainWindow):
         bar.addWidget(self.status_label, 1)
         bar.addPermanentWidget(self.missing_button)
         bar.addPermanentWidget(self.merge_label)
+        bar.addPermanentWidget(self.open_folder_button)
         bar.addPermanentWidget(self.file_label)
         bar.addPermanentWidget(self.progress)
         bar.addPermanentWidget(self.cancel_button)
@@ -1626,6 +1635,7 @@ class LogViewerWindow(QMainWindow):
         if self.is_busy():
             self._queue.append(str(Path(path)))
             return
+        self.open_folder_button.hide()
         self.log_path = str(Path(path))
         self._loading_locate = self.log_path in self._locating
         self._settings.setValue(SETTINGS_PREFIX + "last_log", self.log_path)
@@ -2620,6 +2630,7 @@ class LogViewerWindow(QMainWindow):
             log_callback=self._engine_log.append,
         ))
         self._engine_log = []
+        self.open_folder_button.hide()
         self.worker.progress.connect(self.progress.setValue)
         self.worker.succeeded.connect(self._on_exported)
         self.worker.failed.connect(lambda message: self._set_status("Export failed: {error}", error=message))
@@ -2634,11 +2645,21 @@ class LogViewerWindow(QMainWindow):
 
     def _on_exported(self, result) -> None:
         self.last_export = result
+        if result.files:
+            self.export_folder = result.files[0].parent
+            self.open_folder_button.show()
         self._set_status("Exported {count} frames to {count_files} file(s).",
                          count=f"{result.frames:,}", count_files=len(result.files))
         lines = [*self._engine_log, *(f"[!] {warning}" for warning in result.warnings)]
         if lines:
             self.info.appendPlainText("\n".join(str(line) for line in lines))
+
+    def _open_export_folder(self) -> None:
+        from PySide6.QtCore import QUrl
+        from PySide6.QtGui import QDesktopServices
+
+        if self.export_folder is not None:
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.export_folder)))
 
     # -- open logs -----------------------------------------------------------------
 

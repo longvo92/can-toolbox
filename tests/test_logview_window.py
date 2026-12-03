@@ -2259,3 +2259,41 @@ def test_a_signal_stored_on_two_channels_is_restored_once_and_follows(window, lo
     window._restore_view_settings(workspace)
     assert [entry.ref for entry in window.signals.entries()] == [SignalRef(1, 0x100, "Engine", "Rpm").follow()]
     assert "was stored for several channels" in window.info.toPlainText()
+
+
+def test_export_asks_before_replacing_a_file(window, log_files, tmp_path, monkeypatch):
+    from can_toolbox.ui.logview.export_dialog import ExportDialog
+
+    _load(window, log_files[0])
+    old = tmp_path / "cut.csv"
+    old.write_text("old", encoding="ascii")
+    dialog = _dialog(window, tmp_path)
+    try:
+        for key, box in dialog.format_inputs.items():
+            box.setChecked(key == "csv")
+        monkeypatch.setattr(ExportDialog, "_confirm_replace", lambda _self, _paths: False)
+        dialog._accept()
+        assert dialog.job is None and dialog.error_label.text() == "Nothing was exported."
+        monkeypatch.setattr(ExportDialog, "_confirm_replace", lambda _self, _paths: True)
+        dialog._accept()
+        assert dialog.job.overwrite
+        assert old.read_text(encoding="ascii") == "old"  # the dialog writes nothing itself
+    finally:
+        dialog.deleteLater()
+
+
+def test_open_folder_link_follows_the_last_export(window, log_files, tmp_path, monkeypatch):
+    from PySide6.QtGui import QDesktopServices
+
+    from can_toolbox.canlog.export import JobResult
+
+    opened = []
+    monkeypatch.setattr(QDesktopServices, "openUrl", lambda url: opened.append(url.toLocalFile()))
+    assert window.open_folder_button.isHidden()
+    window._engine_log = []
+    window._on_exported(JobResult(1, (tmp_path / "cut.csv",), ()))
+    assert not window.open_folder_button.isHidden()
+    window.open_folder_button.click()
+    assert opened == [tmp_path.as_posix()]
+    _load(window, log_files[0])
+    assert window.open_folder_button.isHidden()

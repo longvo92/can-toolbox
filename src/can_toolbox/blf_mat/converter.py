@@ -1064,7 +1064,7 @@ def print_side_summary(label: str, stats: SideStats) -> None:
 # -----------------------------------------------------------------------------
 
 
-def _convert(paths: SelectedPaths) -> int:
+def _convert(paths: SelectedPaths) -> list[Path]:
     total_started = time.perf_counter()
     log("=" * 72)
     log(" BLF -> MAT")
@@ -1251,11 +1251,14 @@ def _convert(paths: SelectedPaths) -> int:
     log(f"  Output    : {paths.output_folder}")
     log(f"  Total     : {time.perf_counter() - total_started:.2f}s")
     log("  MATLAB    : " + ("1 headless -batch invocation" if jobs else "not required"))
-    return 0
+    return [*frame_files, *(path for pair in packaged_files for path in pair if path)]
 
 
-def convert(paths: SelectedPaths, log_callback: Callable[[str], None] | None = None) -> int:
-    """Run one conversion; ``log_callback`` receives every log line and stays local to this context."""
+def convert(paths: SelectedPaths, log_callback: Callable[[str], None] | None = None) -> list[Path]:
+    """Run one conversion and return the files it wrote.
+
+    ``log_callback`` receives every log line and stays local to this context.
+    """
     token = _log_callback.set(log_callback)
     try:
         return _convert(paths)

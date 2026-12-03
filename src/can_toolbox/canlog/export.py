@@ -26,6 +26,8 @@ FORMATS = ("blf", "asc", "mf4", "csv", "mat")
 # What one export run can write. "mat" holds raw frames; the signal formats need
 # definitions (a DBC, an Excel template or a mapping config).
 FRAME_FORMATS = ("blf", "asc", "mf4", "csv", "mat")
+# The formats whose files end in .mat, and the suffix each takes when two or more are ticked.
+MAT_SUFFIXES = {"mat": "_frames", "signals": "_signals", "dataset": "_dataset"}
 SIGNAL_FORMATS = ("signals", "dataset")
 JOB_FORMATS = FRAME_FORMATS + SIGNAL_FORMATS
 EXTENSIONS = {"blf": ".blf", "asc": ".asc", "mf4": ".mf4", "csv": ".csv", "mat": ".mat",
@@ -80,9 +82,26 @@ class ExportJob:
     excel: Path | None = None
     config_path: Path | None = None
     matlab: str = ""
+    # False: run_export refuses to replace a file that is already there.
+    overwrite: bool = False
+
+    def stem(self, fmt: str) -> str:
+        """The name of ``fmt``'s file. MAT frames, MAT signals and Dataset all end in .mat, so with two or more
+        of them ticked each gets its own suffix."""
+        if fmt in MAT_SUFFIXES and sum(key in MAT_SUFFIXES for key in self.formats) > 1:
+            return self.base_name + MAT_SUFFIXES[fmt]
+        return self.base_name
 
     def target(self, fmt: str) -> Path:
-        return self.folder / f"{self.base_name}{EXTENSIONS[fmt]}"
+        return self.folder / f"{self.stem(fmt)}{EXTENSIONS[fmt]}"
+
+    def candidate_paths(self) -> tuple[Path, ...]:
+        """Every file this job may write (a superset: a signal export may have one side only)."""
+        paths = [self.target(fmt) for fmt in self.frame_formats]
+        for fmt in self.signal_formats:
+            paths.extend(self.folder / f"{self.stem(fmt)}{side}.mat"
+                         for side in ("", "_input", "_signals", "_output"))
+        return tuple(dict.fromkeys(paths))
 
     @property
     def signal_formats(self) -> tuple[str, ...]:
@@ -209,6 +228,10 @@ def run_export(
         raise ValueError("Choose at least one output format")
     if not job.base_name.strip():
         raise ValueError("Choose a name for the exported files")
+    if not job.overwrite:
+        existing = [path for path in job.candidate_paths() if path.exists()]
+        if existing:
+            raise FileExistsError("Already exists: " + ", ".join(str(path) for path in existing))
     table = cut_table(view, job.request)
     if not len(table):
         raise ValueError("No frames in the selected range and filter")
@@ -239,9 +262,7 @@ def _export_signals(table: FrameTable, job: ExportJob, log_callback) -> list[Pat
     config = load_config(job.config_path or default_config_path())
     written: list[Path] = []
     for fmt in job.signal_formats:
-        # The name the user typed is the name that is written. Two signal formats in one
-        # run therefore target the same file and the later one wins.
-        stem = job.base_name
+        stem = job.stem(fmt)
         source = job.folder / f"{stem}.blf"  # a name for the logs, never read
         paths = SelectedPaths(
             blf_files=[source],
@@ -259,9 +280,8 @@ def _export_signals(table: FrameTable, job: ExportJob, log_callback) -> list[Pat
             base_name=stem,
             plain_names=True,
         )
-        convert(paths, log_callback=log_callback)
-        written.extend(sorted(job.folder.glob(f"{stem}*.mat")))
-    return list(dict.fromkeys(written))
+        written.extend(convert(paths, log_callback=log_callback))
+    return written
 
 
 def frame_fields(table: FrameTable) -> dict[str, np.ndarray]:

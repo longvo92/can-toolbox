@@ -1,0 +1,84 @@
+"""No export format overwrites another, and nothing existing is replaced unless asked."""
+
+from __future__ import annotations
+
+import re
+
+import pytest
+from scipy.io import loadmat, savemat
+
+from can_toolbox.blf_mat import converter as core
+from can_toolbox.blf_mat import options as blf_options
+from can_toolbox.canlog import open_log
+from can_toolbox.canlog.database import DbcAssignment, LogDatabase
+from can_toolbox.canlog.export import ExportJob, ExportRequest, run_export
+from can_toolbox.canlog.view import LogView
+from tests.test_export import scoped_log  # noqa: F401  (fixture)
+
+pytestmark = pytest.mark.usefixtures("blf_runtime")
+
+
+@pytest.fixture
+def export(scoped_log, tmp_path, monkeypatch):  # noqa: F811
+    path, dbc = scoped_log
+    view = LogView(open_log(path), LogDatabase.load([DbcAssignment(dbc, 1)]))
+
+    def packager(_matlab, script, cwd):
+        for pair in re.findall(r"    '[^']*', '([^']*)', '([^']*)';", script.read_text(encoding="utf-8")):
+            for target in filter(None, pair):
+                savemat(target, {"mock": 1})
+
+    monkeypatch.setattr(core, "run_matlab_batch", packager)
+    monkeypatch.setattr(blf_options, "find_matlab_executable", lambda _explicit=None: "matlab")
+
+    def run(*formats, folder=tmp_path / "out", **extra):
+        job = ExportJob(request=ExportRequest(), formats=formats, folder=folder, base_name="cut",
+                        dbc_paths=((dbc, 1),), **extra)
+        return run_export(view, job, log_callback=lambda _line: None)
+
+    return run
+
+
+def test_every_mat_kind_gets_its_own_file(export, tmp_path):
+    result = export("mat", "signals", "dataset")
+    names = [file.name for file in result.files]
+    assert names == ["cut_frames.mat", "cut_signals.mat", "cut_dataset.mat"]
+    assert "Frames" in loadmat(tmp_path / "out" / "cut_frames.mat")
+    assert "Scenario" in loadmat(tmp_path / "out" / "cut_signals.mat")
+    assert "mock" in loadmat(tmp_path / "out" / "cut_dataset.mat")
+
+
+def test_one_mat_kind_keeps_the_typed_name(export):
+    assert [file.name for file in export("blf", "mat").files] == ["cut.blf", "cut.mat"]
+
+
+def test_input_and_output_files_of_two_kinds_do_not_collide(export, tmp_path):
+    config = tmp_path / "mapping.yaml"
+    config.write_text(
+        "input_forces:\n- {interface: Inputs, element: Enable, value: 3}\n"
+        "output_interfaces:\n- {name: Outputs, elements: [Value]}\n", encoding="utf-8")
+    result = export("signals", "dataset", config_path=config)
+    names = [file.name for file in result.files]
+    assert len(names) == len(set(names))
+    assert all(name.startswith(("cut_signals", "cut_dataset")) for name in names)
+
+
+def test_an_existing_file_is_left_alone_without_overwrite(export, tmp_path):
+    folder = tmp_path / "out"
+    folder.mkdir()
+    old = folder / "cut.blf"
+    old.write_bytes(b"old")
+    stamp = old.stat().st_mtime_ns
+    with pytest.raises(FileExistsError, match="cut.blf"):
+        export("csv", "blf")
+    assert old.read_bytes() == b"old" and old.stat().st_mtime_ns == stamp
+    assert not (folder / "cut.csv").exists()
+    export("blf", overwrite=True)
+    assert old.read_bytes() != b"old"
+
+
+def test_unrelated_files_are_not_reported(export, tmp_path):
+    folder = tmp_path / "out"
+    folder.mkdir()
+    (folder / "cut_old.mat").write_bytes(b"x")
+    assert [file.name for file in export("signals").files] == ["cut.mat"]

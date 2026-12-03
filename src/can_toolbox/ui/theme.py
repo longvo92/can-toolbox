@@ -267,6 +267,13 @@ QToolButton::menu-indicator {
     subcontrol-position: right center;
     right: 8px;
 }
+QPushButton#linkButton {
+    border: none;
+    background: transparent;
+    color: $accent;
+    padding: 0 8px;
+    text-decoration: underline;
+}
 QPushButton#missingButton {
     border: none;
     background: transparent;

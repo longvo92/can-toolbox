@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 from pathlib import Path
 
 from PySide6.QtCore import QSettings
@@ -15,6 +16,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QLineEdit,
+    QMessageBox,
     QPushButton,
     QRadioButton,
     QVBoxLayout,
@@ -332,12 +334,27 @@ class ExportDialog(QDialog):
             matlab=str(self._settings.value("matlab/executable", "", type=str)).strip(),
         )
 
+    def _confirm_replace(self, paths) -> bool:
+        files = "\n".join(str(path) for path in paths)
+        answer = QMessageBox.question(
+            self, self.windowTitle(),
+            self._tr("These files exist and will be replaced:\n{files}\nReplace them?", files=files),
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.No)
+        return answer == QMessageBox.StandardButton.Yes
+
     def _accept(self) -> None:
         try:
-            self.job = self.build()
+            job = self.build()
         except ValueError as exc:
             self.error_label.setText(str(exc))
             return
+        existing = [path for path in job.candidate_paths() if path.exists()]
+        if existing:
+            if not self._confirm_replace(existing):
+                self.error_label.setText(self._tr("Nothing was exported."))
+                return
+            job = dataclasses.replace(job, overwrite=True)
+        self.job = job
         self._save()
         self.accept()
 

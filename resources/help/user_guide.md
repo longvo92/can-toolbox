@@ -263,8 +263,9 @@ menu exports only the selected frames.
    The two signal formats decode the cut and need definitions: the DBCs assigned in the viewer,
    a mapping config, an Excel template, or any combination.
 4. **Output:** a folder and one file name, written as you type it. Each format adds its own
-   extension. MAT frames, MAT signals and a Dataset all write `<name>.mat`, so ticking more than
-   one of them leaves only the last. Existing files are overwritten.
+   extension. When you tick two or more of MAT frames, MAT signals and Simulink Dataset, each
+   adds `_frames`, `_signals` or `_dataset` to the name. Export asks before it replaces a file.
+5. After the export, **Open folder** in the status bar shows the files.
 
 | Inputs | Files |
 |---|---|

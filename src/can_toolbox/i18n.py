@@ -387,6 +387,10 @@ SHELL_VI = {
     "{signal} is already plotted or the graph is full.": "{signal} đã có trên đồ thị hoặc đồ thị đã đủ.",
     "Remove Plot": "Bỏ plot",
     "Clear Graph": "Xóa đồ thị",
+    "Open folder": "Mở thư mục",
+    "These files exist and will be replaced:\n{files}\nReplace them?":
+        "Các file sau đã có và sẽ bị ghi đè:\n{files}\nGhi đè?",
+    "Nothing was exported.": "Chưa export gì.",
     "Export…": "Export…",
     "Export Log": "Export log",
     "Export": "Export",
