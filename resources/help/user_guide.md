@@ -105,11 +105,11 @@ to the channel you want.
 ### The signal list
 
 The list beside the graph holds what is plotted. Each row shows the signal in the colour of its
-curve, its **Value** at cursor 1 (the value-table text where there is one), the plain number in
-**y**, the value at cursor 2 in **Value2**, and **Min**, **Max** and **Delta** over the span
+curve, its **Value** at cursor 1 (the value-table text where there is one), the value at cursor 2 in **Value2**, and **Min**, **Max** and **Delta** over the span
 between the cursors while measuring, otherwise over the time range on screen. Untick a row to
 keep the signal without drawing it. A signal that the log on screen does not carry is greyed out
-and not drawn.
+and not drawn. Right-click the list header to show or hide columns, such as **y** (the plain
+number).
 
 Right-click the list for **Add Signals…**, **New Group**, **Rename**, **Delete**, **Move to
 Group**, **Expand/Collapse All** and **Ctrl+click plot mode** (the selected rows are exactly
@@ -143,7 +143,7 @@ them. Up to sixteen lanes are drawn at a time.
 | **Cursor 1 / Cursor 2** | Show the main cursor and the measurement cursor |
 | **◀ / ▶** | Move cursor 1 to the previous or next value change of the selected signal |
 | **Show samples** | Mark every sample with a dot, when the zoom leaves room |
-| **Remove plot / Clear** | Drop the selected plot, or all of them |
+| **Remove Plot** | Drop the selected plot; right-click a plot → **Clear Graph** drops all of them |
 | **Image ▾** | Save the plots as a PNG or copy them to the clipboard |
 
 - A log opens on its last 50 s with cursor 1 on its last frame. The scroll bar under the graph

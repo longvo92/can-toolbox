@@ -10,6 +10,11 @@ for the procedure.
 
 ## [Unreleased]
 
+### Changed
+
+- **Tidier window.** The signal list starts narrower and hides the **y** column, sample dots show only when they stay apart, the axis shows the unit under the name, trace rows are shorter with headers aligned to their values, the search bar is compact, and a tabbed panel shows its name once.
+- **Clear Graph** moved from the graph toolbar to the plot's right-click menu.
+
 ## [2.9.0] - 2026-12-01
 
 ### Changed

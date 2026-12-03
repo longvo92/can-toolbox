@@ -102,10 +102,10 @@ channel, channel số nhỏ nhất được vẽ và thanh trạng thái báo l�
 ### Danh sách signal
 
 Bảng bên cạnh đồ thị là những gì đang vẽ. Mỗi dòng hiện tên signal theo màu đường vẽ, cột
-**Value** là giá trị tại cursor 1 (text theo value table nếu có), cột **y** là số thô tương ứng,
+**Value** là giá trị tại cursor 1 (text theo value table nếu có),
 **Value2** là giá trị tại cursor 2, cùng **Min**, **Max** và **Chênh lệch** — tính trên khoảng
 giữa hai cursor khi đang đo, còn lại tính trên khoảng thời gian đang hiển thị. Bỏ tick một dòng
-để giữ signal mà không vẽ. Signal không có trong log hiện tại hiện màu xám và không được vẽ.
+để giữ signal mà không vẽ. Signal không có trong log hiện tại hiện màu xám và không được vẽ. Chuột phải tiêu đề danh sách để hiện hoặc ẩn cột, ví dụ **y** (số thô).
 
 Chuột phải danh sách để dùng **Thêm signal…**, **Nhóm mới**, **Đổi tên**, **Xóa**, **Chuyển sang
 nhóm**, **Mở/Thu hết** và **Chế độ vẽ theo lựa chọn** (các dòng đang chọn chính là những gì đồ
@@ -137,7 +137,7 @@ thị vẽ). Kéo dòng để sắp xếp lại hoặc chuyển giữa các nhó
 | **Cursor 1 / Cursor 2** | Hiện cursor chính và cursor đo |
 | **◀ / ▶** | Đưa cursor 1 tới lần đổi giá trị trước hoặc sau của signal đang chọn |
 | **Hiện điểm sample** | Đánh dấu từng sample bằng một chấm khi mức zoom đủ chỗ |
-| **Xóa plot / Xóa** | Bỏ plot đang chọn, hoặc tất cả |
+| **Xóa plot** | Bỏ plot đang chọn; chuột phải một plot → **Xóa đồ thị** bỏ tất cả |
 | **Ảnh ▾** | Lưu các plot thành PNG hoặc chép vào clipboard |
 
 - Log mở ra ở 50 s cuối với cursor 1 tại frame cuối; thanh cuộn dưới đồ thị di chuyển dọc log,

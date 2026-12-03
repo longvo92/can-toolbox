@@ -9,7 +9,7 @@ import pytest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 pytest.importorskip("pyqtgraph")
-from can_toolbox.ui.graphics import display_path, gap_path, visible_gaps  # noqa: E402
+from can_toolbox.ui.graphics import display_path, gap_path, samples_fit, visible_gaps  # noqa: E402
 
 pytestmark = pytest.mark.gui
 
@@ -87,3 +87,13 @@ def test_only_gaps_on_screen_and_wide_enough_to_dash_are_kept():
     assert visible_gaps(times, gaps, 1.2, 2.0, 0.01).tolist() == [2]  # the others end or start off screen
     assert visible_gaps(times, gaps, 4.0, 8.0, 0.01).tolist() == [5]  # a hold crossing the whole view
     assert visible_gaps(times, np.zeros(0, np.int64), 0.0, 9.0, 0.1).tolist() == []
+
+
+def test_sample_markers_need_room_between_them():
+    dense = np.arange(0.0, 10.0, 0.01)
+    assert not samples_fit(dense, 0, len(dense), 0.0, 10.0, 1000.0, 7)
+    assert samples_fit(dense, 0, 11, 0.0, 0.1, 1000.0, 7)
+    sparse = np.array([0.0, 1.0, 2.0, 3.0, 3.001, 3.002, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0])
+    assert samples_fit(sparse, 0, len(sparse), 0.0, 10.0, 1000.0, 7)
+    assert not samples_fit(sparse, 0, 1, 0.0, 10.0, 1000.0, 7)
+    assert not samples_fit(sparse, 0, 0, 0.0, 10.0, 1000.0, 7)

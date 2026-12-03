@@ -743,7 +743,7 @@ def test_graph_toolbar_holds_the_window_actions_and_its_own(window, log_files):
     names = [action.property("iconName") for action in graph.toolbar.actions() if action.property("iconName")]
     # Fit, Fit X and Fit Y are pressed often: three buttons, no drop-down.
     assert names == ["fit", "fit-x", "fit-y", "zoom-in", "zoom-out", "cursor-1", "cursor-2", "prev-change",
-                     "next-change", "samples", "remove-plot", "clear-graph"]
+                     "next-change", "samples", "remove-plot"]
     assert not hasattr(graph, "fit_button")
     assert graph.toolbar.actions()[:3] == [window.fit_action, window.fit_x_action, window.fit_y_action]
     assert [action.text() for action in graph.image_button.menu().actions()] == ["Save Image…", "Copy Image"]
@@ -807,7 +807,7 @@ def test_lane_is_named_on_its_axis_with_the_full_name_as_tooltip(window, log_fil
     assert plot.titleLabel.text == ""  # no title row: the lane is short
     axis = plot.getAxis("left")
     assert axis.labelText == ""  # the name is drawn by the axis itself, not by a pyqtgraph label
-    assert axis.name_text == "Rpm [rpm]"
+    assert axis.name_text == "Rpm" and axis.unit_shown == "[rpm]"
     assert axis.toolTip() == "Rpm (Engine, CAN 1) [rpm]"
 
 
@@ -1107,10 +1107,10 @@ def test_graph_marks_samples_and_dashes_the_missed_ones(window, gappy_log, monke
     assert markers.xData.tolist() == pytest.approx([0.05, 0.06, 0.07, 0.08, 0.09, 0.15, 0.16, 0.17, 0.18, 0.19, 0.2])
 
     # Too dense to read: no markers; switched off: none either, and the choice is kept.
-    monkeypatch.setattr(graphics, "MIN_SAMPLE_SPACING_PX", 10_000)
+    monkeypatch.setattr(graphics, "SAMPLE_GAP_FACTOR", 10_000)
     graph._refresh_lanes()
     assert len(markers.xData if markers.xData is not None else []) == 0
-    monkeypatch.setattr(graphics, "MIN_SAMPLE_SPACING_PX", 4)
+    monkeypatch.setattr(graphics, "SAMPLE_GAP_FACTOR", 2)
     graph.samples_action.trigger()
     assert not graph.show_samples() and len(markers.xData if markers.xData is not None else []) == 0
     assert window._settings.value("graph/show_samples", type=bool) is False

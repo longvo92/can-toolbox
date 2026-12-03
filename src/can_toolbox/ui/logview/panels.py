@@ -8,7 +8,17 @@ from functools import partial
 
 import numpy as np
 from PySide6.QtCore import QEvent, QPointF, QRect, QSettings, QSize, Qt, Signal
-from PySide6.QtGui import QActionGroup, QColor, QDrag, QKeySequence, QMouseEvent, QPainter, QPalette, QPolygonF
+from PySide6.QtGui import (
+    QActionGroup,
+    QColor,
+    QDrag,
+    QFontMetrics,
+    QKeySequence,
+    QMouseEvent,
+    QPainter,
+    QPalette,
+    QPolygonF,
+)
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
@@ -334,7 +344,9 @@ def build_trace_view(model) -> TraceView:
     vertical = trace.verticalHeader()
     vertical.hide()
     vertical.setSectionResizeMode(QHeaderView.ResizeMode.Fixed)  # millions of rows: never measure them
-    vertical.setDefaultSectionSize(trace.fontMetrics().height() + 6)
+    vertical.setMinimumSectionSize(1)
+    vertical.setDefaultSectionSize(max(trace.fontMetrics().height(),
+                                       QFontMetrics(model.mono_font()).height()) + 2)
     header = trace.horizontalHeader()
     # The data column takes the width that is left; the Source column, when shown, sits after it.
     header.setStretchLastSection(False)
@@ -489,7 +501,8 @@ class FilterBar(QWidget):
         self.kind_label.setObjectName("hintLabel")
         self.search_input = QLineEdit()
         self.search_input.setClearButtonEnabled(True)
-        self.search_input.setMinimumWidth(260)
+        self.search_input.setMinimumWidth(220)
+        self.search_input.setMaximumWidth(420)
         self.regex_button = regex_toggle(binder)
         if settings is not None:
             self.regex_button.setChecked(settings.value(TRACE_REGEX_KEY, False, type=bool))
@@ -504,6 +517,7 @@ class FilterBar(QWidget):
             button.setObjectName("compactButton")
             button.setFixedWidth(30)
         self.filters_button = QToolButton()
+        self.filters_button.setObjectName("filterMenuButton")
         self.filters_button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         self.filters_menu = QMenu(self.filters_button)
         self.filters_button.setMenu(self.filters_menu)
@@ -530,7 +544,7 @@ class FilterBar(QWidget):
         layout.setContentsMargins(6, 3, 6, 3)
         layout.setSpacing(5)
         layout.addWidget(self.kind_label)
-        layout.addWidget(self.search_input, 1)
+        layout.addWidget(self.search_input, 100)  # grows to its maximum before the stretch takes the rest
         layout.addWidget(self.regex_button)
         layout.addWidget(self.filter_button)
         layout.addWidget(self.find_prev_button)
@@ -543,6 +557,7 @@ class FilterBar(QWidget):
             binder.bind(widget.setToolTip, key)
             layout.addWidget(widget)
         layout.addWidget(self.follow_button)
+        layout.addStretch(1)
 
         self.search_input.returnPressed.connect(self._submit)
         self.search_input.textChanged.connect(self._text_changed)
@@ -554,6 +569,20 @@ class FilterBar(QWidget):
         self.time_input.currentIndexChanged.connect(self.time_mode_changed)
         self.follow_button.toggled.connect(self.follow_toggled)
         self.update_language()
+        self._level_heights()
+
+    def _level_heights(self) -> None:
+        """One height for the whole bar: the search field's."""
+        height = self.search_input.sizeHint().height()
+        for widget in (self.regex_button, self.filter_button, self.find_prev_button, self.find_next_button,
+                       self.filters_button, self.mode_input, self.time_input, self.follow_button):
+            widget.setFixedHeight(height)
+
+    def changeEvent(self, event) -> None:
+        super().changeEvent(event)
+        # The theme's style sheet changes the field's height after the bar was built.
+        if event.type() == QEvent.Type.StyleChange and hasattr(self, "follow_button"):
+            self._level_heights()
 
     # -- the search text -------------------------------------------------------------
 

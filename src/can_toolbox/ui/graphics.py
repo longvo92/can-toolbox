@@ -57,9 +57,9 @@ DEFAULT_LINE_WIDTH = 2
 # The cursor lines keep their own width: a curve and a measurement line are read differently.
 CURSOR_WIDTHS = (1, 2, 3, 4)
 DEFAULT_CURSOR_WIDTH = 2
-# Sample markers show only while neighbours sit at least this far apart on screen:
-# denser, they merge into a bar that hides the curve and costs a lot to draw.
-MIN_SAMPLE_SPACING_PX = 4
+# Sample markers show only while the median gap between neighbours on screen is at least this many marker
+# sizes: denser, they merge into a bar that hides the curve and costs a lot to draw.
+SAMPLE_GAP_FACTOR = 2
 
 
 # CANoe-style time axis: a new log opens on its last INITIAL_WINDOW_S seconds, and
@@ -298,6 +298,18 @@ class _DropArea(pg.GraphicsLayoutWidget):
             event.acceptProposedAction()
 
 
+def samples_fit(times, start: int, stop: int, low: float, high: float, width_px: float, symbol_px: float) -> bool:
+    """Whether the markers of ``times[start:stop]`` stay apart on a plot ``width_px`` wide showing low..high.
+
+    The median gap decides, so a few outliers (a burst, a hole) do not.
+    """
+    count = stop - start
+    if count < 2 or high <= low or count > width_px:
+        return False
+    gap = float(np.median(np.diff(times[start:stop])))
+    return gap * width_px / (high - low) >= SAMPLE_GAP_FACTOR * symbol_px
+
+
 class _LaneViewBox(pg.ViewBox):
     """A lane's view box: a right click (not a drag) asks the graph for the lane's menu."""
 
@@ -524,9 +536,9 @@ class GraphPanel(QWidget):
         toolbar.addAction(self.samples_action)
         toolbar.addSeparator()
         self.remove_action = self._action("Remove Plot", "remove-plot", self.remove_selected)
+        # In the right-click menus only: on the toolbar it looked like Remove Plot.
         self.clear_action = self._action("Clear Graph", "clear-graph", self.clear)
         toolbar.addAction(self.remove_action)
-        toolbar.addAction(self.clear_action)
         toolbar.addSeparator()
 
         self.save_image_action = self._action("Save Image…", "image", self.save_image)
@@ -1193,17 +1205,19 @@ class GraphPanel(QWidget):
             if len(gaps):
                 dashed = pg.PlotDataItem(pen=pg.mkPen(color, width=self._line_width, style=Qt.PenStyle.DashLine))
                 plot.addItem(dashed)
-            markers = pg.PlotDataItem(pen=None, symbol="s", symbolSize=3 + 2 * self._line_width,
+            markers = pg.PlotDataItem(pen=None, symbol="s", symbolSize=self._symbol_size(),
                                       symbolPen=None, symbolBrush=color)
             plot.addItem(markers)
             made.append(_Curve(entry, series, gaps, curve, dashed, markers))
         return made
 
+    def _symbol_size(self) -> int:
+        return 3 + 2 * self._line_width
+
     def _refresh_lanes(self, *_args) -> None:
         """Hand every lane the part of its series that is on screen.
 
-        Markers come only while samples sit at least :data:`MIN_SAMPLE_SPACING_PX`
-        apart: denser, they merge into a bar and cost a lot to draw.
+        Markers come only while :func:`samples_fit` says they stay apart.
         """
         if not self._plots:
             return
@@ -1223,7 +1237,7 @@ class GraphPanel(QWidget):
                     lane.dashed.setData(*gap_path(times, values, gaps))
                 start = int(np.searchsorted(times, low, side="left"))
                 stop = int(np.searchsorted(times, high, side="right"))
-                if self._show_samples and stop > start and (stop - start) * MIN_SAMPLE_SPACING_PX <= width:
+                if self._show_samples and samples_fit(times, start, stop, low, high, width, self._symbol_size()):
                     lane.markers.setData(times[start:stop], values[start:stop])
                 else:
                     lane.markers.setData([], [])
@@ -1245,9 +1259,9 @@ class GraphPanel(QWidget):
         if len(view.members) == 1:
             entry, series = view.members[0]
             color = self._curve_color(entry)
-            name = f"{series.ref.signal} [{series.unit}]" if series.unit else series.ref.signal
             enum = (series.choices, series.scale, series.offset) if _table_covers(series) else None
-            axis.configure([(name, color)], color, color, enum, self._theme.plot_fg, _extremes(series))
+            axis.configure([(series.ref.signal, color)], color, color, enum, self._theme.plot_fg,
+                           _extremes(series), unit=series.unit)
         else:
             parts = [(series.ref.signal, self._curve_color(entry)) for entry, series in view.members]
             extremes = [value for _entry, series in view.members for value in _extremes(series)]

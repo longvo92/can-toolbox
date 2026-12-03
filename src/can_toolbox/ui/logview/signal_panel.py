@@ -38,11 +38,11 @@ from can_toolbox.ui.widgets import TextBinder
 COLUMNS = ("Signal", "Value", "y", "Value2", "Min", "Max", "Delta", "Mean", "Std")
 CURSOR2_COLUMN = 3
 DELTA_COLUMN = 6
-# Statistics of the measured range; off until the header menu turns them on.
-OPTIONAL_COLUMNS = (7, 8)
+# Off until the header menu turns them on: y (it mostly repeats Value) and the measured range's statistics.
+OPTIONAL_COLUMNS = (2, 7, 8)
 # The column set grew in 2.5; a layout saved for an older one cannot be restored.
-HEADER_KEY = "graph/signal_header_v3"
-LEGACY_HEADER_KEYS = ("graph/signal_header", "graph/signal_header_v2")
+HEADER_KEY = "graph/signal_header_v4"
+LEGACY_HEADER_KEYS = ("graph/signal_header", "graph/signal_header_v2", "graph/signal_header_v3")
 NAME_WIDTH = 200
 MIME = "application/x-can-toolbox-signal"
 GROUP_MIME = "application/x-can-toolbox-group"

@@ -319,7 +319,7 @@ def test_the_signal_name_runs_up_the_axis_in_the_signals_colour(window):
     theme = app_theme.current_theme()
     color = _curve_color(view, theme)
     assert isinstance(axis, SignalAxis)
-    assert axis.name_text == "Rpm [rpm]" and axis.name_shown == "Rpm [rpm]"
+    assert axis.name_text == "Rpm" and axis.name_shown == "Rpm" and axis.unit_shown == "[rpm]"
     assert axis.text_color == color and axis.line_color == color  # numbers and axis line take the colour
     assert axis.toolTip() == "Rpm (Engine, CAN 1) [rpm]"  # the full name with message and channel
     assert not axis.is_enum

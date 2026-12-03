@@ -37,6 +37,13 @@ COPY_LIMIT = 1_000_000
 DECODE_CACHE = 4096
 
 
+def column_alignment(column: int) -> int:
+    """How a trace column's header and frame cells are aligned: Time and DLC right, Chn centred, the rest left."""
+    horizontal = {0: Qt.AlignmentFlag.AlignRight, 1: Qt.AlignmentFlag.AlignHCenter,
+                  6: Qt.AlignmentFlag.AlignRight}.get(column, Qt.AlignmentFlag.AlignLeft)
+    return int(horizontal | Qt.AlignmentFlag.AlignVCenter)
+
+
 class CopyTooLarge(ValueError):
     """More rows were selected than Copy takes."""
 
@@ -561,9 +568,15 @@ class TraceModel(QAbstractTableModel):
         return 0 if parent.isValid() else len(COLUMNS)
 
     def headerData(self, section, orientation, role=Qt.ItemDataRole.DisplayRole):
-        if orientation == Qt.Orientation.Horizontal and role == Qt.ItemDataRole.DisplayRole:
-            return self.headers[section]
+        if orientation == Qt.Orientation.Horizontal:
+            if role == Qt.ItemDataRole.DisplayRole:
+                return self.headers[section]
+            if role == Qt.ItemDataRole.TextAlignmentRole:
+                return column_alignment(section)
         return None
+
+    def mono_font(self):
+        return self._mono
 
     def data(self, index, role=Qt.ItemDataRole.DisplayRole):
         if not index.isValid() or self.rows is None:
@@ -622,8 +635,8 @@ class TraceModel(QAbstractTableModel):
                 return QColor(theme.error)
             if flags & FLAG_REMOTE:
                 return QColor(theme.disabled_soft)
-        elif role == Qt.ItemDataRole.TextAlignmentRole and column in (0, 1, 6):
-            return int(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        elif role == Qt.ItemDataRole.TextAlignmentRole:
+            return column_alignment(column)
         elif role == Qt.ItemDataRole.ToolTipRole and column == NAME_COLUMN and not flags & FLAG_ERROR:
             return self.message_comment(position) or None
         return None

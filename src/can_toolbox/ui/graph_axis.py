@@ -31,6 +31,7 @@ class SignalAxis(pg.AxisItem):
         self._texts: dict[float, str] = {}
         self._minor: list[float] = []
         self._numbers: tuple[str, ...] = ()
+        self._unit = ""
         self._major_step = 0.0
         self.setStyle(tickTextOffset=4)
 
@@ -38,11 +39,12 @@ class SignalAxis(pg.AxisItem):
 
     def configure(self, parts: Sequence[tuple[str, str]], text_color: str, line_color: str,
                   enum: tuple[dict[int, str], float, float] | None, grid_color: str | None = None,
-                  extremes: Sequence[float] = ()) -> None:
+                  extremes: Sequence[float] = (), unit: str = "") -> None:
         """``parts``: (name, colour) of every signal of the lane; the numbers use ``text_color``, the axis line and
         the minor ticks ``line_color``; ``enum`` = (value table, scale, offset) when texts replace the numbers.
         ``grid_color`` colours the horizontal grid lines (else they follow the axis line); ``extremes`` are values
         the lane's numbers can reach, so the axis is wide enough for them."""
+        self._unit = f"[{unit}]" if unit else ""
         self._numbers = tuple(f"{value:g}" for value in extremes)
         self._parts = tuple((text, QColor(color)) for text, color in parts)
         self._text_color, self._line_color = QColor(text_color), QColor(line_color)
@@ -66,8 +68,16 @@ class SignalAxis(pg.AxisItem):
 
     @property
     def name_shown(self) -> str:
-        """The name strip elided to the lane's height."""
-        return QFontMetrics(self._font()).elidedText(self.name_text, Qt.TextElideMode.ElideRight, self._room())
+        """The name line elided to the lane's height."""
+        return self._elided(self.name_text)
+
+    @property
+    def unit_shown(self) -> str:
+        """The second line, ``[unit]``, of a one-signal lane; empty without a unit."""
+        return self._elided(self._unit)
+
+    def _elided(self, text: str) -> str:
+        return QFontMetrics(self._font()).elidedText(text, Qt.TextElideMode.ElideRight, self._room())
 
     @property
     def name_parts(self) -> tuple[tuple[str, QColor], ...]:
@@ -104,7 +114,8 @@ class SignalAxis(pg.AxisItem):
         return font if font is not None else QApplication.font()
 
     def _strip(self) -> int:
-        return QFontMetrics(self._font()).height() + NAME_PAD_PX
+        lines = 2 if self._unit else 1
+        return lines * QFontMetrics(self._font()).height() + NAME_PAD_PX
 
     def _room(self) -> int:
         return max(int(self.geometry().height()) - 2 * NAME_PAD_PX, 0)
@@ -186,6 +197,11 @@ class SignalAxis(pg.AxisItem):
             painter.drawText(QPointF(x, baseline), run)
             x += metrics.horizontalAdvance(run)
             start = stop
+        unit = self.unit_shown
+        if unit:
+            painter.setPen(colors[0])
+            x = max((self._room() - metrics.horizontalAdvance(unit)) / 2.0, 0.0)
+            painter.drawText(QPointF(x, baseline + metrics.height()), unit)
         painter.restore()
 
     def _char_colors(self) -> list[QColor]:

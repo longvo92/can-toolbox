@@ -106,8 +106,15 @@ def fit_trace(app, window, height: int) -> None:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--out", type=Path, default=ROOT / "docs", help="folder for the PNG files")
+    parser.add_argument("--size", help="window size WxH in logical pixels (default: the docs picture size)")
+    parser.add_argument("--empty", action="store_true", help="open no log or DBC")
     args = parser.parse_args()
-    os.environ.setdefault("QT_SCALE_FACTOR", "2")  # sharp text; the window is then sized to IMAGE in pixels
+    size = tuple(int(part) for part in args.size.lower().split("x")) if args.size else None
+    # Docs pictures: sharp text, the window sized to IMAGE in pixels. --size: exactly that many pixels.
+    os.environ.setdefault("QT_SCALE_FACTOR", "1" if size else "2")
+    suffix = f"_{args.size.lower()}" if size else ""
+    if args.empty:
+        suffix = "_empty" + suffix
     os.environ.setdefault("CAN_TOOLBOX_SAVE_PROMPT", "0")  # closing the window must not ask about the workspace
     if os.environ.get("QT_QPA_PLATFORM") == "offscreen":
         print("The offscreen platform has no fonts; unset QT_QPA_PLATFORM.", file=sys.stderr)
@@ -132,22 +139,27 @@ def main() -> int:
                                                            QSettings.Format.IniFormat))
             window.show()
             ratio = window.devicePixelRatioF()
-            window.resize(round(IMAGE[0] / ratio), round(IMAGE[1] / ratio))
+            width, height = size or (round(IMAGE[0] / ratio), round(IMAGE[1] / ratio))
+            window.resize(width, height)
             viewer = window
-            viewer.dbc_assignments = [(str(dbc_path), 0)]
-            viewer.open_log(str(log_path))
+            if not args.empty:
+                viewer.dbc_assignments = [(str(dbc_path), 0)]
+                viewer.open_log(str(log_path))
             settle(app, viewer)
             for signal, message, key in (("EngSpeed", "Engine", 256), ("VehSpeed", "Vehicle", 512),
                                          ("BrakePressure", "Brake", 768)):
+                if args.empty:
+                    break
                 viewer.plot_signal(SignalRef(1, key, message, signal), quiet=True)
                 settle(app, viewer)
-            fit_trace(app, window, round(IMAGE[1] * 0.40 / ratio))
+            fit_trace(app, window, round(height * 0.40))
             picture = window.grab()
-            if (picture.width(), picture.height()) != IMAGE:
+            if size is None and (picture.width(), picture.height()) != IMAGE:
                 picture = picture.scaled(*IMAGE, Qt.AspectRatioMode.IgnoreAspectRatio,
                                          Qt.TransformationMode.SmoothTransformation)
-            picture.save(str(args.out / name))
-            print("wrote", args.out / name)
+            target = args.out / name.replace(".png", f"{suffix}.png")
+            picture.save(str(target))
+            print("wrote", target)
             window.close()
             window.deleteLater()
     return 0

@@ -294,6 +294,7 @@ QToolButton#graphAddButton {
 }
 QToolButton#graphAddButton:hover { background: $hover; }
 QToolButton#graphAddButton:pressed { background: $pressed; }
+QToolButton#filterMenuButton { padding: 0 20px 0 8px; }
 QPushButton#compactButton {
     padding: 6px 2px;
 }
