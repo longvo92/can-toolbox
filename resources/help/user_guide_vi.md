@@ -7,13 +7,14 @@ chủ đề (theo Windows, Sáng hoặc Tối), độ dày đường đồ thị
 
 ## Bắt đầu nhanh
 
-1. **File → Mở log…** (Ctrl+O), hoặc kéo thả file `.blf`, `.asc`, `.mf4`, `.trc` (PEAK), `.log`
-   (candump) hoặc `.csv` vào cửa sổ.
-2. **File → File DBC…** mở panel **File DBC**: nhấp chuột phải **Mọi channel** hoặc một channel rồi
-   chọn **Thêm database…**.
-3. Mở rộng một frame trong trace để xem signal của nó.
-4. Mở **Hiển thị → Danh sách signal** và nhấp đúp một signal để vẽ.
-5. **Công cụ → Export…** (Ctrl+E) ghi phần log cần dùng ra các định dạng cần dùng.
+1. **Mở log** trên thanh công cụ (Ctrl+O), hoặc kéo thả file `.blf`, `.asc`, `.mf4`, `.trc`
+   (PEAK), `.log` (candump) hoặc `.csv` vào cửa sổ.
+2. **Thêm DBC** trên thanh công cụ để decode signal.
+3. Mở rộng một frame trong trace và nhấp đúp một signal để vẽ, hoặc chọn signal bằng
+   **Thêm signal** trên thanh công cụ.
+4. **Export** trên thanh công cụ (Ctrl+E) ghi phần log cần dùng ra các định dạng cần dùng.
+
+Khi đồ thị còn trống, nút ở giữa đồ thị dẫn bạn tới bước tiếp theo.
 
 ## Mở log và file DBC
 
@@ -90,7 +91,8 @@ kế tiếp, **◀** (Shift+F3) tới frame khớp trước đó. Ctrl+F đưa c
 ## Vẽ signal
 
 Mở **Hiển thị → Danh sách signal**, có ô tìm kiếm và bộ lọc **Channel**, **Message**. Nhấp đúp
-một signal, kéo phần đã chọn vào đồ thị, hoặc bấm **Thêm vào đồ thị**. Cũng có thể kéo một dòng
+một signal, kéo phần đã chọn vào đồ thị, hoặc bấm **Thêm vào đồ thị**. Trong trace, nhấp đúp một dòng signal (hoặc chuột phải →
+**Vẽ signal này**) để vẽ riêng signal đó. Cũng có thể kéo một dòng
 message từ trace vào đồ thị hoặc danh sách signal để vẽ mọi signal của nó trong một nhóm mang tên
 message. Mỗi signal có một plot riêng trên cùng trục thời gian và giữ giá trị cho tới frame kế
 tiếp.
@@ -230,7 +232,7 @@ hoàn tất như một log bình thường, nên mọi thao tác ở trên đề
 Workspace là một file `.cantoolbox.json` ghi nhớ phiên làm việc: log, phần gán DBC, thiết lập
 trace, signal đã vẽ, marker, frame ghim, bitrate và cursor.
 
-- **File → Lưu workspace…** (Ctrl+S) ghi file; **Mở workspace…**, hoặc kéo thả file vào cửa sổ,
+- **File → Lưu workspace…** (Ctrl+S) ghi file; **Mở workspace…**, **Workspace gần đây**, hoặc kéo thả file vào cửa sổ,
   nạp lại; **Workspace mới** (Ctrl+N) bắt đầu lại từ đầu.
 - Đường dẫn lưu tương đối so với file workspace, nên thư mục dự án có thể di chuyển hoặc chia sẻ.
 - Khi workspace nhắc tới file DBC hoặc log không còn ở chỗ cũ, cửa sổ **Không tìm thấy file** liệt

@@ -7,7 +7,7 @@ import re
 from functools import partial
 
 import numpy as np
-from PySide6.QtCore import QEvent, QPointF, QRect, QSettings, QSize, Qt, Signal
+from PySide6.QtCore import QEvent, QModelIndex, QPointF, QRect, QSettings, QSize, Qt, Signal
 from PySide6.QtGui import (
     QActionGroup,
     QColor,
@@ -170,6 +170,8 @@ class TraceView(QTableView):
     selection_is_automatic = False
     # Ctrl+C: the window owns the clipboard and the status line.
     copy_requested = Signal()
+    # A double-click on a signal row.
+    signal_activated = Signal(QModelIndex)
     # Esc: drop the reference frame.
     reference_clear_requested = Signal()
     # The press that may turn into a drag of the selection (see mousePressEvent).
@@ -257,7 +259,11 @@ class TraceView(QTableView):
         if not self._arrow_hit(event):  # a click on the arrow was a toggle already
             index = self.indexAt(event.position().toPoint())
             if index.isValid() and self.model().marker_at(index) is None:
-                self.model().toggle(self.model().locate(index)[0])
+                position, child = self.model().locate(index)
+                if child >= 0:
+                    self.signal_activated.emit(index)
+                else:
+                    self.model().toggle(position)
         event.accept()
 
     def event(self, event) -> bool:

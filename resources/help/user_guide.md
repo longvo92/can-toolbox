@@ -8,13 +8,14 @@ cursor widths and the MATLAB executable.
 
 ## Quick start
 
-1. **File → Open Log…** (Ctrl+O), or drop `.blf`, `.asc`, `.mf4`, `.trc` (PEAK), `.log`
+1. **Open Log** on the toolbar (Ctrl+O), or drop `.blf`, `.asc`, `.mf4`, `.trc` (PEAK), `.log`
    (candump) or `.csv` files on the window.
-2. **File → DBC Files…** opens the **DBC Files** panel: right-click **All channels** or a channel and
-   choose **Add Database…**.
-3. Expand a frame in the trace to read its signals.
-4. Open **View → Signal Browser** and double-click a signal to plot it.
-5. **Tools → Export…** (Ctrl+E) writes the part of the log you need in the formats you need.
+2. **Add DBC** on the toolbar to decode signals.
+3. Expand a frame in the trace and double-click a signal to plot it, or pick signals with
+   **Add Signals** on the toolbar.
+4. **Export** on the toolbar (Ctrl+E) writes the part of the log you need in the formats you need.
+
+While the graph is empty, the button in the middle of it takes you to the next step.
 
 ## Opening logs and DBC files
 
@@ -92,7 +93,8 @@ cursor in the field.
 ## Plotting signals
 
 Open **View → Signal Browser**, which has a search box and **Channel** and **Message** filters.
-Double-click a signal, drag a selection onto the graph, or click **Add to Graph**. You can also
+Double-click a signal, drag a selection onto the graph, or click **Add to Graph**. In the trace,
+double-click a signal row (or right-click it → **Plot this signal**) to plot just that signal. You can also
 drag a message row from the trace onto the graph or the signal list to plot all its signals in a
 group named after the message. Each signal gets its own plot on a shared time axis and holds its
 value until the next frame.
@@ -240,8 +242,8 @@ opens the finished capture as an ordinary log, so everything above works on it. 
 A workspace is one `.cantoolbox.json` file that remembers your session: the logs, DBC
 assignments, trace settings, plotted signals, markers, pins, bitrates and cursors.
 
-- **File → Save Workspace…** (Ctrl+S) writes it; **Open Workspace…**, or dropping the file on
-  the window, brings it back; **New Workspace** (Ctrl+N) starts clean.
+- **File → Save Workspace…** (Ctrl+S) writes it; **Open Workspace…**, **Recent Workspaces**, or
+  dropping the file on the window, brings it back; **New Workspace** (Ctrl+N) starts clean.
 - Paths are stored relative to the workspace file, so a project folder can be moved or shared.
 - When a workspace names DBC files or logs that are no longer there, a **Files not found** window
   lists them before anything loads. Pick a replacement for each with **Locate…** (the file may have

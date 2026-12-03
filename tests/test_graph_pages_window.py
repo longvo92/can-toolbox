@@ -190,10 +190,10 @@ def test_tabs_close_with_their_button_or_middle_click_but_never_the_last_one(win
 def test_an_empty_graph_offers_add_signals_and_hides_it_with_a_signal(window):
     graph = window.graph
     asked = []
-    graph.add_signals_requested.connect(lambda: asked.append(True))
+    graph.next_step_requested.connect(asked.append)
     assert not graph.empty_area.isHidden()
-    graph.add_signals_button.click()
-    assert asked == [True]
+    graph.next_button.click()
+    assert asked == ["add_signals"]
     _plot(window, RPM)
     assert graph.empty_area.isHidden()
 
@@ -217,5 +217,5 @@ def test_the_empty_graph_hint_and_its_button_sit_together(window):
     window.show()
     QApplication.processEvents()
     graph = window.graph
-    label, button = graph.placeholder.geometry(), graph.add_signals_button.geometry()
+    label, button = graph.placeholder.geometry(), graph.next_button.geometry()
     assert 0 <= button.top() - label.bottom() <= 40

@@ -52,6 +52,12 @@ PLOT_HEIGHT = 80
 # Every lane's axis is as wide as the widest one needs (so the time axes line up), between these.
 AXIS_MIN_WIDTH = 90
 AXIS_MAX_WIDTH = 220
+# The empty graph's hint and button for each next step.
+NEXT_STEPS = {
+    "open_log": ("Open a BLF, ASC or MF4 log to begin.", "Open Log…"),
+    "add_dbc": ("Add a DBC file to decode signals.", "Add DBC…"),
+    "add_signals": ("Double-click or drag signals from the list to plot them.", "Add Signals…"),
+}
 LINE_WIDTHS = (1, 2, 3, 4)
 DEFAULT_LINE_WIDTH = 2
 # The cursor lines keep their own width: a curve and a measurement line are read differently.
@@ -385,7 +391,7 @@ class GraphPanel(QWidget):
     # The marker strip: a double-click asks for a marker at a time, a drag ends on a time, a right-click
     # asks for a menu (marker id or None, global position, time under the mouse), a locked marker was grabbed.
     marker_add_requested = Signal(float)
-    add_signals_requested = Signal()
+    next_step_requested = Signal(str)  # "open_log", "add_dbc" or "add_signals"
     notice = Signal(str)    # a short hint shown in the toolbar for a few seconds
     marker_moved = Signal(int, float)
     marker_menu_requested = Signal(object, object, float)
@@ -444,8 +450,6 @@ class GraphPanel(QWidget):
         self.placeholder = QLabel()
         self.placeholder.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.placeholder.setObjectName("hintLabel")
-        binder.bind(self.placeholder.setText,
-                    "Double-click or drag signals from the list to plot them.")
 
         self.delta_label = QLabel()
         self.delta_label.setObjectName("hintLabel")
@@ -453,10 +457,10 @@ class GraphPanel(QWidget):
         self._notice_timer.setSingleShot(True)
         self._notice_timer.setInterval(NOTICE_MS)
         self._notice_timer.timeout.connect(self._refresh_delta_text)
-        self.add_signals_button = QPushButton()
-        self.add_signals_button.setObjectName("primaryButton")
-        binder.bind(self.add_signals_button.setText, "Add Signals…")
-        self.add_signals_button.clicked.connect(self.add_signals_requested)
+        self.next_button = QPushButton()
+        self.next_button.setObjectName("primaryButton")
+        self.next_button.clicked.connect(lambda: self.next_step_requested.emit(self._next_step))
+        self._next_step = "add_signals"
         self.toolbar = self._build_toolbar(actions)
 
         # Each plot keeps a readable height; many signals scroll instead of shrinking.
@@ -478,7 +482,7 @@ class GraphPanel(QWidget):
         empty_layout = QVBoxLayout(self.empty_area)
         empty_layout.addStretch(1)
         empty_layout.addWidget(self.placeholder)
-        empty_layout.addWidget(self.add_signals_button, 0, Qt.AlignmentFlag.AlignHCenter)
+        empty_layout.addWidget(self.next_button, 0, Qt.AlignmentFlag.AlignHCenter)
         empty_layout.addStretch(1)
         layout.addWidget(self.empty_area, 1)
         layout.addWidget(self.scroll, 1)
@@ -982,7 +986,18 @@ class GraphPanel(QWidget):
 
     # -- internals -----------------------------------------------------------------
 
+    def set_next_step(self, step: str) -> None:
+        """What the empty graph asks for: ``open_log``, ``add_dbc`` or ``add_signals``."""
+        self._next_step = step
+        self._update_next_step_text()
+
+    def _update_next_step_text(self) -> None:
+        hint, button = NEXT_STEPS[self._next_step]
+        self.placeholder.setText(self._binder.tr(hint))
+        self.next_button.setText(self._binder.tr(button))
+
     def _update_language(self) -> None:
+        self._update_next_step_text()
         self._update_delta()
 
     def _show_canvas(self) -> None:

@@ -13,6 +13,10 @@ for the procedure.
 ### Added
 
 - **Open folder** link in the status bar after an export.
+- **Main toolbar:** Open Log, Add DBC, Add Signals, Export and Start/Stop.
+- The empty graph shows one button for the next step: **Open Log…**, **Add DBC…**, then **Add Signals…**.
+- Plot one signal by double-clicking its row in the trace (or **Plot this signal**).
+- **File → Recent Workspaces**, and **File → Add DBC…**.
 
 ### Changed
 
