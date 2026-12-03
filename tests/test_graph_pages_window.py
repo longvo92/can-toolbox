@@ -156,6 +156,9 @@ def test_cursor_1_handed_to_a_tab_keeps_the_trace_on_it(window):
 
 
 def test_the_add_button_follows_the_last_tab_and_adds_a_page(window):
+    window.resize(1600, 900)
+    window.show()
+    QApplication.processEvents()
     pages = window.pages
     button, bar = pages.add_button, pages.bar
 

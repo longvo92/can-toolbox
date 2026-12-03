@@ -22,7 +22,7 @@ While the graph is empty, the button in the middle of it takes you to the next s
 - Several files can be opened or dropped at once. They are read one after another in the
   background; **Cancel** stops the queue. **File → Recent Logs** reopens the last eight, and
   **Reload** (F5) reads the log on screen again.
-- Logs add up rather than replace each other. The **Logs** tab lists every open log; see
+- Logs add up rather than replace each other. The **Logs** panel, at the top of the left column, lists every open log; see
   *Several logs at once*.
 - A log loads every channel it holds. To narrow down, use the trace's **Channel** filter.
 - **File → DBC Files…** (or **View → DBC Files**) shows **Channels → CAN** with **All channels** and
@@ -170,6 +170,10 @@ chronological trace, markers appear as rows at their time.
 
 ## Statistics and bitrates
 
+**Statistics**, **Log Info** and **Markers** share one tabbed area right of the trace. **View →
+Trace** hides the trace to give the graph its room. A narrow window folds away the side panels and
+brings them back when it is widened.
+
 **View → Statistics** has two tabs. **Messages** lists counts and cycle times per message.
 **Channels** lists frames, frames per second (average and busiest second), error, remote, CAN FD
 and BRS frames, and the estimated bus load of every channel. **View → Log Info** shows the file,
@@ -188,7 +192,7 @@ with the reason as a tooltip.
 ## Several logs at once
 
 Every open log is a source of one **measurement**, as in CANoe's Offline Mode. The sources
-ticked as **Active** in the **Logs** tab are merged into one trace, graph, statistics table and
+ticked as **Active** in the **Logs** panel are merged into one trace, graph, statistics table and
 export. With one ticked source nothing differs from opening that log alone.
 
 - **Measurement → Add Logs…** opens logs and ticks them beside the others. **Add Folder…** (or

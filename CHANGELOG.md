@@ -23,6 +23,7 @@ for the procedure.
 - **Export asks before replacing files.** With two or more of MAT frames, MAT signals and Simulink Dataset ticked, each file name gets `_frames`, `_signals` or `_dataset`, so none overwrites another. See `docs/migration-2.10.md`.
 
 - **Tidier window.** The signal list starts narrower and hides the **y** column, sample dots show only when they stay apart, the axis shows the unit under the name, trace rows are shorter with headers aligned to their values, the search bar is compact, and a tabbed panel shows its name once (on its tab; drag the tab to float it). Column widths of the signal list reset once.
+- **New panel layout:** Logs and DBC Files in a left column; Statistics, Log Info and Markers in one tab group right of the trace, no longer floating. Narrow windows fold the side panels. A saved layout resets once.
 - **Clear Graph** moved from the graph toolbar to the plot's right-click menu.
 
 ## [2.9.0] - 2026-12-01

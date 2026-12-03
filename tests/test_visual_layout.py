@@ -60,14 +60,20 @@ def test_search_bar_widgets_share_one_height(window):
 
 
 def test_a_tabbed_dock_shows_its_name_once(window):
-    assert window.trace_dock.titleBarWidget() is not None
-    window.trace_dock.setFloating(True)
-    for _ in range(3):
-        QApplication.processEvents()
-    assert window.trace_dock.titleBarWidget() is None
-    assert window.logs_dock.titleBarWidget() is None  # alone now
-    window.trace_dock.setFloating(False)
-    window.tabifyDockWidget(window.logs_dock, window.trace_dock)
-    for _ in range(3):  # the title bars follow on a later pass of the event loop
-        QApplication.processEvents()
-    assert window.trace_dock.titleBarWidget() is not None
+    def pump():
+        for _ in range(3):  # the title bars follow on a later pass of the event loop
+            QApplication.processEvents()
+
+    assert window.trace_dock.titleBarWidget() is None  # alone: its own title
+    for dock in (window.statistics_dock, window.info_dock):
+        window.open_panel(dock)
+    pump()
+    assert window.statistics_dock.titleBarWidget() is not None
+    window.info_dock.setFloating(True)
+    pump()
+    assert window.info_dock.titleBarWidget() is None
+    assert window.statistics_dock.titleBarWidget() is None  # alone now
+    window.info_dock.setFloating(False)
+    window.tabifyDockWidget(window.statistics_dock, window.info_dock)
+    pump()
+    assert window.info_dock.titleBarWidget() is not None

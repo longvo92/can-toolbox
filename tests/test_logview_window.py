@@ -227,6 +227,7 @@ def test_filters_find_and_time_display(window, log_files):
 
 def test_statistics_and_log_info(window, log_files):
     _load(window, log_files[0])
+    window.show()
     window.open_panel(window.statistics_dock)
     wait_until(lambda: window.statistics.rowCount() == 2)
     names = {window.statistics.item(r, 2).text(): r for r in range(2)}
@@ -509,15 +510,12 @@ def test_default_screen_is_graphics_and_trace(window):
     window.hide()
 
 
-def test_panels_open_as_their_own_window_from_the_trace(window, log_files):
+def test_panels_open_in_place_from_the_trace(window, log_files):
     _load(window, log_files[0])
     window.show()
     panel = window.open_panel(window.statistics_dock)
     assert panel is window.statistics_dock
-    assert not panel.isHidden() and panel.isFloating()
-    window.statistics_dock.setFloating(False)
-    window.open_panel(window.statistics_dock)  # a docked panel the user kept stays docked
-    assert not window.statistics_dock.isFloating()
+    assert not panel.isHidden() and not panel.isFloating()
 
     window.signal_search_action.trigger()
     assert window.browser_window.isVisible() and window.browser_window.widget is window.signal_browser
@@ -670,11 +668,10 @@ def test_window_layout_is_remembered(app, settings, legacy):
 
 
 def test_a_docked_panel_stays_docked_when_it_is_reopened(window):
-    """Only a panel the user has never placed opens as its own window."""
+    """Opening a panel never floats it."""
     window.show()
     panel = window.open_panel(window.statistics_dock)
-    assert panel.isFloating()
-    panel.setFloating(False)
+    assert not panel.isFloating()
     panel.hide()
     window.open_panel(window.statistics_dock)
     assert not panel.isHidden() and not panel.isFloating()

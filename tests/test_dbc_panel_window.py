@@ -83,8 +83,9 @@ def _second_dbc(log_files, tmp_path, name="other.dbc"):  # noqa: F811
     return path
 
 
-def test_the_panel_starts_hidden_and_the_menus_open_it(window):  # noqa: F811
-    assert window.dbc_dock.isHidden()
+def test_the_panel_starts_in_the_left_column_and_the_menus_open_it(window):  # noqa: F811
+    assert not window.dbc_dock.isHidden()
+    window.dbc_dock.hide()
     titles = [action.text() for action in window.view_menu.actions() if action.text()]
     assert titles[titles.index("Markers") + 1] == "DBC Files"
     window.show()

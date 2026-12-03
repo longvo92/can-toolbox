@@ -80,9 +80,13 @@ from can_toolbox.ui.widgets import TextBinder, add_menu_heading
 
 SETTINGS_PREFIX = "logview/"
 DETAIL_VISIBLE_KEY = "logview/trace/detail_visible"
-# 4: the main toolbar, the filter toolbar and the Signal Values dock are gone, so
-# an older saved layout must not be restored.
-STATE_VERSION = 4
+# 5: Logs and DBC Files in a left column, Statistics / Log Info / Markers one tab group
+# right of the trace, so an older saved layout must not be restored.
+STATE_VERSION = 5
+LEFT_COLUMN_WIDTH = 260
+# Narrower than this: the left column (260) + signal list (260) + a usable graph no longer fit.
+COLLAPSE_WIDTH = 1200
+AUTO_COLLAPSED_KEY = "logview/layout/auto_collapsed"
 ZOOM_STEP = 1.6
 RECENT_LOGS = 8
 # Narrower than this the main toolbar shows icons only, so it never needs a second row.
@@ -207,6 +211,8 @@ class LogViewerWindow(QMainWindow):
         self._wire_events()
         self._update_language()
         self._set_controls_enabled()
+        self._compact: bool | None = None
+        self._auto_hidden: set[str] = set()
         self._restore_window_state()
         self._mark_clean()
 
@@ -481,13 +487,13 @@ class LogViewerWindow(QMainWindow):
         self.browser_window = ToolWindow(self, self.signal_browser, self._binder,
                                          settings=self._settings, key="signals")
         self.browser_window.hide()
-        self.trace_dock = self._dock("Trace", self.trace_panel, Qt.DockWidgetArea.BottomDockWidgetArea, "traceDock")
-        self.logs_dock = self._dock("Logs", self.logs_panel,
-                                    Qt.DockWidgetArea.BottomDockWidgetArea, "logsDock")
-        self.markers_dock = self._dock("Markers", self.markers_panel,
-                                       Qt.DockWidgetArea.BottomDockWidgetArea, "markersDock")
-        self.dbc_dock = self._dock("DBC Files", self.dbc_panel,
-                                   Qt.DockWidgetArea.BottomDockWidgetArea, "dbcDock")
+        left, bottom = Qt.DockWidgetArea.LeftDockWidgetArea, Qt.DockWidgetArea.BottomDockWidgetArea
+        self.trace_dock = self._dock("Trace", self.trace_panel, bottom, "traceDock")
+        # What the session is made of sits in a left column, beside the trace rather than over it.
+        self.logs_dock = self._dock("Logs", self.logs_panel, left, "logsDock")
+        self.dbc_dock = self._dock("DBC Files", self.dbc_panel, left, "dbcDock")
+        self.splitDockWidget(self.logs_dock, self.dbc_dock, Qt.Orientation.Vertical)
+        self.markers_dock = self._dock("Markers", self.markers_panel, bottom, "markersDock")
         # Statistics: the messages of the log, and the channels with their estimated bus load.
         self.statistics_tabs = QTabWidget()
         self.statistics_tabs.addTab(self.statistics, "")
@@ -497,21 +503,15 @@ class LogViewerWindow(QMainWindow):
         self.statistics_dock = self._dock("Statistics", self.statistics_tabs,
                                           Qt.DockWidgetArea.BottomDockWidgetArea, "statisticsDock")
         self.info_dock = self._dock("Log Info", self.info, Qt.DockWidgetArea.BottomDockWidgetArea, "logInfoDock")
-        for dock in (self.statistics_dock, self.info_dock):
-            self.splitDockWidget(self.trace_dock, dock, Qt.Orientation.Horizontal)
-        # Logs shares the trace's corner as a tab, the way a second trace would.
-        self.tabifyDockWidget(self.trace_dock, self.logs_dock)
-        self.tabifyDockWidget(self.logs_dock, self.markers_dock)
-        self.tabifyDockWidget(self.markers_dock, self.dbc_dock)
-        self.markers_dock.hide()
-        self.dbc_dock.hide()
-        self.trace_dock.raise_()
-        # A minimal first screen: toolbar, Graphics and Trace. Everything else is
-        # one click away in View, or from the trace's own context menu.
-        # Logs is a tab beside the trace from the start; the rest open on demand.
-        self.panel_docks = (self.statistics_dock, self.info_dock)
+        # One tab group right of the trace; hidden until asked for.
+        self.splitDockWidget(self.trace_dock, self.statistics_dock, Qt.Orientation.Horizontal)
+        self.tabifyDockWidget(self.statistics_dock, self.info_dock)
+        self.tabifyDockWidget(self.info_dock, self.markers_dock)
+        self.panel_docks = (self.statistics_dock, self.info_dock, self.markers_dock)
         for dock in self.panel_docks:
             dock.hide()
+        # The docks a small window collapses (see _apply_compact).
+        self.side_docks = (self.logs_dock, self.dbc_dock, *self.panel_docks)
         self._apply_default_dock_sizes()
         self._titles_timer = QTimer(self)
         self._titles_timer.setSingleShot(True)
@@ -541,15 +541,35 @@ class LogViewerWindow(QMainWindow):
                 bar.deleteLater()
 
     def _apply_default_dock_sizes(self) -> None:
-        """Graphics keeps the centre; the browser is a narrow column, the trace wide.
+        """Graphics keeps the centre; Logs and DBC Files are a narrow column, the trace is wide.
 
         Dock sizes only stick once the window has a size of its own, so this runs
         again from :meth:`showEvent` unless a saved layout was restored.
         """
         # resizeDocks accepts docks of one area at a time.
-        self.resizeDocks([self.trace_dock, self.statistics_dock, self.info_dock], [760, 340, 340],
-                         Qt.Orientation.Horizontal)
+        self.resizeDocks([self.logs_dock], [LEFT_COLUMN_WIDTH], Qt.Orientation.Horizontal)
+        self.resizeDocks([self.trace_dock, self.statistics_dock], [760, 340], Qt.Orientation.Horizontal)
         self.resizeDocks([self.trace_dock], [320], Qt.Orientation.Vertical)
+
+    def _apply_compact(self, width: int) -> None:
+        """A narrow window collapses the side docks; widening it again brings back the ones it collapsed.
+
+        Only crossing the threshold acts, so a dock opened by hand in a small window stays.
+        """
+        compact = width < COLLAPSE_WIDTH
+        if compact == self._compact:
+            return
+        self._compact = compact
+        if compact:
+            for dock in self.side_docks:
+                if not dock.isHidden() and not dock.isFloating():
+                    self._auto_hidden.add(dock.objectName())
+                    dock.hide()
+        else:
+            for dock in self.side_docks:
+                if dock.objectName() in self._auto_hidden:
+                    dock.show()
+            self._auto_hidden.clear()
 
     def _build_status_bar(self) -> None:
         self.status_label = QLabel()
@@ -613,6 +633,8 @@ class LogViewerWindow(QMainWindow):
 
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
+        if getattr(self, "_laid_out", False):
+            self._apply_compact(event.size().width())
         bar = getattr(self, "main_toolbar", None)
         if bar is not None:
             style = (Qt.ToolButtonStyle.ToolButtonIconOnly if event.size().width() < TOOLBAR_TEXT_WIDTH
@@ -1361,6 +1383,9 @@ class LogViewerWindow(QMainWindow):
             self.restoreGeometry(geometry)
         state = self._settings.value("window/state")
         self._restored_layout = bool(state) and self.restoreState(state, STATE_VERSION)
+        # Stored with the state: a window closed while small must not start a wide session without them.
+        stored = str(self._settings.value(AUTO_COLLAPSED_KEY, "", type=str))
+        self._auto_hidden = set(stored.split()) if self._restored_layout else set()
         self._sync_dock_titles()
 
     def showEvent(self, event) -> None:
@@ -1369,6 +1394,7 @@ class LogViewerWindow(QMainWindow):
             self._laid_out = True
             if not self._restored_layout:
                 self._apply_default_dock_sizes()
+            self._apply_compact(self.width())
             if os.environ.get(WARM_UP_ENV, "1") != "0":
                 QTimer.singleShot(0, self._warm_up)
                 QTimer.singleShot(0, self._remove_legacy_cache)
@@ -1410,22 +1436,14 @@ class LogViewerWindow(QMainWindow):
     def _save_window_state(self) -> None:
         self._settings.setValue("window/geometry", self.saveGeometry())
         self._settings.setValue("window/state", self.saveState(STATE_VERSION))
+        self._settings.setValue(AUTO_COLLAPSED_KEY, " ".join(sorted(self._auto_hidden)))
 
     def open_panel(self, dock: QDockWidget) -> QDockWidget:
-        """Statistics, Log Info and Signal Values open as their own window.
-
-        A panel the user has docked stays docked; only a hidden one floats.
-        """
-        if dock.isHidden():
-            if not dock.property("openedBefore"):
-                # First time: a panel the user has never placed opens as a window.
-                dock.setFloating(True)
-                dock.resize(640, 360)
-                dock.move(self.geometry().center() - dock.rect().center())
-            dock.setProperty("openedBefore", True)
-            dock.show()
+        """Show a panel where it lives and bring its tab to the front."""
+        dock.show()
         dock.raise_()
-        dock.activateWindow()
+        if dock.isFloating():
+            dock.activateWindow()
         return dock
 
     def _open_signal_search(self) -> None:

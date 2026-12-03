@@ -21,7 +21,7 @@ Khi đồ thị còn trống, nút ở giữa đồ thị dẫn bạn tới bư�
 - Có thể mở hoặc kéo thả nhiều file một lần. Các file được đọc lần lượt ở luồng nền; **Hủy** dừng
   cả hàng đợi. **File → Log gần đây** mở lại tám log gần nhất, **Tải lại** (F5) đọc lại log
   đang hiện.
-- Log mở thêm chứ không thay thế nhau. Tab **Danh sách log** liệt kê mọi log đang mở; xem
+- Log mở thêm chứ không thay thế nhau. Panel **Danh sách log**, ở đầu cột trái, liệt kê mọi log đang mở; xem
   *Nhiều log cùng lúc*.
 - Log nạp mọi channel nó có. Muốn thu hẹp, dùng bộ lọc **Channel** của trace.
 - **File → File DBC…** (hoặc **Hiển thị → File DBC**) hiện **Channel → CAN** với **Mọi channel** và
@@ -164,6 +164,9 @@ marker là các dòng tại thời điểm của chúng.
 
 ## Thống kê và bitrate
 
+**Thống kê**, **Thông tin log** và **Marker** dùng chung một vùng tab bên phải trace. **Hiển thị →
+Trace** ẩn trace để đồ thị rộng ra. Cửa sổ hẹp tự thu các panel hai bên và mở lại khi rộng ra.
+
 **Hiển thị → Thống kê** có hai tab. **Messages** liệt kê số lượng và chu kỳ theo message.
 **Channels** liệt kê số frame, frame mỗi giây (trung bình và giây bận nhất), error, remote, CAN FD,
 BRS và bus load ước tính của từng channel. **Hiển thị → Thông tin log** hiện file, thời điểm bắt
@@ -180,7 +183,7 @@ tiên. Channel chưa có bitrate thì không hiện load, lý do nằm trong too
 ## Nhiều log cùng lúc
 
 Mỗi log đang mở là một nguồn của một **measurement**, như Offline Mode của CANoe. Các nguồn được
-tick **Bật** trong tab **Danh sách log** được gộp thành một trace, đồ thị, bảng thống kê và export.
+tick **Bật** trong panel **Danh sách log** được gộp thành một trace, đồ thị, bảng thống kê và export.
 Với một nguồn được tick thì không khác gì mở riêng log đó.
 
 - **Measurement → Thêm log…** mở log và tick chúng cạnh các log khác. **Thêm thư mục…** (hoặc kéo
@@ -195,7 +198,7 @@ Với một nguồn được tick thì không khác gì mở riêng log đó.
   khỏi phép gộp theo ngày giờ và được đánh dấu; hãy dùng *chỉ theo time stamp* hoặc đặt **Offset**.
 - **Offset:** nhấp đúp ô rồi gõ số giây (`1.5`, `-0.25`) để dịch một log.
 - **Chồng lấn:** hai log đang bật có frame cùng channel trong cùng khoảng thời gian sẽ được đánh
-  dấu ở tab Danh sách log và thanh trạng thái. Không có gì bị chặn.
+  dấu ở panel Danh sách log và thanh trạng thái. Không có gì bị chặn.
 
 ## Thiết lập channel của CAN interface
 
@@ -240,12 +243,12 @@ trace, signal đã vẽ, marker, frame ghim, bitrate và cursor.
   tên), để **Tìm trong thư mục…** lấy các file cùng tên từ thư mục bạn chọn, hoặc **Xóa** một mục;
   **Mở** áp dụng lựa chọn, **Bỏ qua** mở workspace mà không thay. Lưu workspace sẽ ghi đường dẫn mới.
   File còn thiếu hiện là **Thiếu file** ở thanh trạng thái (bấm để chọn lại) và, với log, là
-  **Không tìm thấy** ở tab Danh sách log.
+  **Không tìm thấy** ở panel Danh sách log.
 
 ## Export
 
 **Công cụ → Export…** (Ctrl+E) ghi các log đang bật, đã gộp, từ một lần cắt ra mọi định dạng bạn
-tick. **Export…** ở một dòng của tab Danh sách log chỉ export log đó; **Xuất phần đã chọn…** trong
+tick. **Export…** ở một dòng của panel Danh sách log chỉ export log đó; **Xuất phần đã chọn…** trong
 menu trace chỉ export các frame đang chọn.
 
 1. **Phạm vi:** toàn bộ log, khoảng giữa hai cursor đồ thị, hoặc từ/đến theo giây. Tick **Chỉ các

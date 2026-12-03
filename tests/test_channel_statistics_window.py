@@ -28,6 +28,7 @@ COLUMNS = ("Chn", "Frames", "Frames/s avg", "Frames/s max (1 s)", "Errors", "Rem
 
 
 def _show_channels(window) -> None:
+    window.show()  # a docked panel is visible only with its window
     window.open_panel(window.statistics_dock)
     window.statistics_tabs.setCurrentWidget(window.channel_panel)
     wait_until(lambda: window.channel_statistics.rowCount() > 0 and window.channel_worker is not None
@@ -99,6 +100,7 @@ def test_the_trace_filter_does_not_change_the_channels_tab(window, log_files):
 
 def test_the_tab_is_not_computed_while_it_is_hidden(window, log_files):
     _load(window, log_files[0])
+    window.show()
     window.open_panel(window.statistics_dock)
     window.statistics_tabs.setCurrentWidget(window.statistics)
     window.set_bitrates({1: Bitrate(500_000)})
