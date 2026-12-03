@@ -69,6 +69,7 @@ def test_start_shows_frames_as_they_arrive_and_stop_opens_the_capture(online):
     window.start_measurement()
     assert window.is_online() and window.is_busy() and window.stop_action.isEnabled()
     assert not window.start_action.isEnabled() and not window.filters.follow_button.isHidden()
+    assert window.measure_button.defaultAction() is window.stop_action
     _send(sender, 50)
     _pump(window, lambda: window.model.top_count() == 50)
     _send(sender, 25, 0x200)
@@ -82,6 +83,7 @@ def test_start_shows_frames_as_they_arrive_and_stop_opens_the_capture(online):
     assert len(window.logs) == 1 and Path(window.logs.entries[0].path) == files[0]
     assert len(window.view.frames) == 75 and window.model.top_count() == 75
     assert window.filters.follow_button.isHidden()
+    assert window.measure_button.defaultAction() is window.start_action
 
 
 def test_fixed_position_shows_one_row_per_message(online):

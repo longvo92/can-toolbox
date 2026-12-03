@@ -170,8 +170,9 @@ class TraceView(QTableView):
     selection_is_automatic = False
     # Ctrl+C: the window owns the clipboard and the status line.
     copy_requested = Signal()
-    # A double-click on a signal row.
+    # A double-click on a signal row, where ``activates_signals`` is set; elsewhere it toggles the frame.
     signal_activated = Signal(QModelIndex)
+    activates_signals = False
     # Esc: drop the reference frame.
     reference_clear_requested = Signal()
     # The press that may turn into a drag of the selection (see mousePressEvent).
@@ -260,7 +261,7 @@ class TraceView(QTableView):
             index = self.indexAt(event.position().toPoint())
             if index.isValid() and self.model().marker_at(index) is None:
                 position, child = self.model().locate(index)
-                if child >= 0:
+                if child >= 0 and self.activates_signals:
                     self.signal_activated.emit(index)
                 else:
                     self.model().toggle(position)

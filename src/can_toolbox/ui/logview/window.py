@@ -215,6 +215,7 @@ class LogViewerWindow(QMainWindow):
     def _build_widgets(self) -> None:
         self.model = TraceModel(self)
         self.trace = build_trace_view(self.model)
+        self.trace.activates_signals = True
         self._restore_trace_columns()
         self.statistics = build_statistics_table()
         self.channel_panel = ChannelStatisticsPanel()
@@ -417,8 +418,7 @@ class LogViewerWindow(QMainWindow):
         if control is not None:
             graph.set_markers(control._marks())
         if getattr(self, "dbcs", None) is not None and hasattr(self, "logs"):
-            graph.set_next_step("open_log" if self.view is None
-                                else "add_dbc" if not self.dbc_assignments else "add_signals")
+            graph.set_next_step(self._next_step_name())
 
     def _samples_toggled(self, shown: bool) -> None:
         from can_toolbox.ui.settings_dialog import SHOW_SAMPLES_KEY
@@ -620,9 +620,12 @@ class LogViewerWindow(QMainWindow):
             bar.setToolButtonStyle(style)
             self.measure_button.setToolButtonStyle(style)
 
+    def _next_step_name(self) -> str:
+        return "open_log" if self.view is None else "add_dbc" if not self.dbc_assignments else "add_signals"
+
     def _update_next_step(self) -> None:
         """The empty graph offers the one thing to do next."""
-        step = "open_log" if self.view is None else "add_dbc" if not self.dbc_assignments else "add_signals"
+        step = self._next_step_name()
         for page in self.pages.pages:
             page.graph.set_next_step(step)
 
@@ -1255,6 +1258,9 @@ class LogViewerWindow(QMainWindow):
         self.start_action.setEnabled(not busy)
         self.stop_action.setEnabled(online)
         self.add_dbc_action.setEnabled(not working)
+        self.signal_browser_action.setEnabled(not working)
+        self.recent_menu.setEnabled(not busy and bool(self.recent_logs()))
+        self.recent_workspaces_menu.setEnabled(not busy and bool(self._recent_workspaces.paths()))
         measure = self.stop_action if online else self.start_action
         if self.measure_button.defaultAction() is not measure:
             self.measure_button.removeAction(self.measure_button.defaultAction())
@@ -1659,7 +1665,8 @@ class LogViewerWindow(QMainWindow):
         for entry in self.source.catalog():
             if entry.key == key and entry.channel == channel:
                 for name in entry.signals if only is None else (only,):
-                    self.plot_signal(SignalRef(channel, key, entry.message, name).follow(), quiet=True)
+                    # One signal asked for by name: say why if it is not added.
+                    self.plot_signal(SignalRef(channel, key, entry.message, name).follow(), quiet=only is None)
                 return
         self._set_status("No DBC message for this frame.")
 

@@ -8,9 +8,19 @@ import pytest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 pytest.importorskip("PySide6")
+from PySide6.QtCore import QPoint  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from tests.test_logview_window import _load, app, legacy, log_files, settings, window  # noqa: E402,F401  (fixtures)
+from tests.test_logview_window import (  # noqa: E402,F401  (fixtures)
+    _load,
+    app,
+    legacy,
+    log_files,
+    settings,
+    wait_until,
+    window,
+)
+from tests.test_trace_model import double_click  # noqa: E402
 
 pytestmark = pytest.mark.gui
 
@@ -39,8 +49,6 @@ def test_the_toolbar_and_the_next_step_button_lead_to_a_plot(window, log_files, 
 def test_without_a_dbc_the_next_step_is_to_add_one(window, log_files):  # noqa: F811
     window.dbc_assignments = []
     window.open_log(str(log_files[0]))
-    from tests.test_logview_window import wait_until
-
     wait_until(lambda: not window.is_busy() and window.view is not None)
     assert window.graph.next_button.text() == "Add DBC…"
 
@@ -51,6 +59,9 @@ def test_recent_workspaces_are_listed_newest_first(window, log_files, tmp_path):
     assert window.save_workspace(first) and window.save_workspace(second)
     names = [action.text() for action in window.recent_workspaces_menu.actions()]
     assert names == [second.name, first.name]
+    window.recent_workspaces_menu.actions()[1].trigger()
+    wait_until(lambda: not window.is_busy() and window.view is not None)
+    assert window.recent_workspaces_menu.actions()[0].text() == first.name
     first.unlink()
     window._fill_recent_workspaces()
     assert [action.text() for action in window.recent_workspaces_menu.actions()] == [second.name]
@@ -65,3 +76,18 @@ def test_the_graph_keeps_two_lanes_on_a_small_screen(window, log_files):  # noqa
     window.trace.signal_activated.emit(model.index(1, 0))
     QApplication.processEvents()
     assert window.graph.scroll.height() >= 160
+
+
+def test_a_real_double_click_plots_a_signal_row_and_toggles_a_frame_row(window, log_files):  # noqa: F811
+    window.show()
+    _load(window, log_files[0])
+    model, trace = window.model, window.trace
+    QApplication.processEvents()
+
+    def cell(row):
+        return QPoint(trace.columnViewportPosition(3) + 20, trace.visualRect(model.index(row, 3)).center().y())
+
+    double_click(trace, cell(0))
+    assert model.is_expanded(0)
+    double_click(trace, cell(1))
+    assert model.is_expanded(0) and len(window.signals.entries()) == 1
