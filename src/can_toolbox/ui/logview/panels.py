@@ -82,6 +82,13 @@ ARROW_WIDTH = 20
 CHILD_INDENT = 16
 
 
+class _ChoiceButton(QPushButton):
+    """One half of a two-way choice: a click on the chosen one keeps it."""
+
+    def nextCheckState(self) -> None:
+        self.setChecked(True)
+
+
 class TraceDelegate(QStyledItemDelegate):
     """Draws the expand arrow of a frame row and indents the name of a signal row.
 
@@ -531,12 +538,12 @@ class FilterBar(QWidget):
         self.regex_button = regex_toggle(binder)
         if settings is not None:
             self.regex_button.setChecked(settings.value(TRACE_REGEX_KEY, False, type=bool))
-        self.filter_button = QPushButton()
+        self.filter_button = _ChoiceButton()
         self.filter_button.setObjectName("compactButton")
         self.filter_button.setCheckable(True)
         self.filter_button.setMinimumWidth(58)
         self.filter_button.setChecked(True if settings is None else settings.value(TRACE_FILTER_KEY, True, type=bool))
-        self.find_button = QPushButton()
+        self.find_button = _ChoiceButton()
         self.find_button.setObjectName("compactButton")
         self.find_button.setCheckable(True)
         self.find_button.setMinimumWidth(48)
@@ -605,10 +612,6 @@ class FilterBar(QWidget):
         self.search_input.textChanged.connect(self._text_changed)
         self.regex_button.toggled.connect(self._regex_toggled)
         self.filter_button.toggled.connect(self._filter_toggled)
-        # Two halves of one choice: a click on the one already chosen keeps it.
-        self.filter_button.clicked.connect(lambda: self.filter_button.setChecked(True))
-        self.find_button.clicked.connect(lambda: self.filter_button.setChecked(False))
-        self.find_button.clicked.connect(lambda: self.find_button.setChecked(True))
         self.find_button.toggled.connect(lambda on: self.filter_button.setChecked(not on))
         self.find_next_button.clicked.connect(partial(self.find_requested.emit, True))
         self.find_prev_button.clicked.connect(partial(self.find_requested.emit, False))
@@ -667,6 +670,21 @@ class FilterBar(QWidget):
             self.regex_button.setChecked(regex)
         self.search_input.setText(text)
         self._submit()
+
+    def set_query(self, text: str) -> None:
+        """Filter by the frame query ``text`` in one pass, leaving the saved ``.*`` preference alone."""
+        for widget, apply in ((self.search_input, lambda: self.search_input.setText(text)),
+                              (self.regex_button, lambda: self.regex_button.setChecked(False))):
+            widget.blockSignals(True)
+            apply()
+            widget.blockSignals(False)
+        self._update_kind()
+        self._show_errors()
+        if self.filters_on():
+            self._submit()
+        else:
+            self._remember_search()
+            self.set_filter_mode()
 
     def set_words(self, words) -> None:
         """The names the search field suggests."""

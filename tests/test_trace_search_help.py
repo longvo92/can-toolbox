@@ -40,6 +40,7 @@ def extra_log(tmp_path) -> Path:
         for index, frame_id in enumerate((0x100, 0x555, 0x666) * 3):
             writer.on_message_received(can.Message(timestamp=1.0 + index, arbitration_id=frame_id, channel=0,
                                                    is_extended_id=False, data=bytes(8)))
+        writer.on_message_received(can.Message(timestamp=20.0, channel=0, is_error_frame=True, data=bytes(8)))
     return path
 
 
@@ -51,9 +52,14 @@ def test_exclusion_terms():
     first = int(table.arbitration_id[0])
     hidden = FrameQuery.parse(f"!{first:X}").mask(table, rows, {})
     assert list(hidden) == [int(i) != first for i in table.arbitration_id]
-    names = {(0, 0): "Engine"}
     assert FrameQuery.parse("!Engine") and not FrameQuery.parse("!")
-    assert FrameQuery.parse("!Engine").mask(table, rows, names).shape == (4,)
+    # Every pair of the table carries one of two names, so the exclusion has rows to hide.
+    names = {(int(c), int(i) | (0x80000000 if int(f) & 1 else 0)): "Engine" if int(i) == first else "Other"
+             for c, i, f in zip(table.channel, table.arbitration_id, table.flags)}
+    named = FrameQuery.parse("!Engine").mask(table, rows, names)
+    assert list(named) == [int(i) != first for i in table.arbitration_id]
+    both = FrameQuery.parse(f"0-1FFFFFFF !{first:X}").mask(table, rows, {})
+    assert list(both) == [int(i) != first for i in table.arbitration_id]
     assert classify(f"!{first:X}") == "frames"
     assert classify("EngSpeed != 3") == "condition"
 

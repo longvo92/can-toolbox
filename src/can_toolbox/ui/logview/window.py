@@ -662,6 +662,8 @@ class LogViewerWindow(QMainWindow):
         view = self.view
         if view is None or self.is_online():
             self._undescribed = []
+            if view is None:
+                self.filters.set_words([])
         else:
             from can_toolbox.canlog.search import search_words
 
@@ -687,8 +689,7 @@ class LogViewerWindow(QMainWindow):
 
     def _search_frames(self, text: str) -> None:
         """Filter the trace by the frame query ``text``."""
-        self.filters.set_filter_mode()
-        self.filters.set_search(text, regex=False)
+        self.filters.set_query(text)
 
     def _filter_message(self, index, hide: bool) -> None:
         """Show only, or hide, the message of the frame under ``index``."""

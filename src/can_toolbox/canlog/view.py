@@ -386,10 +386,11 @@ class LogView:
 
         Error and remote frames have no message key and are not counted.
         """
+        data = (self.frames.flags & (FLAG_ERROR | FLAG_REMOTE)) == 0
         found = set()
-        for pair in self.pair_values.tolist():
+        for pair in np.unique(self._pairs[data]).tolist():
             channel, key = _split_pair(pair)
-            if key >= 0 and (channel, key) not in self._names:
+            if (channel, key) not in self._names:
                 found.add(key)
         return sorted(found)
 
