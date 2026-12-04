@@ -10,6 +10,14 @@ for the procedure.
 
 ## [Unreleased]
 
+### Fixed
+
+- **DBC compare, ECU Focus search** filters by node name. Letters of the `OLD`/`NEW` tags no longer match every row, and Enter in the search box no longer saves and closes the dialog.
+
+### Changed
+
+- Reopening **ECU Focus** or **ECU Pairing…** is faster: only DBC files whose content changed are read again.
+
 ## [2.10.0] - 2026-12-04
 
 ### Added

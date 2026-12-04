@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections import Counter
+from hashlib import sha256
 from pathlib import Path
 
 from .discovery import collect_dbc_files
@@ -25,28 +26,51 @@ def validate_dbc_input(path: Path) -> None:
         raise ValueError(f"Input must be a folder or a .dbc file: {path}")
 
 
+# Content digest of a DBC file -> its ECU nodes.
+EcuNodeCache = dict[bytes, frozenset[str]]
+
+
+def _file_ecu_nodes(path: Path, cache: EcuNodeCache | None) -> frozenset[str]:
+    """Nodes of one file, parsed again only when its content is new to ``cache``.
+
+    Failures are never cached, so an unreadable file is retried and reported on every scan.
+    """
+    digest = None
+    if cache is not None:
+        try:
+            digest = sha256(path.read_bytes()).digest()
+        except OSError:
+            pass  # parse_dbc reports the read failure.
+        if digest in cache:
+            return cache[digest]
+    nodes = frozenset(database_ecu_nodes(parse_dbc(path)))
+    if digest is not None:
+        cache[digest] = nodes
+    return nodes
+
+
 def scan_ecu_inputs(
-    old_path: Path, new_path: Path,
+    old_path: Path, new_path: Path, *, cache: EcuNodeCache | None = None,
 ) -> tuple[list[str], list[str], list[Diagnostic]]:
     old_path, new_path = Path(old_path), Path(new_path)
     for path in (old_path, new_path):
         validate_dbc_input(path)
     if old_path.is_dir() != new_path.is_dir():
         raise ValueError("Select two folders or two .dbc files; file/folder inputs cannot be mixed")
-    old_nodes, old_errors = _scan_ecu_nodes(old_path, "OLD")
-    new_nodes, new_errors = _scan_ecu_nodes(new_path, "NEW")
+    old_nodes, old_errors = _scan_ecu_nodes(old_path, "OLD", cache)
+    new_nodes, new_errors = _scan_ecu_nodes(new_path, "NEW", cache)
     return old_nodes, new_nodes, old_errors + new_errors
 
 
-def _scan_ecu_nodes(path: Path, side: str) -> tuple[list[str], list[Diagnostic]]:
+def _scan_ecu_nodes(path: Path, side: str, cache: EcuNodeCache | None) -> tuple[list[str], list[Diagnostic]]:
     validate_dbc_input(path)
     if path.is_file():
-        return sorted(database_ecu_nodes(parse_dbc(path))), []
+        return sorted(_file_ecu_nodes(path, cache)), []
     nodes: set[str] = set()
     diagnostics: list[Diagnostic] = []
     for rel, file_path in sorted(collect_dbc_files(path).items()):
         try:
-            nodes.update(database_ecu_nodes(parse_dbc(file_path)))
+            nodes.update(_file_ecu_nodes(file_path, cache))
         except DbcParseError as exc:
             diagnostics.append(Diagnostic(side, rel, str(exc)))
     return sorted(nodes), diagnostics

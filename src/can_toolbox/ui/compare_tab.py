@@ -29,7 +29,7 @@ from PySide6.QtWidgets import (
 )
 
 from ..dbc_compare.core.discovery import collect_dbc_files
-from ..dbc_compare.core.ecu import scan_ecu_inputs, validate_ecu_map
+from ..dbc_compare.core.ecu import EcuNodeCache, scan_ecu_inputs, validate_ecu_map
 from ..dbc_compare.core.models import ComparisonResult, Diagnostic
 from ..dbc_compare.i18n import translate
 from ..dbc_compare.pipeline import compare_inputs
@@ -111,15 +111,16 @@ class EcuDiscoveryWorker(QThread):
     loaded = Signal(object, object)
     failed = Signal(str)
 
-    def __init__(self, old_path: Path, new_path: Path) -> None:
+    def __init__(self, old_path: Path, new_path: Path, cache: EcuNodeCache | None = None) -> None:
         super().__init__()
         self.old_path = old_path
         self.new_path = new_path
+        self.cache = cache
         self.diagnostics: list[Diagnostic] = []
 
     def run(self) -> None:
         try:
-            old, new, self.diagnostics = scan_ecu_inputs(self.old_path, self.new_path)
+            old, new, self.diagnostics = scan_ecu_inputs(self.old_path, self.new_path, cache=self.cache)
             self.loaded.emit(old, new)
         except Exception as exc:
             self.failed.emit(str(exc))
@@ -328,6 +329,8 @@ class CompareTab(QWidget):
         self.worker: CompareWorker | None = None
         self.export_worker: ExportWorker | None = None
         self.ecu_worker: EcuDiscoveryWorker | None = None
+        # Kept for the window's lifetime so reopening an ECU dialog does not parse unchanged files.
+        self._ecu_cache: EcuNodeCache = {}
         self._pending_output_path: Path | None = None
         self.last_report: Path | None = None
         self._settings = settings
@@ -731,7 +734,7 @@ class CompareTab(QWidget):
         self.progress.setRange(0, 0)
         self.progress.show()
         self._set_status("Loading ECU nodes…")
-        self.ecu_worker = EcuDiscoveryWorker(*paths)
+        self.ecu_worker = EcuDiscoveryWorker(*paths, cache=self._ecu_cache)
         self.ecu_worker.loaded.connect(self._on_ecu_nodes_loaded)
         self.ecu_worker.failed.connect(self._ecu_load_failed)
         self.ecu_worker.start()
