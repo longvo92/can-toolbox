@@ -12,7 +12,7 @@
 
 </div>
 
-A Windows desktop app for CAN work. Open a BLF, ASC, MF4, PEAK TRC, candump or CSV log as a
+A Windows desktop app for CAN work. Open a BLF, ASC, MF4 (e.g. [CANedge](https://www.csselectronics.com/products/can-bus-data-logger-4g-lte-canedge3-gnss)), PEAK TRC, candump or CSV log as a
 CANoe-style trace decoded with your DBC files, plot its signals with measurement cursors, and
 write the part you need as BLF, ASC, MF4, CSV, MATLAB data or a Simulink Dataset. A DBC
 comparison that reports changes in Excel is built in.
