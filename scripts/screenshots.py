@@ -22,7 +22,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
 IMAGE = (2160, 1640)  # pixels of the pictures in docs/
-DURATION_S = 12.0
+DURATION_S = 60.0
+CYCLE_S = 12.0  # one pull-away-and-stop, repeated over the log
 START = 1_700_000_000.0
 
 DBC = """VERSION ""
@@ -40,23 +41,36 @@ BO_ 768 Brake: 8 ECU
  SG_ BrakePedal : 8|1@1+ (1,0) [0|1] "" Dash
 BO_ 1024 Gearbox: 8 ECU
  SG_ Gear : 0|4@1+ (1,0) [0|8] "" Dash
+BO_ 1280 Body: 8 Dash
+ SG_ DoorOpen : 0|1@1+ (1,0) [0|1] "" ECU
+ SG_ Lights : 1|2@1+ (1,0) [0|3] "" ECU
+BO_ 1536 Climate: 8 Dash
+ SG_ CabinTemp : 0|8@1+ (0.5,-40) [-40|87] "degC" ECU
+ SG_ FanSpeed : 8|8@1+ (1,0) [0|100] "%" ECU
 VAL_ 1024 Gear 0 "N" 1 "1" 2 "2" 3 "3" 4 "4" 5 "5" 6 "6";
+VAL_ 1280 DoorOpen 0 "Closed" 1 "Open";
+VAL_ 1280 Lights 0 "Off" 1 "Parking" 2 "LowBeam" 3 "HighBeam";
 """
 
 
 def drive(t: float) -> dict[str, float]:
-    """A short city drive: pull away, shift up, brake, stand still."""
+    """A city drive: pull away, shift up, brake, stand still; repeated every ``CYCLE_S``."""
+    elapsed, t = t, t % CYCLE_S
     speed = max(0.0, 60 * math.sin(min(t, 9.0) / 9.0 * math.pi / 1.15)) if t < 9 else max(0.0, 25 - (t - 9) * 8)
     gear = 0 if speed < 1 else min(6, 1 + int(speed // 12))
     braking = t > 8.2
     return {
         "EngSpeed": 900 + speed * 38 + 250 * math.sin(t * 5) * (speed > 1),
-        "EngTemp": 82 + 6 * (1 - math.exp(-t / 5)),
+        "EngTemp": 82 + 6 * (1 - math.exp(-elapsed / 20)),
         "Throttle": 0.0 if braking else min(100.0, 8 + speed * 0.9),
         "VehSpeed": speed,
         "BrakePressure": 38.0 if braking else 0.0,
         "BrakePedal": 1.0 if braking else 0.0,
         "Gear": float(gear),
+        "DoorOpen": float(elapsed < 0.5 or elapsed > DURATION_S - 1),
+        "Lights": 2.0 if elapsed > 30 else 0.0,
+        "CabinTemp": 22 + 9 * math.exp(-elapsed / 25),
+        "FanSpeed": max(30.0, 80 - elapsed),
     }
 
 
@@ -67,7 +81,8 @@ def write_inputs(folder: Path) -> tuple[Path, Path]:
     dbc_path = folder / "vehicle.dbc"
     dbc_path.write_text(DBC, encoding="ascii")
     database = cantools.database.load_file(dbc_path)
-    periods = {"Engine": 0.01, "Vehicle": 0.02, "Brake": 0.05, "Gearbox": 0.1}
+    periods = {"Engine": 0.01, "Vehicle": 0.02, "Brake": 0.05, "Gearbox": 0.1, "Body": 0.1, "Climate": 0.5}
+    channels = {"Body": 1, "Climate": 1}  # python-can counts from 0: the second CAN channel
     log_path = folder / "city_drive.blf"
     with can.BLFWriter(log_path) as writer:
         frames = []
@@ -77,10 +92,10 @@ def write_inputs(folder: Path) -> tuple[Path, Path]:
                 t = i * period
                 values = {s.name: drive(t)[s.name] for s in message.signals}
                 data = message.encode(values, scaling=True, strict=False)
-                frames.append((START + t, message.frame_id, data))
-        for stamp, frame_id, data in sorted(frames):
+                frames.append((START + t, message.frame_id, data, channels.get(name, 0)))
+        for stamp, frame_id, data, channel in sorted(frames):
             writer.on_message_received(can.Message(timestamp=stamp, arbitration_id=frame_id, data=data,
-                                                   channel=0, is_extended_id=False, is_rx=True))
+                                                   channel=channel, is_extended_id=False, is_rx=True))
     return log_path, dbc_path
 
 

@@ -13,4 +13,12 @@ BO_ 768 Brake: 8 ECU
  SG_ BrakePedal : 8|1@1+ (1,0) [0|1] "" Dash
 BO_ 1024 Gearbox: 8 ECU
  SG_ Gear : 0|4@1+ (1,0) [0|8] "" Dash
+BO_ 1280 Body: 8 Dash
+ SG_ DoorOpen : 0|1@1+ (1,0) [0|1] "" ECU
+ SG_ Lights : 1|2@1+ (1,0) [0|3] "" ECU
+BO_ 1536 Climate: 8 Dash
+ SG_ CabinTemp : 0|8@1+ (0.5,-40) [-40|87] "degC" ECU
+ SG_ FanSpeed : 8|8@1+ (1,0) [0|100] "%" ECU
 VAL_ 1024 Gear 0 "N" 1 "1" 2 "2" 3 "3" 4 "4" 5 "5" 6 "6";
+VAL_ 1280 DoorOpen 0 "Closed" 1 "Open";
+VAL_ 1280 Lights 0 "Off" 1 "Parking" 2 "LowBeam" 3 "HighBeam";
