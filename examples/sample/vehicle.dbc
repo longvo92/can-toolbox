@@ -1,0 +1,16 @@
+VERSION ""
+NS_ :
+BS_:
+BU_: ECU Dash
+BO_ 256 Engine: 8 ECU
+ SG_ EngSpeed : 0|16@1+ (0.25,0) [0|8000] "rpm" Dash
+ SG_ EngTemp : 16|8@1+ (1,-40) [-40|215] "degC" Dash
+ SG_ Throttle : 24|8@1+ (0.4,0) [0|100] "%" Dash
+BO_ 512 Vehicle: 8 ECU
+ SG_ VehSpeed : 0|16@1+ (0.01,0) [0|250] "km/h" Dash
+BO_ 768 Brake: 8 ECU
+ SG_ BrakePressure : 0|8@1+ (0.5,0) [0|100] "bar" Dash
+ SG_ BrakePedal : 8|1@1+ (1,0) [0|1] "" Dash
+BO_ 1024 Gearbox: 8 ECU
+ SG_ Gear : 0|4@1+ (1,0) [0|8] "" Dash
+VAL_ 1024 Gear 0 "N" 1 "1" 2 "2" 3 "3" 4 "4" 5 "5" 6 "6";

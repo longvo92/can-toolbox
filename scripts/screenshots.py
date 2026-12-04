@@ -1,6 +1,7 @@
 """Regenerate the README screenshots of the log viewer from a synthetic drive.
 
     python scripts/screenshots.py [--out docs]
+    python scripts/screenshots.py --sample examples/sample
 
 Needs a real display (the default Qt platform plugin): the offscreen plugin has no fonts, so the text would be
 boxes. The script uses its own settings file and a generated log and DBC, so the result does not depend on the
@@ -20,7 +21,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-IMAGE = (2160, 1350)  # pixels of the pictures in docs/
+IMAGE = (2160, 1640)  # pixels of the pictures in docs/
 DURATION_S = 12.0
 START = 1_700_000_000.0
 
@@ -108,7 +109,13 @@ def main() -> int:
     parser.add_argument("--out", type=Path, default=ROOT / "docs", help="folder for the PNG files")
     parser.add_argument("--size", help="window size WxH in logical pixels (default: the docs picture size)")
     parser.add_argument("--empty", action="store_true", help="open no log or DBC")
+    parser.add_argument("--sample", type=Path, help="only write the sample log and DBC into this folder")
     args = parser.parse_args()
+    if args.sample:
+        args.sample.mkdir(parents=True, exist_ok=True)
+        for path in write_inputs(args.sample):
+            print("wrote", path)
+        return 0
     size = tuple(int(part) for part in args.size.lower().split("x")) if args.size else None
     # Docs pictures: sharp text, the window sized to IMAGE in pixels. --size: exactly that many pixels.
     os.environ.setdefault("QT_SCALE_FACTOR", "1" if size else "2")
@@ -152,7 +159,11 @@ def main() -> int:
                     break
                 viewer.plot_signal(SignalRef(1, key, message, signal), quiet=True)
                 settle(app, viewer)
-            fit_trace(app, window, round(height * 0.40))
+            fit_trace(app, window, round(height * 0.31))
+            splitter = viewer.pages.current.splitter
+            panel_width = round(splitter.width() * 0.34)  # wide enough for values with units
+            splitter.setSizes([panel_width, splitter.width() - panel_width])
+            settle(app, viewer)
             picture = window.grab()
             if size is None and (picture.width(), picture.height()) != IMAGE:
                 picture = picture.scaled(*IMAGE, Qt.AspectRatioMode.IgnoreAspectRatio,
