@@ -154,7 +154,7 @@ def main() -> int:
     with tempfile.TemporaryDirectory() as scratch:
         folder = Path(scratch)
         log_path, dbc_path = write_inputs(folder)
-        for theme, name in (("light", "screenshot_logview.png"), ("dark", "screenshot_logview_dark.png")):
+        for theme, name in (("light", "screenshot_logview.png"),):
             settings = QSettings(str(folder / f"{theme}.ini"), QSettings.Format.IniFormat)
             settings.setValue(THEME_KEY, theme)
             window = MainWindow(settings, legacy=QSettings(str(folder / f"{theme}_legacy.ini"),
