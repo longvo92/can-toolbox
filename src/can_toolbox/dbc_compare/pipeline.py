@@ -19,14 +19,21 @@ def compare_inputs(
     ecu_map: dict[str, str] | None = None,
     focus_nodes: Iterable[str] = (),
     pair_map: dict[str, str | None] | None = None,
+    ignore_routed: bool = False,
+    routing_pairs: Iterable[Iterable[str]] = (),
     progress: Callable[[str], None] | None = None,
 ) -> ComparisonResult:
     """Compare two folders or two DBC files, then apply the optional ECU focus.
 
     ``pair_map`` fixes OLD to NEW file pairs for a folder comparison; without it
-    pairing is automatic. Input, parse and ECU mapping errors propagate.
+    pairing is automatic. ``ignore_routed`` drops gateway copies between the DBCs of
+    a folder, joining the ECU node names in ``routing_pairs``; it does nothing for
+    two files. Input, parse and ECU mapping errors propagate.
     """
-    comparator = DbcComparator(include_unchanged=include_unchanged, ecu_map=ecu_map)
+    comparator = DbcComparator(
+        include_unchanged=include_unchanged, ecu_map=ecu_map,
+        ignore_routed=ignore_routed, routing_pairs=routing_pairs,
+    )
     old_path, new_path = Path(old_path), Path(new_path)
     if pair_map is None:
         result = comparator.compare_paths(old_path, new_path, progress_callback=progress)

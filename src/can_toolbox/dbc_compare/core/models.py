@@ -153,6 +153,21 @@ class Diagnostic:
     reason: str
 
 
+RoutingPair = tuple[str, str]
+
+
+@dataclass(frozen=True, order=True)
+class RoutedMessage:
+    """A message an ECU receives in one DBC and sends again in another DBC of the same side."""
+
+    side: str  # "OLD" | "NEW"
+    dbc_path: str  # DBC file that holds the routed copy
+    message_name: str
+    source_path: str  # DBC file where the ECU receives the original
+    receiver: str  # ECU node receiving the original
+    transmitter: str  # ECU node sending the copy
+
+
 @dataclass
 class ComparisonResult:
     message_changes: list[Change] = field(default_factory=list)
@@ -170,6 +185,10 @@ class ComparisonResult:
     new_nodes: set[str] = field(default_factory=set)
     focus_nodes: tuple[str, ...] = ()
     focus_pairs: tuple[tuple[str, str], ...] = ()
+    ignore_routed: bool = False
+    routing_pairs: tuple[RoutingPair, ...] = ()
+    routed_messages: list[RoutedMessage] = field(default_factory=list)
+    routed_messages_ignored: int = 0  # routed messages whose rows were dropped
 
     @property
     def completeness(self) -> str:

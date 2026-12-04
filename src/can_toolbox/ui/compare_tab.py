@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 from functools import partial
 from pathlib import Path
@@ -30,7 +31,8 @@ from PySide6.QtWidgets import (
 
 from ..dbc_compare.core.discovery import collect_dbc_files
 from ..dbc_compare.core.ecu import EcuNodeCache, scan_ecu_inputs, validate_ecu_map
-from ..dbc_compare.core.models import ComparisonResult, Diagnostic
+from ..dbc_compare.core.models import ComparisonResult, Diagnostic, RoutingPair
+from ..dbc_compare.core.routing import normalize_routing_pairs
 from ..dbc_compare.i18n import translate
 from ..dbc_compare.pipeline import compare_inputs
 from ..dbc_compare.report.excel import default_report_path, write_excel_report
@@ -60,6 +62,9 @@ class CompareWorker(QThread):
         include_unchanged: bool = False,
         ecu_map: dict[str, str] | None = None,
         focus_nodes: set[str] | None = None,
+        *,
+        ignore_routed: bool = False,
+        routing_pairs: tuple[RoutingPair, ...] = (),
     ) -> None:
         super().__init__()
         self.old_folder = old_folder
@@ -68,6 +73,8 @@ class CompareWorker(QThread):
         self.include_unchanged = include_unchanged
         self.ecu_map = dict(ecu_map or {})
         self.focus_nodes = set(focus_nodes or ())
+        self.ignore_routed = ignore_routed
+        self.routing_pairs = tuple(routing_pairs)
 
     def run(self) -> None:
         try:
@@ -79,6 +86,8 @@ class CompareWorker(QThread):
                 ecu_map=self.ecu_map,
                 focus_nodes=self.focus_nodes,
                 pair_map=self.pair_map,
+                ignore_routed=self.ignore_routed,
+                routing_pairs=self.routing_pairs,
                 progress=self.log.emit,
             )
             self.compared.emit(result)
@@ -199,6 +208,101 @@ class EcuPairingDialog(QDialog):
 
     def pair_map(self) -> dict[str, str]:
         return dict(self._pair_map)
+
+
+class RoutingPairsDialog(QDialog):
+    """Join the node names one gateway ECU has on different buses (IVC_P with IVC_D)."""
+
+    def __init__(
+        self,
+        parent,
+        nodes: list[str],
+        previous: tuple[RoutingPair, ...] = (),
+        *,
+        language: str = "en",
+    ) -> None:
+        super().__init__(parent)
+        self._tr = partial(translate, language)
+        self.setWindowTitle(self._tr("Routing Node Pairs"))
+        self.resize(620, 420)
+        self._pairs: tuple[RoutingPair, ...] = ()
+        # Saved pairs outlive the baselines, so keep their nodes selectable when absent.
+        self._nodes = sorted(set(nodes) | {node for pair in previous for node in pair})
+        layout = QVBoxLayout(self)
+        hint = QLabel(self._tr(
+            "Pair the node names one ECU has on different buses. A message the ECU receives "
+            "in one DBC and sends with the same name in another DBC of the folder is a routed "
+            "copy. Nodes with the same name on both buses are joined without a pair."
+        ))
+        hint.setObjectName("hintLabel")
+        hint.setWordWrap(True)
+        layout.addWidget(hint)
+        self.table = QTableWidget(0, 2)
+        self.table.setHorizontalHeaderLabels([self._tr("ECU Node"), self._tr("Same ECU on another bus")])
+        self.table.verticalHeader().setVisible(False)
+        self.table.verticalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
+        self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.table.setVerticalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
+        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        for pair in previous:
+            self.add_row(pair)
+        layout.addWidget(self.table)
+        row_buttons = QHBoxLayout()
+        self.add_button = QPushButton(self._tr("Add Pair"))
+        self.remove_button = QPushButton(self._tr("Remove Pair"))
+        self.add_button.clicked.connect(lambda: self.add_row())
+        self.remove_button.clicked.connect(self._remove_selected)
+        row_buttons.addWidget(self.add_button)
+        row_buttons.addWidget(self.remove_button)
+        row_buttons.addStretch()
+        layout.addLayout(row_buttons)
+        buttons = dialog_buttons(
+            language, QDialogButtonBox.StandardButton.Save, QDialogButtonBox.StandardButton.Cancel,
+        )
+        buttons.accepted.connect(self._on_save)
+        buttons.rejected.connect(self.reject)
+        layout.addWidget(buttons)
+
+    def add_row(self, pair: RoutingPair | None = None) -> None:
+        row = self.table.rowCount()
+        self.table.insertRow(row)
+        for column in range(2):
+            combo = NoWheelComboBox()
+            combo.addItem(self._tr("— Select node —"), None)
+            for node in self._nodes:
+                combo.addItem(node, node)
+            if pair is not None:
+                combo.setCurrentIndex(combo.findData(pair[column]))
+            self.table.setCellWidget(row, column, combo)
+
+    def _remove_selected(self) -> None:
+        rows = sorted({index.row() for index in self.table.selectionModel().selectedRows()}, reverse=True)
+        for row in rows or [self.table.rowCount() - 1]:
+            if row >= 0:
+                self.table.removeRow(row)
+
+    def _on_save(self) -> None:
+        pairs = []
+        for row in range(self.table.rowCount()):
+            nodes = [self.table.cellWidget(row, column).currentData() for column in range(2)]
+            if nodes == [None, None]:
+                continue  # An untouched new row is not a pair.
+            if None in nodes:
+                QMessageBox.warning(
+                    self, self._tr("Invalid Routing Pair"), self._tr("Select a node on both sides of each pair."),
+                )
+                return
+            pairs.append(nodes)
+        try:
+            self._pairs = normalize_routing_pairs(pairs)
+        except ValueError as exc:
+            QMessageBox.warning(self, self._tr("Invalid Routing Pair"), str(exc))
+            return
+        self.accept()
+
+    def pairs(self) -> tuple[RoutingPair, ...]:
+        return self._pairs
 
 
 class ManualPairingDialog(QDialog):
@@ -356,7 +460,13 @@ class CompareTab(QWidget):
         self.focus_hint.setWordWrap(True)
         self.focus_hint.setObjectName("hintLabel")
         self._focus_nodes: set[str] = set()
-        self._ecu_load_focus = False
+        self._ecu_load_mode = "pairing"  # "pairing" | "focus" | "routing"
+        self.routing_checkbox = self._text_widget(QCheckBox, "Ignore Routed Messages")
+        self.routing_button = self._text_widget(QPushButton, "Routing Pairs…")
+        self.routing_hint = QLabel()
+        self.routing_hint.setWordWrap(True)
+        self.routing_hint.setObjectName("hintLabel")
+        self._routing_pairs: tuple[RoutingPair, ...] = ()
         self.progress = QProgressBar()
         self.log_view = QTextEdit()
         self.run_status = QLabel()
@@ -431,6 +541,7 @@ class CompareTab(QWidget):
         self.input_mode.setItemText(self.input_mode.findData("files"), self._tr("Files"))
         self._update_input_labels()
         self._update_focus_controls()
+        self._update_routing_controls()
         status, parameters = self._status
         self._set_status(status, **parameters)
 
@@ -498,6 +609,23 @@ class CompareTab(QWidget):
         report_form.addLayout(focus_row, 2, 0, 1, 3)
         report_form.addWidget(self.focus_hint, 3, 0, 1, 3)
 
+        routing_row = QHBoxLayout()
+        routing_row.setSpacing(12)
+        routing_row.addWidget(self.routing_checkbox)
+        routing_row.addWidget(self.routing_button)
+        routing_row.addStretch()
+        report_form.addLayout(routing_row, 4, 0, 1, 3)
+        report_form.addWidget(self.routing_hint, 5, 0, 1, 3)
+        self._bind_text(
+            self.routing_checkbox.setToolTip,
+            "Folders only: hide a message a gateway ECU receives in one DBC and sends again "
+            "in another DBC. The original message stays in the report."
+        )
+        self._bind_text(
+            self.routing_button.setToolTip,
+            "Pair the node names one gateway ECU has on different buses."
+        )
+
         # Action buttons
         self.run_button.setObjectName("primaryButton")
         self._bind_text(
@@ -559,6 +687,7 @@ class CompareTab(QWidget):
             self.old_input, old_button, self.new_input, new_button,
             self.manual_pair_button, self.ecu_pair_button, self.output_input, output_button,
             self.chk_include_unchanged, self.focus_checkbox, self.focus_button,
+            self.routing_checkbox, self.routing_button,
             self.run_button, self.open_button,
         )
         for first, second in zip(focus_order, focus_order[1:]):
@@ -571,6 +700,7 @@ class CompareTab(QWidget):
         self.input_mode.setEnabled(enabled)
         self.focus_checkbox.setEnabled(enabled)
         self._update_focus_controls()
+        self._update_routing_controls()
         self.chk_include_unchanged.setEnabled(enabled)
         for control in (self.old_input, self.new_input, self.output_input, *self._browse_buttons):
             control.setEnabled(enabled)
@@ -589,6 +719,8 @@ class CompareTab(QWidget):
             field.textChanged.connect(self._clear_focus)
         self.focus_checkbox.toggled.connect(self._toggle_focus)
         self.focus_button.clicked.connect(self._open_ecu_focus)
+        self.routing_checkbox.toggled.connect(self._toggle_routing)
+        self.routing_button.clicked.connect(self._open_routing_pairs)
 
     def _current_folder_inputs(self) -> tuple[str, str]:
         return (self.old_input.text().strip(), self.new_input.text().strip())
@@ -618,6 +750,7 @@ class CompareTab(QWidget):
         for label in self._path_labels:
             label.setFixedWidth(label_width)
         self.manual_pair_button.setEnabled(self.run_button.isEnabled() and not files)
+        self._update_routing_controls()
         self.pairing_hint.setText(self._tr(
             "The selected DBC files are compared directly."
             if files else "Automatic DBC pairing by default."
@@ -640,6 +773,23 @@ class CompareTab(QWidget):
         names = ", ".join(sorted(self._focus_nodes))
         self.focus_hint.setText(names or self._tr("Select at least one ECU node for focus"))
         self.focus_hint.setToolTip(names)
+
+    def _routing_active(self) -> bool:
+        return self.routing_checkbox.isChecked() and not self._files_mode()
+
+    def _toggle_routing(self, enabled: bool) -> None:
+        self._settings.setValue(self._setting_key("ignore_routed"), bool(enabled))
+        self._update_routing_controls()
+
+    def _update_routing_controls(self) -> None:
+        idle = self.run_button.isEnabled()
+        folders = not self._files_mode()
+        self.routing_checkbox.setEnabled(idle and folders)
+        self.routing_button.setEnabled(idle and folders)
+        self.routing_hint.setVisible(self._routing_active())
+        names = ", ".join(f"{first} <-> {second}" for first, second in self._routing_pairs)
+        self.routing_hint.setText(names or self._tr("No routing pairs: only nodes with the same name are joined."))
+        self.routing_hint.setToolTip(names)
 
     def _clear_saved_pairing(self) -> None:
         had_pairing = self._saved_pair_map is not None or bool(self._saved_ecu_map)
@@ -718,17 +868,20 @@ class CompareTab(QWidget):
         return paths
 
     def _open_ecu_pairing(self) -> None:
-        self._scan_ecu_nodes(focus=False)
+        self._scan_ecu_nodes("pairing")
 
     def _open_ecu_focus(self) -> None:
-        self._scan_ecu_nodes(focus=True)
+        self._scan_ecu_nodes("focus")
 
-    def _scan_ecu_nodes(self, *, focus: bool) -> None:
+    def _open_routing_pairs(self) -> None:
+        self._scan_ecu_nodes("routing")
+
+    def _scan_ecu_nodes(self, mode: str) -> None:
         paths = self._validated_baselines()
         if paths is None:
             return
         self._ecu_load_inputs = self._current_inputs()
-        self._ecu_load_focus = focus
+        self._ecu_load_mode = mode
         self._set_actions_enabled(False)
         self.open_button.setEnabled(False)
         self.progress.setRange(0, 0)
@@ -757,7 +910,10 @@ class CompareTab(QWidget):
         self.progress.setRange(0, 1)
         self.progress.setValue(0)
         self.progress.hide()
-        self._set_status("Selecting focus ECUs…" if self._ecu_load_focus else "Editing ECU pairing…")
+        self._set_status({
+            "focus": "Selecting focus ECUs…",
+            "routing": "Editing routing pairs…",
+        }.get(self._ecu_load_mode, "Editing ECU pairing…"))
         try:
             diagnostics = self.ecu_worker.diagnostics if self.ecu_worker else []
             if diagnostics:
@@ -767,7 +923,19 @@ class CompareTab(QWidget):
                     "{count} DBC file(s) were skipped. Only nodes from readable files are listed. See log for details.",
                     count=len(diagnostics),
                 ))
-            if self._ecu_load_focus:
+            if self._ecu_load_mode == "routing":
+                dialog = RoutingPairsDialog(
+                    self, sorted(set(old_nodes) | set(new_nodes)), self._routing_pairs,
+                    language=self._gui_language,
+                )
+                if dialog.exec() == QDialog.DialogCode.Accepted:
+                    self._routing_pairs = dialog.pairs()
+                    self._settings.setValue(
+                        self._setting_key("routing_pairs"), json.dumps([list(pair) for pair in self._routing_pairs]),
+                    )
+                    self._update_routing_controls()
+                    self._log(f"Routing pairs saved: {len(self._routing_pairs)} pair(s).")
+            elif self._ecu_load_mode == "focus":
                 # A previous node can disappear when the files change on disk.
                 self._focus_nodes.intersection_update(set(old_nodes) | set(new_nodes))
                 dialog = EcuFocusDialog(
@@ -878,6 +1046,9 @@ class CompareTab(QWidget):
         self._log(f"Starting comparison ({pairing}{mode})...")
         if ecu_map:
             self._log(f"Using {len(ecu_map)} ECU node pair(s).")
+        ignore_routed = self._routing_active()
+        if ignore_routed:
+            self._log(f"Ignoring routed messages ({len(self._routing_pairs)} routing pair(s)).")
         self.progress.setRange(0, 0)
         self.progress.show()
         self._set_status("Comparing baselines…")
@@ -888,6 +1059,8 @@ class CompareTab(QWidget):
             include_unchanged=self.chk_include_unchanged.isChecked(),
             ecu_map=ecu_map,
             focus_nodes=focus_nodes,
+            ignore_routed=ignore_routed,
+            routing_pairs=self._routing_pairs,
         )
         self.worker.log.connect(self._log)
         self.worker.compared.connect(self._on_compared)
@@ -895,6 +1068,11 @@ class CompareTab(QWidget):
         self.worker.start()
 
     def _on_compared(self, result: ComparisonResult) -> None:
+        if result.ignore_routed:
+            self._log(
+                f"Routed messages: {len(result.routed_messages)} found, "
+                f"{result.routed_messages_ignored} with changes hidden."
+            )
         self._set_status("Writing Excel report…")
         self.export_worker = ExportWorker(
             result, self._pending_output_path, language=self._pending_report_language,
@@ -917,6 +1095,18 @@ class CompareTab(QWidget):
         report_path_is_explicit = self._settings.value(key("report_path_is_explicit"), False, type=bool)
         if report_path_is_explicit and (val := self._settings.value(key("last_report_path"))):
             self.output_input.setText(str(Path(str(val))))
+        self._routing_pairs = self._stored_routing_pairs()
+        self.routing_checkbox.setChecked(self._settings.value(key("ignore_routed"), False, type=bool))
+
+    def _stored_routing_pairs(self) -> tuple[RoutingPair, ...]:
+        stored = self._settings.value(self._setting_key("routing_pairs"), "")
+        if not stored:
+            return ()
+        try:
+            return normalize_routing_pairs(json.loads(str(stored)))
+        except (TypeError, ValueError) as exc:
+            self._log(f"Saved routing pairs ignored (unreadable): {exc}")
+            return ()
 
     def _save_paths(self) -> None:
         key = self._setting_key

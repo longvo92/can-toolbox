@@ -322,10 +322,23 @@ cạnh ứng dụng được dùng khi không chọn config. File viết cho b�
    Transmitter được chọn gồm mọi signal đổi của nó; receiver được chọn chỉ gồm signal của riêng
    nó. Đổi đầu vào hoặc ghép cặp ECU sẽ xóa phần đã chọn.
 6. Bật **Gồm mục không đổi** để liệt kê cả message và signal không đổi.
-7. Bấm **Chạy so sánh**; report được ghi tự động. Bấm **Mở report**.
+7. Ở chế độ folder, bật **Bỏ qua message routing** để ẩn bản routing của gateway (xem bên dưới).
+8. Bấm **Chạy so sánh**; report được ghi tự động. Bấm **Mở report**.
 
 Trạng thái kết thúc cho biết lỗi file và các cặp cần xem lại. **Report chưa đầy đủ** nghĩa là một
 số đầu vào không so sánh được, và report như vậy không có thay đổi nào không có nghĩa là bằng nhau.
+
+### Message routing
+
+ECU gateway nhận một message trên một mạng rồi gửi lại trên mạng khác. Mỗi mạng là một DBC trong
+folder, nên cùng một thay đổi hiện hai lần. **Bỏ qua message routing** ẩn bản routing và giữ bản
+gốc. Message là bản routing khi một DBC khác của cùng baseline có message **cùng tên** mà một node
+của ECU **nhận**, và chính ECU đó **gửi** bản này.
+
+ECU có thể mang tên node khác nhau trên mỗi mạng. Trong **Cặp node routing…**, ghép các tên đó, ví
+dụ `IVC_P` (PCAN) với `IVC_D` (DiagCAN). Node cùng tên trên hai mạng được ghép sẵn. Một dòng chỉ bị
+ẩn khi message của nó là bản routing ở mọi phía có mặt, nên routing thay đổi giữa OLD và NEW vẫn
+hiện ra. **Tổng quan** ghi các cặp node, số message routing đã ẩn và từng bản routing tìm thấy.
 
 ### Cách ghép cặp
 

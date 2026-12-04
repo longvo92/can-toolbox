@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import replace
 from pathlib import Path, PureWindowsPath
 
@@ -25,6 +25,7 @@ from .models import (
 from .pairing import DatabaseCandidate, match_renamed_databases
 from .parser import DbcParseError, parse_dbc, validate_database
 from .rename import EventMessageDetector, MessageRenameDetector, SignalRenameDetector
+from .routing import apply_routing_filter, find_routed_messages, normalize_routing_pairs
 
 LAYOUT_PROPERTIES = ("Start Bit", "Length", "Byte Order")
 PROPERTY_ORDER = (
@@ -58,10 +59,20 @@ PROPERTY_LABELS = {
 
 
 class DbcComparator:
-    def __init__(self, include_unchanged: bool = False, ecu_map: dict[str, str] | None = None) -> None:
+    def __init__(
+        self,
+        include_unchanged: bool = False,
+        ecu_map: dict[str, str] | None = None,
+        *,
+        ignore_routed: bool = False,
+        routing_pairs: Iterable[Iterable[str]] = (),
+    ) -> None:
+        """``ignore_routed`` hides gateway copies in folder comparisons; a file comparison has one bus."""
         self.include_unchanged = include_unchanged
         self.ecu_map = dict(ecu_map or {})
         validate_ecu_map(self.ecu_map)
+        self.ignore_routed = ignore_routed
+        self.routing_pairs = normalize_routing_pairs(routing_pairs)
 
     def compare_paths(
         self,
@@ -246,7 +257,7 @@ class DbcComparator:
                     old_path=rel if side == "OLD" else "",
                     new_path=rel if side == "NEW" else "",
                 ))
-        return result
+        return self._ignore_routed(result, loaded)
 
     def compare_manual(
         self,
@@ -315,7 +326,17 @@ class DbcComparator:
                     label=new_rel, status="DBC Added", old_path="",
                     new_path=new_rel, new_db=new_db,
                 ))
-        return result
+        return self._ignore_routed(result, loaded)
+
+    def _ignore_routed(self, result: ComparisonResult, loaded) -> ComparisonResult:
+        if not self.ignore_routed:
+            return result
+        return apply_routing_filter(
+            result,
+            find_routed_messages("OLD", loaded["OLD"], self.routing_pairs),
+            find_routed_messages("NEW", loaded["NEW"], self.routing_pairs),
+            self.routing_pairs,
+        )
 
     @staticmethod
     def _not_compared(result, side, rel, db):

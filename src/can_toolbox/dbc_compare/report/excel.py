@@ -214,6 +214,15 @@ def _write_summary(sheet, result: ComparisonResult, tr) -> list[str]:
         if not summary["Total Changes"]:
             row("No changes in focus")
         row("Coverage Scope", tr("Entire input"))
+    if result.ignore_routed:
+        row("Routed Messages", tr("Ignored"))
+        row("Routed Messages Ignored", result.routed_messages_ignored)
+        for first, second in result.routing_pairs:
+            row("Routing Pair", f"{first} <-> {second}")
+        if not result.routing_pairs:
+            row("Routing Pair", tr("Same node name only"))
+        if result.diagnostics:
+            row("Routing Detection", tr("Readable DBCs only"))
     for group, counts in result.coverage.items():
         details = [f"{tr(key)}: {counts.get(key, 0)}" for key in ("paired", "unmatched", "not compared")]
         if "unknown" in counts:
@@ -226,6 +235,15 @@ def _write_summary(sheet, result: ComparisonResult, tr) -> list[str]:
         row("ECU Node")
         for old_node, new_node in sorted(result.ecu_map.items()):
             row("", caption=str(_fmt_transition(old_node, new_node)))
+    if result.routed_messages:
+        row("")
+        row("Routed Message", tr("Received in (ECU Rx -> Tx)"))
+        for routed in result.routed_messages:
+            row(
+                "",
+                f"{routed.source_path} ({routed.receiver} -> {routed.transmitter})",
+                caption=f"{routed.side} {routed.dbc_path}: {routed.message_name}",
+            )
     return keys
 
 
@@ -347,7 +365,7 @@ def _format_summary(sheet, keys: list[str], completeness: str) -> None:
         if metric == "Total Changes":
             for cell in row:
                 cell.font = Font(bold=True, size=11)
-        elif metric == "ECU Node":
+        elif metric in {"ECU Node", "Routed Message"}:
             for cell in row:
                 cell.fill = header_fill
                 cell.font = header_font

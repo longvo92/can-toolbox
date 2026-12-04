@@ -243,4 +243,38 @@ VI = {
         "File report không còn tồn tại. Hãy chạy lại so sánh.",
     "DBC Compare": "So sánh DBC",
     "Unit": "Đơn vị",
+    # Routed (gateway) messages
+    "Routed Messages": "Message routing",
+    "Ignored": "Đã bỏ qua",
+    "Routed Messages Ignored": "Số message routing đã ẩn",
+    "Routing Pair": "Cặp node routing",
+    "Same node name only": "Chỉ ghép node cùng tên",
+    "Routing Detection": "Phát hiện routing",
+    "Readable DBCs only": "Chỉ trên các DBC đọc được",
+    "Routed Message": "Message routing",
+    "Received in (ECU Rx -> Tx)": "Nhận tại (ECU Rx -> Tx)",
+    "Ignore Routed Messages": "Bỏ qua message routing",
+    "Routing Pairs…": "Cặp node routing…",
+    "Routing Node Pairs": "Cặp node routing",
+    "Pair the node names one ECU has on different buses. A message the ECU receives "
+    "in one DBC and sends with the same name in another DBC of the folder is a routed "
+    "copy. Nodes with the same name on both buses are joined without a pair.":
+        "Ghép các tên node mà một ECU dùng trên các mạng khác nhau. Message mà ECU nhận "
+        "trong một DBC rồi gửi lại với cùng tên trong một DBC khác của folder là bản routing. "
+        "Node cùng tên trên hai mạng được ghép sẵn, không cần thêm cặp.",
+    "Same ECU on another bus": "Cùng ECU trên mạng khác",
+    "Add Pair": "Thêm cặp",
+    "Remove Pair": "Xóa cặp",
+    "— Select node —": "— Chọn node —",
+    "Invalid Routing Pair": "Cặp node routing không hợp lệ",
+    "Select a node on both sides of each pair.": "Chọn node ở cả hai bên của mỗi cặp.",
+    "Folders only: hide a message a gateway ECU receives in one DBC and sends again "
+    "in another DBC. The original message stays in the report.":
+        "Chỉ cho Folders: ẩn message mà ECU gateway nhận trong một DBC rồi gửi lại trong "
+        "một DBC khác. Message gốc vẫn có trong report.",
+    "Pair the node names one gateway ECU has on different buses.":
+        "Ghép các tên node mà một ECU gateway dùng trên các mạng khác nhau.",
+    "No routing pairs: only nodes with the same name are joined.":
+        "Chưa có cặp node routing: chỉ ghép các node cùng tên.",
+    "Editing routing pairs…": "Đang sửa cặp node routing…",
 }

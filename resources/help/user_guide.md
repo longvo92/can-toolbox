@@ -335,7 +335,8 @@ load; see [Migrating from 1.0](https://github.com/longvo92/can-toolbox/blob/main
    ECUs…**. A selected transmitter includes all its changed signals; a selected receiver
    includes only its own signals. Changing the inputs or the ECU pairing clears the selection.
 6. Enable **Include Unchanged** to also list unchanged messages and signals.
-7. Click **Run Compare**; the report is written automatically. Click **Open Report**.
+7. In folder mode, enable **Ignore Routed Messages** to hide gateway copies (see below).
+8. Click **Run Compare**; the report is written automatically. Click **Open Report**.
 
 The finished status shows file errors and pairs that need review. **Report incomplete** means
 some inputs could not be compared, and zero changes in such a report does not mean equality.
@@ -347,6 +348,20 @@ messages match by frame key, then name, then a rename score; signals match by na
 score. Rename confidence (**High**, **Medium**, **Low**) is a heuristic, so review Medium and Low
 rows. A message moved to another DBC or a signal moved to another message appears as
 Added/Removed.
+
+### Routed messages
+
+A gateway ECU receives a message on one bus and sends it again on another bus. Each bus is one
+DBC in the folder, so the same change shows up twice. **Ignore Routed Messages** hides the copy
+and keeps the original. A message is a routed copy when another DBC of the same baseline has a
+message with the **same name** that a node of the ECU **receives**, and the same ECU **sends**
+this copy.
+
+The ECU can have a different node name on each bus. In **Routing Pairs…**, pair those names, for
+example `IVC_P` (PCAN) with `IVC_D` (DiagCAN). Nodes with the same name on two buses are joined
+without a pair. A row is hidden only when its message is routed on every side where it exists, so
+a routing that changes between OLD and NEW stays visible. **Summary** lists the pairs, how many
+routed messages were hidden and each routed copy found.
 
 ### The Excel report
 

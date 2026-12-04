@@ -27,7 +27,7 @@ comparison that reports changes in Excel is built in.
 | Graphics | Plot signals in groups and tabs, read values at two cursors, add markers, save the plots as a PNG |
 | Several logs | Keep logs open together, merge them by date/time or time stamp, shift or renumber channels |
 | Export | Cut by range, cursors or trace filter and write every format you need from the same cut |
-| DBC Compare | Compare DBC files or whole baselines, pair renamed files and ECU nodes, review OLD/NEW values in Excel |
+| DBC Compare | Compare DBC files or whole baselines, pair renamed files and ECU nodes, hide gateway-routed copies, review OLD/NEW values in Excel |
 | Everywhere | Light and dark theme, English or Tiếng Việt, drag & drop, saved workspaces |
 
 <div align="center">

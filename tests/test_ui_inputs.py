@@ -189,7 +189,7 @@ class GuiInputTests(unittest.TestCase):
     def test_gui_export_splits_names_and_omits_added_removed_arrows(self):
         self.assertCountEqual(
             self.tab.findChildren(QCheckBox),
-            [self.tab.chk_include_unchanged, self.tab.focus_checkbox],
+            [self.tab.chk_include_unchanged, self.tab.focus_checkbox, self.tab.routing_checkbox],
         )
         old_folder, new_folder = self.root / "old", self.root / "new"
         old_folder.mkdir()
