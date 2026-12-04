@@ -10,6 +10,10 @@ for the procedure.
 
 ## [Unreleased]
 
+### Added
+
+- **CANedge and CANsub CSV.** The raw CAN CSV of the CSS Electronics CANedge (mdf2csv) and CANsub opens like any log, each frame on the channel it was logged on.
+
 ## [2.11.0] - 2026-12-04
 
 ### Added

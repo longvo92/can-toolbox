@@ -8,7 +8,7 @@ chủ đề (theo Windows, Sáng hoặc Tối), độ dày đường đồ thị
 ## Bắt đầu nhanh
 
 1. **Mở log** trên thanh công cụ (Ctrl+O), hoặc kéo thả file `.blf`, `.asc`, `.mf4`, `.trc`
-   (PEAK), `.log` (candump) hoặc `.csv` vào cửa sổ.
+   (PEAK), `.log` (candump) hoặc `.csv` (Export, [CANedge](https://www.csselectronics.com/products/can-bus-data-logger-4g-lte-canedge3-gnss), [CANsub](https://www.csselectronics.com/products/can-fd-usb-interface-ethernet-cansub-2)) vào cửa sổ.
 2. **Thêm DBC** trên thanh công cụ để decode signal.
 3. Mở rộng một frame trong trace và nhấp đúp một signal để vẽ, hoặc chọn signal bằng
    **Thêm signal** trên thanh công cụ.

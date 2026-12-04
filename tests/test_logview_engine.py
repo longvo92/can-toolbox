@@ -11,7 +11,16 @@ import pytest
 from can_toolbox.canlog import open_log
 from can_toolbox.canlog.database import ALL_CHANNELS, DbcAssignment, LogDatabase, decode_frame
 from can_toolbox.canlog.reader import LogFile, frames_from_messages
-from can_toolbox.canlog.table import FLAG_ERROR, FLAG_EXTENDED, FLAG_REMOTE, FLAG_RX, FrameTable
+from can_toolbox.canlog.table import (
+    FLAG_BRS,
+    FLAG_ERROR,
+    FLAG_ESI,
+    FLAG_EXTENDED,
+    FLAG_FD,
+    FLAG_REMOTE,
+    FLAG_RX,
+    FrameTable,
+)
 from can_toolbox.canlog.view import (
     FixedIndex,
     FrameFilter,
@@ -310,6 +319,60 @@ def test_a_python_can_csv_opens_and_a_foreign_one_is_rejected(tmp_path):
     stranger.write_text("a,b,c\n1,2,3\n", encoding="utf-8")
     with pytest.raises(ValueError, match="Unsupported CSV columns"):
         open_log(stranger)
+
+
+def test_a_canedge_or_cansub_csv_opens(tmp_path):
+    """The CSS Electronics CSV: semicolons, epoch seconds, frames on the BusChannel they were logged on."""
+    path = tmp_path / "css.csv"
+    path.write_text(
+        "TimestampEpoch;BusChannel;ID;IDE;DLC;DataLength;Dir;EDL;BRS;ESI;RTR;DataBytes\n"
+        "1700000000.000100;1;123;0;2;2;0;0;0;0;0;AABB\n"
+        "1700000000.500100;2;18FF0001;1;9;12;1;1;1;1;0;000102030405060708090A0B\n"
+        "1700000001.000100;1;200;0;4;4;0;0;0;0;1;\n",
+        encoding="utf-8",
+    )
+    log = open_log(path)
+    frames = log.frames
+    assert log.format == "CSV"
+    assert frames.start_time == pytest.approx(1700000000.0001)
+    assert np.allclose(frames.seconds(), [0.0, 0.5, 1.0], atol=1e-6)
+    assert frames.arbitration_id.tolist() == [0x123, 0x18FF0001, 0x200]
+    assert frames.channel.tolist() == [1, 2, 1]
+    assert frames.dlc.tolist() == [2, 9, 4]
+    assert frames.flags.tolist() == [
+        FLAG_RX,
+        FLAG_EXTENDED | FLAG_FD | FLAG_BRS | FLAG_ESI,
+        FLAG_RX | FLAG_REMOTE,
+    ]
+    assert [frames.data(i) for i in range(len(frames))] == [b"\xaa\xbb", bytes(range(12)), b""]
+
+
+@pytest.mark.parametrize(
+    ("row", "message"),
+    [
+        ("1;1;123;true;2;2;0;0;0;0;0;AABB", "IDE must be 0 or 1"),
+        ("1;1;800;0;2;2;0;0;0;0;0;AABB", "ID 2048 is out of range"),
+        ("1;-1;123;0;2;2;0;0;0;0;0;AABB", "BusChannel -1 is out of range"),
+        ("1;1;123;0;99;2;0;0;0;0;0;AABB", "DLC 99 is out of range"),
+        ("1;1;123;0;4;4;0;0;0;0;0;AABB", "DataLength is 4 but DataBytes holds 2"),
+    ],
+)
+def test_a_bad_canedge_row_names_its_line(tmp_path, row, message):
+    path = tmp_path / "bad.csv"
+    header = "TimestampEpoch;BusChannel;ID;IDE;DLC;DataLength;Dir;EDL;BRS;ESI;RTR;DataBytes"
+    path.write_text(f"{header}\n{row}\n", encoding="utf-8")
+    with pytest.raises(ValueError, match=f"line 2: {message}"):
+        open_log(path)
+
+
+def test_canedge_padding_past_data_length_is_dropped(tmp_path):
+    path = tmp_path / "padded.csv"
+    path.write_text(
+        "TimestampEpoch;BusChannel;ID;IDE;DLC;DataLength;Dir;EDL;BRS;ESI;RTR;DataBytes\n"
+        "1;1;123;0;2;2;0;0;0;0;0;AABB000000000000\n",
+        encoding="utf-8",
+    )
+    assert open_log(path).frames.data(0) == b"\xaa\xbb"
 
 
 def test_an_unknown_suffix_names_the_formats_that_open(tmp_path):
