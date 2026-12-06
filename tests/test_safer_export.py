@@ -16,8 +16,6 @@ from can_toolbox.canlog.export import ExportJob, ExportRequest, run_export
 from can_toolbox.canlog.view import LogView
 from tests.test_export import scoped_log  # noqa: F401  (fixture)
 
-pytestmark = pytest.mark.usefixtures("blf_runtime")
-
 
 @pytest.fixture
 def export(scoped_log, tmp_path, monkeypatch):  # noqa: F811

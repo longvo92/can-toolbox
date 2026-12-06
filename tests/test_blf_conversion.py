@@ -11,8 +11,6 @@ from can_toolbox.blf_mat import converter as core
 from can_toolbox.blf_mat.formula import apply_signal_formula, validate_signal_formula
 from can_toolbox.blf_mat.options import ConversionOptions, OptionError, run_conversion
 
-pytestmark = pytest.mark.usefixtures("blf_runtime")
-
 
 def run(**fields):
     return run_conversion(ConversionOptions(**fields))
@@ -172,12 +170,12 @@ def test_matlab_command_and_quoting(tmp_path, monkeypatch):
 
 
 def test_environment_check_reports_modules_without_starting_matlab(monkeypatch):
-    from can_toolbox.blf_mat import checks
+    from can_toolbox.blf_mat import checks, options
 
     def no_matlab(explicit=None):
         raise OptionError("MATLAB was not found.")
 
-    monkeypatch.setattr(checks, "find_matlab_executable", no_matlab)
+    monkeypatch.setattr(options, "find_matlab_executable", no_matlab)
     lines = []
     assert checks.check_environment(emit=lines.append) == 0
     assert any(line.startswith("[OK] scipy.io") for line in lines)
@@ -230,3 +228,21 @@ def test_a_formula_is_validated_without_loading_the_converter():
                             env={**os.environ, "PYTHONPATH": src})
     assert result.returncode == 0, result.stderr or result.stdout
     assert result.stdout.strip() == ""
+
+
+def test_environment_check_reports_a_broken_package_instead_of_failing_to_start(monkeypatch):
+    import importlib
+
+    from can_toolbox.blf_mat import checks
+
+    real = importlib.import_module
+
+    def broken(name, *args, **kwargs):
+        if name == "numpy":
+            raise ImportError("numpy is broken")
+        return real(name, *args, **kwargs)
+
+    monkeypatch.setattr(importlib, "import_module", broken)
+    lines: list[str] = []
+    assert checks.check_environment(emit=lines.append) == 1
+    assert "[FAIL] numpy: numpy is broken" in lines

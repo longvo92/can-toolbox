@@ -8,13 +8,10 @@ from pathlib import Path
 
 import can
 import numpy as np
-import pytest
 from scipy.io import loadmat
 
 from can_toolbox.blf_mat import converter as core
 from can_toolbox.blf_mat.frames import export_frames
-
-pytestmark = pytest.mark.usefixtures("blf_runtime")
 
 _DBC_A = """VERSION ""
 NS_ :

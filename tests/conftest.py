@@ -56,15 +56,7 @@ interfaces:
 
 
 @pytest.fixture
-def blf_runtime():
-    """The converter module, with the numeric packages it needs imported."""
-    from can_toolbox.blf_mat import converter
-
-    return converter
-
-
-@pytest.fixture
-def sample(tmp_path: Path, blf_runtime) -> dict[str, object]:
+def sample(tmp_path: Path) -> dict[str, object]:
     import can
 
     from can_toolbox.blf_mat.excel_template import write_template

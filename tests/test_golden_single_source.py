@@ -205,7 +205,7 @@ def test_run_export_frame_formats(builder, tmp_path):
 
 
 @_BUILDER
-def test_run_export_signals(builder, tmp_path, blf_runtime):
+def test_run_export_signals(builder, tmp_path):
     from can_toolbox.canlog.export import ExportJob, ExportRequest, run_export
 
     _, view = _view(builder, "periodic", tmp_path)

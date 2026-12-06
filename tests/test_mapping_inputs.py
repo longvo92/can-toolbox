@@ -12,8 +12,6 @@ from can_toolbox.blf_mat.config import ConfigError, load_config, parse_document,
 from can_toolbox.blf_mat.excel_template import read_template, write_template
 from can_toolbox.blf_mat.options import ConversionOptions, OptionError, run_conversion
 
-pytestmark = pytest.mark.usefixtures("blf_runtime")
-
 
 def run(**fields):
     return run_conversion(ConversionOptions(**fields))

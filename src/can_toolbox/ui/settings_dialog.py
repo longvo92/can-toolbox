@@ -127,10 +127,10 @@ class EnvironmentWorker(QThread):
         self.require_matlab = require_matlab
 
     def run(self) -> None:
-        from can_toolbox.blf_mat.checks import check_environment
-
         lines: list[str] = []
         try:
+            from can_toolbox.blf_mat.checks import check_environment
+
             status = check_environment(self.matlab or None, lines.append,
                                        require_matlab=self.require_matlab)
         except Exception as exc:

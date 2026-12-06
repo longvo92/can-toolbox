@@ -7,7 +7,6 @@ import sys
 from collections.abc import Callable
 
 from can_toolbox import __version__
-from can_toolbox.blf_mat.options import find_matlab_executable
 
 MODULES = ("numpy", "numba", "scipy.io", "can", "cantools", "openpyxl", "yaml")
 
@@ -15,6 +14,9 @@ MODULES = ("numpy", "numba", "scipy.io", "can", "cantools", "openpyxl", "yaml")
 def check_environment(
     matlab: str | None = None, emit: Callable[[str], None] = print, *, require_matlab: bool = False
 ) -> int:
+    # Imported here: options pulls in the converter and numpy, and a broken package must be reported below.
+    from can_toolbox.blf_mat.options import find_matlab_executable
+
     emit(f"CAN Toolbox {__version__} | Python {sys.version.split()[0]}")
     failures = 0
     supported = sys.version_info[:2] >= (3, 11)

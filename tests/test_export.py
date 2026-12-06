@@ -163,7 +163,7 @@ BO_ 256 Shared: 2 ECU
 '''
 
 
-def test_a_channel_scoped_dbc_only_decodes_its_own_channel(tmp_path, blf_runtime):
+def test_a_channel_scoped_dbc_only_decodes_its_own_channel(tmp_path):
     """A DBC assigned to CAN 1 must not decode the same ID seen on CAN 2."""
     from can_toolbox.blf_mat.converter import build_decode_requests, decode_table, load_dbc_sources
 
@@ -197,7 +197,7 @@ def test_a_channel_scoped_dbc_only_decodes_its_own_channel(tmp_path, blf_runtime
     assert decoded["value"]["data"].tolist() == [7 * scale]
 
 
-def test_signal_formats_keep_the_name_the_user_typed(scoped_log, tmp_path, blf_runtime):
+def test_signal_formats_keep_the_name_the_user_typed(scoped_log, tmp_path):
     """No format token: MAT signals writes exactly <name>.mat."""
     from can_toolbox.canlog import open_log
     from can_toolbox.canlog.database import DbcAssignment, LogDatabase
@@ -235,7 +235,7 @@ def _signal_export(view, folder, dbc, config=None):
     return run_export(view, job, log_callback=lambda _line: None)
 
 
-def test_signal_export_keeps_the_dbc_scope(scoped_log, tmp_path, blf_runtime):
+def test_signal_export_keeps_the_dbc_scope(scoped_log, tmp_path):
     """A DBC assigned to CAN 1 decodes the frames of CAN 1 only."""
     from can_toolbox.canlog import open_log
     from can_toolbox.canlog.database import DbcAssignment, LogDatabase
@@ -249,7 +249,7 @@ def test_signal_export_keeps_the_dbc_scope(scoped_log, tmp_path, blf_runtime):
     assert np.atleast_1d(scenario["Shared"]["Value"]["Data"]).tolist() == [7]
 
 
-def test_a_config_beside_the_app_applies_to_an_export(scoped_log, tmp_path, monkeypatch, blf_runtime):
+def test_a_config_beside_the_app_applies_to_an_export(scoped_log, tmp_path, monkeypatch):
     from can_toolbox.blf_mat import options as blf_options
     from can_toolbox.canlog import open_log
     from can_toolbox.canlog.database import DbcAssignment, LogDatabase
