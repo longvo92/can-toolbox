@@ -85,7 +85,7 @@ def test_a_selection_with_an_open_log_says_close_and_takes_the_missing_ones_too(
     document["measurement"]["sources"].append(
         dict(document["measurement"]["sources"][0], path=str(tmp_path / "ghost.blf")))
     saved.write_text(json.dumps(document), encoding="utf-8")
-    window._reset_workspace()
+    window.workspace_control.reset()
     window.open_workspace(saved)
     _settled(window)
     assert len(window.logs) == 1 and len(window.logs.missing) == 1
@@ -99,7 +99,7 @@ def test_a_selection_with_an_open_log_says_close_and_takes_the_missing_ones_too(
 def test_an_unreadable_log_is_removed_like_a_missing_one(window, log_files, tmp_path):  # noqa: F811
     saved = _saved_workspace(window, log_files, tmp_path)
     log_files[0].write_bytes(b"not a blf file" * 40)
-    window._reset_workspace()
+    window.workspace_control.reset()
     window.open_workspace(saved)
     _settled(window)
     assert window.logs.missing and window.logs.missing[0].reason == "unreadable"
@@ -118,7 +118,7 @@ def test_removing_missing_logs_cancels_the_locates_still_to_run(window, log_file
     shutil.copy(log_files[0], first)
     shutil.copy(log_files[0], second)
     shutil.move(log_files[0], tmp_path / "moved.blf")
-    window._reset_workspace()
+    window.workspace_control.reset()
     window.open_workspace(saved)
     _settled(window)
     missing = list(window.logs.missing)
@@ -152,7 +152,7 @@ def test_a_cancelled_locate_of_a_removed_log_does_not_swallow_the_next_open(wind
     first = tmp_path / "first.blf"
     shutil.copy(log_files[0], first)
     shutil.move(log_files[0], tmp_path / "moved.blf")
-    window._reset_workspace()
+    window.workspace_control.reset()
     window.open_workspace(saved)
     _settled(window)
     missing = list(window.logs.missing)

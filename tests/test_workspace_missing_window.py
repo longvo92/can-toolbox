@@ -57,7 +57,7 @@ def test_the_title_names_the_open_workspace(window, log_files, tmp_path):  # noq
     saved = _saved_workspace(window, log_files, tmp_path)
     assert window.windowTitle() == "CAN Toolbox | session"
 
-    window._reset_workspace()
+    window.workspace_control.reset()
     assert window.windowTitle() == "CAN Toolbox"
     window.open_workspace(saved)
     _settled(window)
@@ -73,7 +73,7 @@ def test_a_workspace_without_its_logs_opens_with_everything_else(window, log_fil
     expected_dbcs = list(window.dbc_assignments)
     log_files[0].unlink()  # the log is gone
 
-    window._reset_workspace()
+    window.workspace_control.reset()
     window.open_workspace(saved)
     _settled(window)
 
@@ -84,7 +84,7 @@ def test_a_workspace_without_its_logs_opens_with_everything_else(window, log_fil
     assert window.bitrates == {1: Bitrate(500_000)}
     assert [item.name for item in window.logs.missing] == [log_files[0].name]
     assert window.logs.missing[0].reason == "not_found" and not window.logs.entries
-    assert window._workspace_path == saved and not window.is_dirty()
+    assert window.workspace_control.path == saved and not window.is_dirty()
     assert "not found" in window.status_label.text()
 
     # Saving keeps the missing log exactly as it was stored.
@@ -100,7 +100,7 @@ def test_a_present_log_opens_beside_a_missing_one(window, log_files, tmp_path): 
     document["measurement"]["sources"].append(ghost)
     saved.write_text(json.dumps(document), encoding="utf-8")
 
-    window._reset_workspace()
+    window.workspace_control.reset()
     window.open_workspace(saved)
     wait_until(lambda: window.view is not None and not window.is_busy())
     _settled(window)
@@ -114,7 +114,7 @@ def test_an_unreadable_log_is_a_missing_log_and_the_workspace_still_opens(window
     saved = _saved_workspace(window, log_files, tmp_path)
     log_files[0].write_bytes(b"this is not a BLF file at all" * 50)
 
-    window._reset_workspace()
+    window.workspace_control.reset()
     window.open_workspace(saved)
     wait_until(lambda: window.logs.missing and not window.is_busy())
     _settled(window)
@@ -122,17 +122,17 @@ def test_an_unreadable_log_is_a_missing_log_and_the_workspace_still_opens(window
     assert window.logs.missing[0].reason == "unreadable" and window.logs.missing[0].error
     assert window.filters.search_input.text() == "engine"
     assert [entry.ref.signal for entry in window.signals.entries()] == ["Gear"]
-    assert window._workspace_path == saved and not window.is_dirty()
+    assert window.workspace_control.path == saved and not window.is_dirty()
 
 
 def test_closing_the_workspace_forgets_the_missing_logs(window, log_files, tmp_path):  # noqa: F811
     saved = _saved_workspace(window, log_files, tmp_path)
     shutil.move(log_files[0], tmp_path / "moved.blf")
-    window._reset_workspace()
+    window.workspace_control.reset()
     window.open_workspace(saved)
     _settled(window)
     assert window.logs.missing
-    window._reset_workspace()
+    window.workspace_control.reset()
     assert not window.logs.missing
 
 
@@ -148,7 +148,7 @@ def _open_with_log_gone(window, log_files, tmp_path):  # noqa: F811
     saved.write_text(json.dumps(document), encoding="utf-8")
     moved = tmp_path / "moved.blf"
     shutil.move(log_files[0], moved)
-    window._reset_workspace()
+    window.workspace_control.reset()
     window.open_workspace(saved)
     _settled(window)
     assert window.logs.missing
@@ -195,7 +195,7 @@ def test_pins_of_the_missing_log_follow_it(window, log_files, tmp_path):  # noqa
     window.save_workspace(saved)
     moved = tmp_path / "moved.blf"
     shutil.move(log_files[0], moved)
-    window._reset_workspace()
+    window.workspace_control.reset()
     window.open_workspace(saved)
     _settled(window)
     assert [pin.source for pin in window.pins] == [str(log_files[0])]  # kept while the log is missing
@@ -267,12 +267,12 @@ def test_cancelling_a_workspace_load_drops_its_missing_logs(window, log_files, t
     document["measurement"]["sources"].append(
         dict(document["measurement"]["sources"][0], path=str(tmp_path / "ghost.blf")))
     saved.write_text(json.dumps(document), encoding="utf-8")
-    window._reset_workspace()
+    window.workspace_control.reset()
     window.open_workspace(saved)
     assert window.logs.missing  # known at once, before the present log has been read
     window._cancel_load()
     _settled(window)
-    assert not window.logs.missing and window._workspace_path is None
+    assert not window.logs.missing and window.workspace_control.path is None
 
 
 def test_sources_keep_their_order_around_a_missing_log(window, log_files, tmp_path):  # noqa: F811
@@ -288,7 +288,7 @@ def test_sources_keep_their_order_around_a_missing_log(window, log_files, tmp_pa
     moved = tmp_path / "b_moved.blf"
     shutil.move(ghost, moved)
 
-    window._reset_workspace()
+    window.workspace_control.reset()
     window.open_workspace(saved)
     wait_until(lambda: len(window.logs.entries) == 2 and not window.is_busy())
     _settled(window)

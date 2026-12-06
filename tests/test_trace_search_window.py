@@ -126,7 +126,7 @@ def test_a_workspace_with_both_a_filter_and_a_condition_keeps_the_condition(wind
 
     _load(window, log_files[0])
     both = dataclasses.replace(window.current_workspace(), filter="100", condition="Rpm > 1")
-    window._restore_view_settings(both)
+    window.workspace_control.restore_view_settings(both)
     assert window.filters.search() == "Rpm > 1" and window.filters.kind() == "condition"
     assert any('Workspace trace filter "100" not applied' in note for note in window._session_notes)
 
@@ -159,7 +159,7 @@ def test_an_old_workspace_with_a_condition_and_the_regex_toggle_still_applies_th
 
     _load(window, log_files[0])
     old = dataclasses.replace(window.current_workspace(), filter="", condition="Rpm >= 0", filter_regex=True)
-    window._restore_view_settings(old)
+    window.workspace_control.restore_view_settings(old)
     _settle(window)
     assert window.filters.kind() == "condition" and not window.filters.regex_button.isChecked()
     assert window.condition.text == "Rpm >= 0" and not window.filters.current_filter().query

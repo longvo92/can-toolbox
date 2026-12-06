@@ -103,7 +103,7 @@ def test_cancel_leaves_the_window_as_it_was(window, log_files, tmp_path, monkeyp
     monkeypatch.setattr(window, "_ask_missing_files", lambda items, *, opening: None)
     window.open_workspace(path)
     _settled(window)
-    assert window.dbc_assignments == before and len(window.logs) == 0 and window._pending_workspace is None
+    assert window.dbc_assignments == before and len(window.logs) == 0 and window.workspace_control.pending is None
 
 
 def test_skip_opens_with_the_files_still_missing_and_save_keeps_their_paths(window, log_files, tmp_path, monkeypatch):

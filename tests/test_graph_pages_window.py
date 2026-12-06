@@ -113,10 +113,10 @@ def test_opening_a_workspace_restores_the_tabs_and_new_workspace_leaves_one(wind
     _plot(window, GEAR)
     window.pages.add()
     workspace = window.current_workspace()
-    window._reset_workspace()
+    window.workspace_control.reset()
     assert len(window.pages.pages) == 1 and not window.signals.entries()
     assert window.pages.pages[0].name == ""
-    window._restore_view_settings(workspace)
+    window.workspace_control.restore_view_settings(workspace)
     assert [page.name for page in window.pages.pages] == ["", "Second", ""]
     assert [entry.ref for entry in window.pages.pages[0].signals.entries()] == [RPM.follow()]
     assert [entry.ref for entry in window.pages.pages[1].signals.entries()] == [GEAR.follow()]
@@ -124,10 +124,10 @@ def test_opening_a_workspace_restores_the_tabs_and_new_workspace_leaves_one(wind
 
 
 def test_changing_tabs_does_not_make_the_workspace_dirty_but_renaming_does(window):
-    window._mark_clean()
+    window.workspace_control.mark_clean()
     window.pages.add()
     assert window.is_dirty()  # a new tab is a change
-    window._mark_clean()
+    window.workspace_control.mark_clean()
     window.pages.set_current(window.pages.pages[0])
     assert not window.is_dirty()
     window.pages.rename(window.pages.pages[1], "Named")

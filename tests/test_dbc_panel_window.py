@@ -201,7 +201,7 @@ def test_a_workspace_round_trips_and_the_tree_locks_while_a_log_is_read(window, 
     _settled(window)
     path = tmp_path / "round.cantoolbox.json"
     window.save_workspace(path)
-    window._reset_workspace()
+    window.workspace_control.reset()
     assert window.dbc_assignments == []
     window.open_workspace(path)
     _settled(window)

@@ -202,7 +202,7 @@ def test_the_workspace_keeps_enabled_logs_offsets_and_merge_mode(window, log_fil
         assert other.merge_timestamp_action.isChecked() and not other.merge_date_time_action.isChecked()
     finally:
         other.wait_for_workers()
-        other._mark_clean()
+        other.workspace_control.mark_clean()
         other.close()
         other.deleteLater()
 
@@ -412,17 +412,17 @@ def test_a_failed_or_cancelled_merge_goes_back_to_the_log_on_screen(window, log_
     window._snapshot_graph_state()
     window.logs.set_enabled(second, True)  # ticked, merged view not built yet
     assert window.logs.merging and window.logs.current is first
-    window._deferred_workspace = object()
+    window.workspace_control.deferred = object()
     window._on_build_failed("boom")
-    assert window._deferred_workspace is None and window._inherited is None
+    assert window.workspace_control.deferred is None and window._inherited is None
     assert [entry.enabled for entry in window.logs] == [True, False]
     assert "boom" in window.status_label.text() and window.logs.current is first
     assert "merged" not in window.file_label.text()
 
-    window._deferred_workspace = object()
+    window.workspace_control.deferred = object()
     window._inherited = (0, 1)
     window._cancel_load()
-    assert window._deferred_workspace is None and window._inherited is None
+    assert window.workspace_control.deferred is None and window._inherited is None
 
 
 def test_the_source_filter_keeps_its_log_when_another_one_is_closed(window, log_files, tmp_path):  # noqa: F811

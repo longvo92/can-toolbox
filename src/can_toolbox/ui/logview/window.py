@@ -20,7 +20,6 @@ from PySide6.QtWidgets import (
     QLabel,
     QMainWindow,
     QMenu,
-    QMessageBox,
     QProgressBar,
     QPushButton,
     QSplitter,
@@ -34,7 +33,7 @@ from PySide6.QtWidgets import (
 from can_toolbox.canlog.bitrate import Bitrate, resolve_bitrates
 from can_toolbox.canlog.events import MAX_PINS, EventKey
 from can_toolbox.canlog.markers import MarkerSet
-from can_toolbox.canlog.workspace import OFFSET_LIMIT_S, PlottedSignal, SignalGroup, TraceDisplay
+from can_toolbox.canlog.workspace import OFFSET_LIMIT_S, TraceDisplay
 from can_toolbox.ui.logview.condition_control import ConditionController
 from can_toolbox.ui.logview.dbc_panel import DbcPanel
 from can_toolbox.ui.logview.dbc_set import DbcSet
@@ -42,7 +41,6 @@ from can_toolbox.ui.logview.detail_panel import DetailPanel
 from can_toolbox.ui.logview.dialogs import (
     LOG_FILTER,
     LOG_SUFFIXES,
-    WORKSPACE_FILTER,
     GoToTimeDialog,
     MissingFilesDialog,
 )
@@ -73,16 +71,17 @@ from can_toolbox.ui.logview.sort_control import TraceSortController
 from can_toolbox.ui.logview.tasks import Task, build_merged_view, decode_series, load_view, rebuild_view
 from can_toolbox.ui.logview.trace import COLUMNS, TraceModel
 from can_toolbox.ui.logview.trace_layout import MARKER_ROW
+from can_toolbox.ui.logview.workspace_control import WorkspaceController
 from can_toolbox.ui.theme import icon as themed_icon
 from can_toolbox.ui.theme import manager as theme_manager
 from can_toolbox.ui.tool_windows import ToolWindow
 from can_toolbox.ui.widgets import TextBinder, add_menu_heading
 
 SETTINGS_PREFIX = "logview/"
+_LOADING_DBC = "Loading the DBC files…"
 DETAIL_VISIBLE_KEY = "logview/trace/detail_visible"
 # 5: Logs and DBC Files in a left column, Statistics / Log Info / Markers one tab group
 # right of the trace, so an older saved layout must not be restored.
-_LOADING_DBC = "Loading the DBC files…"
 STATE_VERSION = 5
 LEFT_COLUMN_WIDTH = 260
 # Narrower than this: the left column (260) + signal list (260) + a usable graph no longer fit.
@@ -95,15 +94,8 @@ TOOLBAR_TEXT_WIDTH = 1000
 # The largest offset the Logs panel accepts, in seconds (ten years).
 # "0" turns off compiling the log kernels after the window shows (tests set it).
 WARM_UP_ENV = "CAN_TOOLBOX_WARM_UP"
-# "0" turns off the Save / Discard / Cancel question before the workspace is replaced (tests set it).
-SAVE_PROMPT_ENV = "CAN_TOOLBOX_SAVE_PROMPT"
 # "0" opens a workspace without asking about the files it cannot find (tests set it; the question stays testable).
 MISSING_PROMPT_ENV = "CAN_TOOLBOX_MISSING_PROMPT"
-
-
-def _plotted(entry, drawn) -> PlottedSignal:
-    """What a workspace stores: whether this signal is drawn, and its colour."""
-    return PlottedSignal(entry.ref, entry in drawn, entry.color_index, entry.y_range)
 
 
 class LogViewerWindow(QMainWindow):
@@ -168,7 +160,7 @@ class LogViewerWindow(QMainWindow):
         # What Go to Time last accepted, offered again the next time in this session.
         self._go_to_text = ""
         self._closing = False
-        self._pending_workspace = None
+        self.workspace_control = WorkspaceController(self)
         # Logs to shift again from memory (an offset change) instead of reading the file.
         self._rebuild_paths: set[str] = set()
         self._loading_offset = 0
@@ -186,13 +178,6 @@ class LogViewerWindow(QMainWindow):
         self._build_dbcs: list = []
         # Zoom and cursors a change of settings hands on to the view that replaces the one on screen.
         self._inherited: tuple | None = None
-        # Finishes a workspace once its merged view exists.
-        self._deferred_workspace = None
-        self._pending_workspace_path: Path | None = None
-        self._pending_replaced = False  # the workspace being opened had missing files replaced
-        # The workspace file opened or saved in this session, and what it held then (see is_dirty).
-        self._workspace_path: Path | None = None
-        self._saved_workspace = None
         # The bus bitrate the user typed per channel; a DBC's own are read from the DBC (effective_bitrates).
         self.bitrates: dict[int, Bitrate] = {}
         self._engine_log: list[str] = []
@@ -202,7 +187,7 @@ class LogViewerWindow(QMainWindow):
         self.log_path = settings.value(SETTINGS_PREFIX + "last_log", "", type=str)
         self.dbcs = DbcSet(self._load_assignments(), self)
 
-        self._update_title()
+        self.workspace_control.update_title()
         self.resize(1280, 860)
         self.setMinimumSize(880, 600)
         self.setAcceptDrops(True)
@@ -219,7 +204,7 @@ class LogViewerWindow(QMainWindow):
         self._compact: bool | None = None
         self._auto_hidden: set[str] = set()
         self._restore_window_state()
-        self._mark_clean()
+        self.workspace_control.mark_clean()
 
     # -- construction --------------------------------------------------------------
 
@@ -857,8 +842,8 @@ class LogViewerWindow(QMainWindow):
         self.trace.copy_requested.connect(self.copy_trace_selection)
         self.trace.signal_activated.connect(self._plot_trace_signal)
         self.new_workspace_action.triggered.connect(self.new_workspace)
-        self.open_workspace_action.triggered.connect(self._choose_workspace)
-        self.save_workspace_action.triggered.connect(self._save_workspace_as)
+        self.open_workspace_action.triggered.connect(self.workspace_control.choose)
+        self.save_workspace_action.triggered.connect(self.workspace_control.save_as)
         self.quit_action.triggered.connect(self.close)
         self.bitrates_action.triggered.connect(self.edit_bitrates)
         self.hardware_action.triggered.connect(self.edit_hardware)
@@ -985,7 +970,7 @@ class LogViewerWindow(QMainWindow):
         self.pinned_panel.model.set_reference(row)
         self.filters.set_reference_available(row is not None)
         # While a workspace loads, the frame may sit in a log that is not read yet: judge it once all are.
-        waiting = self._pending_workspace is not None and not restoring
+        waiting = self.workspace_control.pending is not None and not restoring
         if view is not None and row is None and not waiting and self.filters.time_mode() == "reference":
             self.filters.restore_display_modes(self.filters.mode(), "relative")
             self._apply_time_mode()
@@ -1879,7 +1864,7 @@ class LogViewerWindow(QMainWindow):
         located = self._locating.get(key)
         if located is not None:
             return located.source.offset_ns
-        pending = self._pending_workspace
+        pending = self.workspace_control.pending
         for source in pending.sources if pending is not None else ():
             if str(Path(source.path)) == key:
                 return source.offset_ns
@@ -2113,7 +2098,7 @@ class LogViewerWindow(QMainWindow):
         Export still covered only the log that was on screen.
         """
         self._build_pending = False
-        self._deferred_workspace = None
+        self.workspace_control.deferred = None
         self._inherited = None
         self._batch_status = None
         enabled = self.logs.enabled_entries()
@@ -2125,7 +2110,7 @@ class LogViewerWindow(QMainWindow):
         self.logs_panel.refresh()
 
     def _start_build(self) -> None:
-        if not self.logs.merging or self._pending_workspace is not None:
+        if not self.logs.merging or self.workspace_control.pending is not None:
             if not self.logs.merging:
                 self._build_pending = False
             return
@@ -2159,10 +2144,10 @@ class LogViewerWindow(QMainWindow):
         if self.logs.current is not None and self._inherited is None:
             self._snapshot_graph_state()
         self.logs.set_merged_view(view)
-        if self._deferred_workspace is not None:
-            workspace, self._deferred_workspace = self._deferred_workspace, None
-            self._restore_view_settings(workspace)
-            self._mark_clean()
+        if self.workspace_control.deferred is not None:
+            workspace, self.workspace_control.deferred = self.workspace_control.deferred, None
+            self.workspace_control.restore_view_settings(workspace)
+            self.workspace_control.mark_clean()
         if self._batch_status is not None:
             status, self._batch_status = self._batch_status, None
             self._set_status(status[0], **status[1])
@@ -2320,7 +2305,7 @@ class LogViewerWindow(QMainWindow):
         if entry.enabled and self.logs.merging:
             self._queue_build()
         if not self._queue:
-            self._finish_pending_workspace()
+            self.workspace_control.finish_pending()
         if view.log.warnings or view.database.errors:
             self._show_log_notes()
 
@@ -2373,25 +2358,6 @@ class LogViewerWindow(QMainWindow):
         path, _ = QFileDialog.getOpenFileName(self, self._tr("Locate {name}", name=missing.name), start, LOG_FILTER)
         if path:
             self.locate_source(missing, path)
-
-    def _finish_pending_workspace(self) -> None:
-        """The last log of a workspace being opened was read (or failed): restore everything else."""
-        if self._pending_workspace is None:
-            return
-        workspace, self._pending_workspace = self._pending_workspace, None
-        path, self._pending_workspace_path = self._pending_workspace_path, None
-        self._apply_workspace(workspace)
-        self._workspace_path = path
-        self._update_title()
-        self._mark_clean()
-        if self._pending_replaced:
-            self._pending_replaced = False
-            self._saved_workspace = None  # replaced paths are a change: Save writes them
-        if not self.logs.entries and self.logs.missing:
-            gone = all(item.reason == "not_found" for item in self.logs.missing)
-            self._set_status("Workspace opened; logs not found: {paths}" if gone
-                             else "Workspace opened; logs not open: {paths}",
-                             paths=", ".join(item.path for item in self.logs.missing))
 
     def _show_current_view(self) -> None:
         """Bind the trace, the graph and the panels to what is on screen: one log, or the merged logs."""
@@ -2529,7 +2495,7 @@ class LogViewerWindow(QMainWindow):
             # Still missing; the error belongs to the file just chosen, not to the stored path.
             error = f"{Path(self.log_path).name}: {message}"
             self.logs.add_missing(dataclasses.replace(located, error=error))
-        pending = self._pending_workspace
+        pending = self.workspace_control.pending
         if pending is not None:
             # A log of a workspace that cannot be read is a missing log: the workspace still opens.
             key = str(Path(self.log_path))
@@ -2539,7 +2505,7 @@ class LogViewerWindow(QMainWindow):
                 self._add_session_note(
                     f"[!] {self._tr('Could not read {path}: {error}', path=self.log_path, error=message)}")
         else:
-            self._pending_workspace_path = None
+            self.workspace_control.pending_path = None
         # An offset that was asked for but not applied: the Logs panel shows what the log really has.
         self._requested_offset.pop(self.log_path, None)
         self._add_also.discard(self.log_path)
@@ -2568,7 +2534,7 @@ class LogViewerWindow(QMainWindow):
         if self._queue:
             self.open_log(self._queue.pop(0))
         else:
-            self._finish_pending_workspace()
+            self.workspace_control.finish_pending()
             self._finish_batch()
             if self._build_pending:
                 self._start_build()
@@ -2615,11 +2581,11 @@ class LogViewerWindow(QMainWindow):
         self._batch_failed = []
         self._batch_status = None
         self._build_pending = False
-        if self._pending_workspace is not None:
+        if self.workspace_control.pending is not None:
             self.logs.set_missing([])  # the half-opened workspace is dropped, its missing logs with it
-        self._pending_workspace = None
-        self._pending_workspace_path = None
-        self._deferred_workspace = None
+        self.workspace_control.pending = None
+        self.workspace_control.pending_path = None
+        self.workspace_control.deferred = None
         self._inherited = None
         self.logs_panel.refresh()
         if self.worker and self.worker.isRunning():
@@ -2969,345 +2935,23 @@ class LogViewerWindow(QMainWindow):
 
     # -- workspace -----------------------------------------------------------------
 
-    def _update_title(self) -> None:
-        """``CAN Toolbox | <name>`` while a workspace file is open, the application name alone otherwise."""
-        from can_toolbox.canlog.workspace import SUFFIX
-
-        path = self._workspace_path
-        self.setWindowTitle("CAN Toolbox" if path is None else f"CAN Toolbox | {path.name.removesuffix(SUFFIX)}")
-
-    def _ordered_sources(self):
-        """The open logs and the missing ones, in the order the workspace listed them (new logs last)."""
-        from can_toolbox.canlog.workspace import SourceEntry
-
-        sources = [SourceEntry(path=entry.path, enabled=entry.enabled, offset_ns=entry.offset_ns)
-                   for entry in self.logs]
-        sources += [item.source for item in self.logs.missing if self.logs.find(item.path) is None]
-        return tuple(sorted(sources, key=lambda source: self.logs.rank(source.path)))
-
-    @staticmethod
-    def _graphics_page(page):
-        from can_toolbox.canlog.workspace import GraphicsPage
-
-        drawn = set(page.signals.visible_entries())
-        return GraphicsPage(
-            name=page.name,
-            signals=tuple(_plotted(entry, drawn) for entry in page.signals.root),
-            groups=tuple(
-                SignalGroup(group.name, tuple(_plotted(entry, drawn) for entry in group.entries), group.expanded,
-                            group.layout, group.y_range)
-                for group in page.signals.groups
-            ),
-            plot_mode=page.panel.plot_mode,
-        )
-
     def current_workspace(self):
-        from can_toolbox.canlog.workspace import Workspace
-
-        return Workspace(
-            sources=self._ordered_sources(),
-            merge_mode=self.logs.merge_mode,
-            bitrates=tuple(sorted(self.bitrates.items())),
-            dbcs=tuple(self.dbc_assignments),
-            filter=self.filters.frame_text(),
-            channel=self.filters.channel(),
-            direction=self.filters.direction(),
-            errors=self.filters.errors(),
-            mode=self.filters.mode(),
-            time=self.filters.time_mode(),
-            graphics=tuple(self._graphics_page(page) for page in self.pages.pages),
-            active_graphics=self.pages.pages.index(self.pages.current),
-            cursors=tuple(self.graph.cursor_time),
-            measure=self.graph.measuring,
-            display=self.model.display,
-            filter_regex=self.filters.filter_regex(),
-            condition=self.condition.text,
-            markers=MarkerSet(self.markers.user(), self.markers.start_time),
-            pins=tuple(self.pins),
-            reference=self.reference,
-        )
-
-    @staticmethod
-    def _comparable(workspace):
-        """A workspace without its cursors and active tab: moving a cursor or changing tab is not a change to save."""
-        return dataclasses.replace(workspace, cursors=(0.0, 0.0), measure=False, active_graphics=0)
-
-    def _mark_clean(self) -> None:
-        """Take the current state as the saved one."""
-        self._saved_workspace = self._comparable(self.current_workspace())
+        return self.workspace_control.current()
 
     def is_dirty(self) -> bool:
-        """Whether the workspace differs from what was last opened, saved or started empty.
-
-        Computed on demand (closing, New, Open), not on every edit.
-        """
-        return self._comparable(self.current_workspace()) != self._saved_workspace
-
-    def _ask_save_changes(self):
-        """The Save / Discard / Cancel question; the tests replace this."""
-        buttons = QMessageBox.StandardButton
-        return QMessageBox.question(
-            self,
-            self._tr("Unsaved Workspace"),
-            self._tr("The workspace has unsaved changes. Save them first?"),
-            buttons.Save | buttons.Discard | buttons.Cancel,
-            buttons.Save,
-        )
+        return self.workspace_control.is_dirty()
 
     def confirm_discard_workspace(self) -> bool:
-        """Ask what to do with unsaved changes before they are replaced; ``False`` means stop.
-
-        Nothing is asked for a clean workspace, or for an empty session that has no file.
-        """
-        if os.environ.get(SAVE_PROMPT_ENV, "1") == "0":
-            return True
-        if self._workspace_path is None and self.view is None:
-            return True
-        if self._pending_workspace is not None:
-            return True  # a workspace is still loading: the window holds a half-built state, not worth saving
-        if not self.is_dirty():
-            return True
-        choice = self._ask_save_changes()
-        if choice == QMessageBox.StandardButton.Discard:
-            return True
-        if choice != QMessageBox.StandardButton.Save:
-            return False
-        if self._workspace_path is not None:
-            return self.save_workspace(self._workspace_path)
-        return self._save_workspace_as()
+        return self.workspace_control.confirm_discard()
 
     def new_workspace(self) -> bool:
-        """Start an empty session after the unsaved changes are dealt with; ``False`` when stopped."""
-        if self.is_busy() or not self.confirm_discard_workspace():
-            return False
-        self._reset_workspace()
-        self._set_status("New workspace.")
-        return True
-
-    def _reset_workspace(self) -> None:
-        """Back to the state of a fresh window: no logs, signals, DBCs or trace settings."""
-        self._queue.clear()
-        self._pending_workspace = None
-        self._pending_workspace_path = None
-        self.sort_control.reset()
-        self.pages.reset()
-        self.signals.clear()
-        self.signal_panel.set_plot_mode(False, [])
-        self.logs.clear()
-        self.logs.merge_mode = "date_time"
-        self._requested_offset.clear()
-        self._add_also.clear()
-        self._locating.clear()
-        self._rebuild_paths.clear()
-        self._build_pending = False
-        self._deferred_workspace = None
-        self._inherited = None
-        self.merge_date_time_action.setChecked(True)
-        self.dbc_assignments = []
-        self.bitrates = {}
-        self.filters.restore_display_modes("fixed", "relative")
-        self._set_display(TraceDisplay())
-        self.filters.restore_filters("", 0, "all", True, False)
-        self.condition.clear()
-        self.graph.restore_cursors(0.0, 0.0, False)
-        self.marker_control.clear()
-        self.pins = []
-        self.reference = None
-        self.log_path = ""
-        self._session_notes = []
-        self.info.clear()
-        self._update_file_label()
-        self._show_current_view()
-        self._workspace_path = None
-        self._update_title()
-        self._mark_clean()
-
-    def _save_workspace_as(self) -> bool:
-        """Ask where to save; ``False`` when the dialog is cancelled or the save fails."""
-        from PySide6.QtWidgets import QFileDialog
-
-        from can_toolbox.canlog.workspace import SUFFIX
-
-        start = str(self._workspace_path or "") or self._settings.value(
-            SETTINGS_PREFIX + "last_workspace", "", type=str)
-        if not start and self.log_path:
-            start = str(Path(self.log_path).with_name(Path(self.log_path).stem + SUFFIX))
-        path, _ = QFileDialog.getSaveFileName(self, self._tr("Save Workspace…"), start, WORKSPACE_FILTER)
-        return bool(path) and self.save_workspace(Path(path))
+        return self.workspace_control.new()
 
     def save_workspace(self, path: Path) -> bool:
-        from can_toolbox.canlog.workspace import SUFFIX, save_workspace
-
-        if not path.name.endswith(SUFFIX):
-            path = path.with_name(path.name.removesuffix(".json") + SUFFIX)
-        try:
-            save_workspace(path, self.current_workspace())
-        except OSError as exc:
-            self._set_status("Cannot save the workspace: {error}", error=exc)
-            return False
-        self._settings.setValue(SETTINGS_PREFIX + "last_workspace", str(path))
-        self._workspace_path = path
-        self._update_title()
-        self._mark_clean()
-        self._remember_workspace(path)
-        self._set_status("Workspace saved: {name}", name=path.name)
-        return True
-
-    def _choose_workspace(self) -> None:
-        from PySide6.QtWidgets import QFileDialog
-
-        start = self._settings.value(SETTINGS_PREFIX + "last_workspace", "", type=str)
-        path, _ = QFileDialog.getOpenFileName(self, self._tr("Open Workspace…"), start, WORKSPACE_FILTER)
-        if path:
-            self.open_workspace(Path(path))
+        return self.workspace_control.save(path)
 
     def open_workspace(self, path: Path) -> None:
-        if self._blocked_online():
-            return
-        from can_toolbox.canlog.missing import apply_replacements, find_missing
-        from can_toolbox.canlog.workspace import WorkspaceError, load_workspace
-
-        if self.is_busy():
-            return
-        try:
-            workspace = load_workspace(path)
-        except WorkspaceError as exc:
-            self._set_status("Cannot open the workspace: {error}", error=exc)
-            return
-        if not self.confirm_discard_workspace():
-            return
-        replaced = False
-        if missing_files := find_missing(workspace):
-            answer = self._ask_missing_files(missing_files, opening=True)
-            if answer is None:
-                return
-            if answer:
-                workspace = apply_replacements(workspace, answer)
-                replaced = True
-        self._settings.setValue(SETTINGS_PREFIX + "last_workspace", str(path))
-        self._remember_workspace(path)
-        # From here the window no longer matches the file it came from: if this workspace does not
-        # open, a later Save must ask where to write instead of overwriting that file.
-        self._workspace_path = None
-        self._update_title()
-        self.sort_control.reset()
-        self.dbc_assignments = list(workspace.dbcs)
-        self.filters.restore_display_modes(workspace.mode, workspace.time)
-        self._set_display(workspace.display)
-        present = [source for source in workspace.sources if Path(source.path).is_file()]
-        missing = [source for source in workspace.sources if source not in present]
-        self._pending_workspace = workspace
-        self._pending_workspace_path = path
-        self._pending_replaced = replaced
-        # Known before the logs load, so a view shown on the way does not drop the Δt mode.
-        self.reference = workspace.reference
-        self.logs.clear()
-        self.logs.source_order = [source.path for source in workspace.sources]
-        self.logs.set_missing(MissingSource(source) for source in missing)
-        for source in missing:
-            self._add_session_note(f"[!] {self._tr('Not found: {paths}', paths=source.path)}")
-        if missing:
-            self._set_status("Not found: {paths}", paths=", ".join(source.path for source in missing))
-        self.logs.merge_mode = workspace.merge_mode
-        self.bitrates = dict(workspace.bitrates)
-        if present:
-            self.open_logs([source.path for source in present])
-        else:
-            # Nothing to read: the rest of the workspace opens with an empty trace and graph.
-            self._update_file_label()
-            self._show_current_view()
-            self._finish_pending_workspace()
-
-    def _apply_workspace(self, workspace) -> None:
-        """Restore trace settings, the signal list and the cursors once the logs are loaded."""
-        by_path = {str(Path(entry.path)): entry for entry in self.logs}
-        for source in workspace.sources:
-            entry = by_path.get(str(Path(source.path)))
-            if entry is not None:
-                entry.offset_ns = source.offset_ns
-        enabled = [by_path[str(Path(source.path))] for source in workspace.sources
-                   if source.enabled and str(Path(source.path)) in by_path]
-        self.logs.set_enabled_only(enabled)
-        self.merge_date_time_action.setChecked(workspace.merge_mode == "date_time")
-        self.merge_timestamp_action.setChecked(workspace.merge_mode != "date_time")
-        for note in workspace.notes:
-            self._add_session_note(note)
-        if self.logs.merging:
-            # The signal list is restored against the merged view, once it is built.
-            self._deferred_workspace = workspace
-            self._request_build()
-            return
-        self._restore_view_settings(workspace)
-
-    def _restore_page(self, page: GraphPage, stored_page, missing: list[str]) -> None:
-        signals = page.signals
-        signals.clear()
-
-        def restore(plotted, group) -> None:
-            # A signal stored on a channel (before 2.9) follows its message like one added now; two channels
-            # of one signal become one entry.
-            ref = plotted.ref.follow()
-            added = signals.add(ref, group, visible=plotted.visible, color_index=plotted.color,
-                                y_range=plotted.y_range)
-            if added is None and ref is not plotted.ref:
-                self._add_session_note(self._tr(
-                    "{signal} ({message}) was stored for several channels; it is listed once and follows its "
-                    "message.", signal=ref.signal, message=ref.message))
-            if not self._in_log(ref) and ref.signal not in missing:
-                missing.append(ref.signal)
-
-        for stored in stored_page.groups:
-            group = signals.new_group(stored.name)
-            group.expanded = stored.expanded
-            signals.set_layout(group, stored.layout)
-            signals.set_y_range(group, stored.y_range)
-            for plotted in stored.signals:
-                restore(plotted, group)
-        for plotted in stored_page.signals:
-            restore(plotted, None)
-        if stored_page.plot_mode:
-            # The checkboxes mean nothing in plot mode, so hand the panel the
-            # rows that were drawn; a rebuild must not be able to lose them.
-            drawn = [entry for entry in signals.entries() if entry.visible]
-            page.panel.set_plot_mode(True, drawn)
-        else:
-            page.panel.set_plot_mode(False, [])
-
-    def _restore_view_settings(self, workspace) -> None:
-        """The trace settings, signal list and cursors of a workspace, for the view that is on screen."""
-        # The search holds one query: a workspace saved with both an ID filter and a condition (version
-        # 2.6.1 and older) keeps the condition and says so.
-        text = workspace.condition or workspace.filter
-        if workspace.condition and workspace.filter:
-            self._add_session_note("[!] " + self._tr(
-                'Workspace trace filter "{text}" not applied: the search holds one query; '
-                'the signal condition is applied.', text=workspace.filter))
-        # The ".*" toggle belongs to an ID filter; a condition is never a regular expression.
-        self.filters.restore_filters(text, workspace.channel, workspace.direction, workspace.errors,
-                                     workspace.filter_regex and not workspace.condition)
-        self.condition.restore(workspace.condition)
-        self.condition.view_changed()
-        self.pins = list(workspace.pins)
-        self._refresh_pins()
-        self.reference = workspace.reference
-        self._refresh_reference(restoring=True)
-        self._apply_filter()
-        missing: list[str] = []
-        first = self.pages.reset()
-        # Pages fill while still hidden except the first, which is the one on screen until the active tab is shown.
-        pages = [first] + [self.pages.add(activate=False) for _ in workspace.graphics[1:]]
-        wanted = pages[workspace.active_graphics]
-        if wanted is not first:
-            self.pages.set_current(wanted)
-        for page, stored_page in zip(pages, workspace.graphics):
-            self.pages.rename(page, stored_page.name)
-            self._restore_page(page, stored_page, missing)
-        self._refresh_graph()
-        self.graph.restore_cursors(*workspace.cursors, workspace.measure)
-        self.marker_control.restore(workspace.markers)
-        self._cursor_moved(workspace.cursors[0])
-        if missing:
-            self._set_status("Workspace opened; not found in this log: {signals}", signals=", ".join(missing))
+        self.workspace_control.open(path)
 
     # -- trace ---------------------------------------------------------------------
 

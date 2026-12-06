@@ -475,7 +475,7 @@ def test_workspace_restores_log_dbcs_trace_settings_and_plots(app, window, legac
         missing.write_text(saved.read_text(encoding="utf-8").replace("drive.blf", "gone.blf"), encoding="utf-8")
         other.open_workspace(missing)
         assert "not found" in other.status_label.text()
-        assert other._workspace_path == missing  # it opens, with the log listed as missing
+        assert other.workspace_control.path == missing  # it opens, with the log listed as missing
         assert [item.name for item in other.logs.missing] == ["gone.blf"]
     finally:
         other.wait_for_workers()
@@ -1812,7 +1812,7 @@ def ask(window, monkeypatch):
         return answers.answer
 
     monkeypatch.setenv("CAN_TOOLBOX_SAVE_PROMPT", "1")
-    monkeypatch.setattr(window, "_ask_save_changes", fake_ask)
+    monkeypatch.setattr(window.workspace_control, "ask_save_changes", fake_ask)
     yield answers
     monkeypatch.setenv("CAN_TOOLBOX_SAVE_PROMPT", "0")  # so the fixture can close the window quietly
 
@@ -1858,7 +1858,7 @@ def test_opening_a_workspace_leaves_the_window_clean(app, window, legacy, log_fi
         assert not other.is_dirty()
         other.open_workspace(saved)
         wait_until(lambda: other.view is not None and not other.is_busy() and other.graph.series)
-        assert not other.is_dirty() and other._workspace_path == saved
+        assert not other.is_dirty() and other.workspace_control.path == saved
         other.graph.set_cursor(0.1)
         assert not other.is_dirty()
     finally:
@@ -1882,7 +1882,7 @@ def test_new_workspace_empties_the_session(window, log_files, ask, tmp_path):
     assert window.filters.search_input.text() == "" and window.filters.direction() == "all"
     assert window.filters.mode() == "fixed" and window.filters.time_mode() == "relative"
     assert window.graph.cursor_time == [0.0, 0.0] and not window.graph.measuring
-    assert window._workspace_path is None and not window.is_dirty()
+    assert window.workspace_control.path is None and not window.is_dirty()
     assert window.file_label.text().startswith("No log loaded") and "New workspace" in window.status_label.text()
 
 
@@ -1906,7 +1906,7 @@ def test_new_workspace_asks_before_dropping_changes(window, log_files, ask, tmp_
 
     # Save with a known file writes it directly, no dialog.
     _fill_workspace(window, log_files)
-    window._workspace_path = target
+    window.workspace_control.path = target
     target.unlink()
     monkeypatch.setattr(QFileDialog, "getSaveFileName",
                         staticmethod(lambda *_args, **_kwargs: pytest.fail("Save As must not open")))
@@ -1954,7 +1954,7 @@ def test_closing_the_window_asks_before_dropping_unsaved_changes(window, log_fil
 
 
 def test_the_save_question_stays_off_when_the_environment_says_so(window, log_files, monkeypatch):
-    monkeypatch.setattr(window, "_ask_save_changes", lambda: pytest.fail("must not ask"))
+    monkeypatch.setattr(window.workspace_control, "ask_save_changes", lambda: pytest.fail("must not ask"))
     monkeypatch.setenv("CAN_TOOLBOX_SAVE_PROMPT", "0")
     _fill_workspace(window, log_files)
     assert window.is_dirty() and window.confirm_discard_workspace()
@@ -2153,7 +2153,7 @@ def test_a_workspace_with_missing_logs_never_overwrites_the_previous_file(window
     save_workspace(broken, Workspace(sources=(SourceEntry(str(tmp_path / "gone.blf")),), filter="abc"))
     window.open_workspace(broken)
     assert "not found" in window.status_label.text()
-    assert window._workspace_path == broken and not window.is_dirty()  # it opened: Save goes to b, not a
+    assert window.workspace_control.path == broken and not window.is_dirty()  # it opened: Save goes to b, not a
     assert window.filters.search_input.text() == "abc"
     assert window.confirm_discard_workspace() is True
     assert first.read_text(encoding="utf-8") == saved
@@ -2162,10 +2162,10 @@ def test_a_workspace_with_missing_logs_never_overwrites_the_previous_file(window
 def test_nothing_is_saved_while_a_workspace_is_still_loading(window, log_files, monkeypatch):
     monkeypatch.setenv("CAN_TOOLBOX_SAVE_PROMPT", "1")
     _load(window, log_files[0])
-    window._pending_workspace = object()
-    monkeypatch.setattr(window, "_ask_save_changes", lambda: pytest.fail("a half-loaded state is not offered"))
+    window.workspace_control.pending = object()
+    monkeypatch.setattr(window.workspace_control, "ask_save_changes", lambda: pytest.fail("a half-loaded state is not offered"))
     assert window.confirm_discard_workspace() is True
-    window._pending_workspace = None
+    window.workspace_control.pending = None
 
 
 def test_the_regex_toggle_is_part_of_the_workspace(window, log_files, tmp_path):
@@ -2180,7 +2180,7 @@ def test_the_regex_toggle_is_part_of_the_workspace(window, log_files, tmp_path):
     window.filters.regex_button.setChecked(False)
     assert window.is_dirty()
     window.open_workspace(tmp_path / "r.cantoolbox.json")
-    wait_until(lambda: window._pending_workspace is None and not window.is_busy())
+    wait_until(lambda: window.workspace_control.pending is None and not window.is_busy())
     assert window.filters.regex_button.isChecked() and window.filters.search_input.text() == "^(Engine|Brake)"
     assert load_workspace(tmp_path / "r.cantoolbox.json").filter_regex is True
     assert not window.is_dirty()
@@ -2253,7 +2253,7 @@ def test_a_signal_stored_on_two_channels_is_restored_once_and_follows(window, lo
     _load(window, log_files[0])
     pinned = [PlottedSignal(SignalRef(channel, 0x100, "Engine", "Rpm")) for channel in (1, 2)]
     workspace = replace(window.current_workspace(), graphics=(GraphicsPage(signals=tuple(pinned)),))
-    window._restore_view_settings(workspace)
+    window.workspace_control.restore_view_settings(workspace)
     assert [entry.ref for entry in window.signals.entries()] == [SignalRef(1, 0x100, "Engine", "Rpm").follow()]
     assert "was stored for several channels" in window.info.toPlainText()
 
