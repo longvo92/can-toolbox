@@ -128,8 +128,8 @@ class LogViewerWindow(QMainWindow):
         self._dbc_generation = 0
         self._status_before_dbc: tuple[str, dict] = ("", {})
         # Start-up notes (warm-up, old cache), kept so the info view still shows them after a log loads.
-        # Per-session state (this, log_path, the sources' queues): a new workspace clears it in
-        # WorkspaceController.reset() and SourceController.reset().
+        # Like log_path, ``_session_notes`` is per-session state: a new workspace clears it in
+        # WorkspaceController.reset() (the sources' own queues in SourceController.reset()).
         self._session_notes: list[str] = []
         # Superseded statistics threads stay referenced until they finish; a
         # QThread destroyed while running aborts the process.

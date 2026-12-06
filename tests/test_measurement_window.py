@@ -425,6 +425,21 @@ def test_a_failed_or_cancelled_merge_goes_back_to_the_log_on_screen(window, log_
     assert window.workspace_control.deferred is None and window.source_control.inherited is None
 
 
+def test_a_new_workspace_clears_the_pending_source_state(window):  # noqa: F811
+    sources = window.source_control
+    sources.queue.append("a.blf")
+    sources.requested_offset["a.blf"] = 5
+    sources.add_also.add("a.blf")
+    sources.rebuild_paths.add("a.blf")
+    sources.locating["a.blf"] = object()
+    sources.build_pending = True
+    sources.inherited = (0, 1)
+    window.workspace_control.reset()
+    assert not sources.queue and not sources.requested_offset and not sources.add_also
+    assert not sources.rebuild_paths and not sources.locating
+    assert sources.build_pending is False and sources.inherited is None
+
+
 def test_the_source_filter_keeps_its_log_when_another_one_is_closed(window, log_files, tmp_path):  # noqa: F811
     first, second = _two_logs(window, log_files, tmp_path)
     third = _write_blf(tmp_path / "third.blf", EPOCH + 9, channel=2)
