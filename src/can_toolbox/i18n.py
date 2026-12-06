@@ -293,6 +293,8 @@ SHELL_VI = {
     "Signal condition not applied: {error}": "Chưa áp điều kiện signal: {error}",
     "Cannot apply the signal condition: {error}": "Không áp được điều kiện signal: {error}",
     "Sorting the trace…": "Đang sắp xếp trace…",
+    "Loading the DBC files…": "Đang nạp các file DBC…",
+    "Cannot load the DBC files: {error}": "Không nạp được các file DBC: {error}",
     "Cannot sort the trace: {error}": "Không sắp xếp được trace: {error}",
     "Chn": "Chn",
     "Name": "Tên",

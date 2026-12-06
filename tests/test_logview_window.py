@@ -1233,7 +1233,7 @@ def test_a_dbc_assigned_after_opening_does_not_read_the_log_again(window, log_fi
     assert {entry.channel for entry in window.source.catalog()} == set()
     _scope_dbc(window, log_files, 1)
     window.apply_databases()
-    wait_until(lambda: not window.is_busy() and not window.is_decoding())
+    wait_until(lambda: window.dbc_worker is None and not window.is_busy() and not window.is_decoding())
     assert window.logs.active.log is log
     assert len(window.view.frames) == 81
     assert [assignment.channel for assignment in window.view.database.assignments] == [1]

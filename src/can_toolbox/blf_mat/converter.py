@@ -474,9 +474,11 @@ def load_dbc_sources(
     signal_candidates: dict[str, list[DbcCandidate]] = defaultdict(list)
     all_signal_names: set[str] = set()
 
+    from can_toolbox.canlog.database import parse_dbc
+
     for p in dbc_paths:
         try:
-            db = cantools.database.load_file(str(p), strict=False)
+            db = parse_dbc(p)
             dbs.append((p, db))
         except Exception as exc:
             log(f"  [WARN] Skip DBC {p.name}: {exc}")

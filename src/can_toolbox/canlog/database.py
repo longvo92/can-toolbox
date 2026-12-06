@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import threading
+from collections import OrderedDict
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -16,6 +18,73 @@ if TYPE_CHECKING:
     from can_toolbox.canlog.table import FrameTable
 
 ALL_CHANNELS = 0
+
+# Parsed cantools databases, shared by every caller (the viewer, the converter): parsing a large DBC takes
+# seconds and the same file is parsed again by each rebuild, workspace open and DBC change. The key is the
+# file's identity (resolved path, mtime, size), so an edited file is parsed again; a parse error is never
+# stored. A cached database is read-only for every caller.
+DBC_CACHE_SIZE = 32
+_cache: OrderedDict[tuple[str, int, int], Any] = OrderedDict()
+_cache_lock = threading.Lock()
+# One lock per file being parsed: two threads asking for the same file parse it once.
+_parsing: dict[tuple[str, int, int], threading.Lock] = {}
+
+
+def _cache_key(path: Path) -> tuple[str, int, int]:
+    resolved = Path(path).resolve()
+    stat = resolved.stat()  # a missing file raises FileNotFoundError, like the parser would
+    return str(resolved), stat.st_mtime_ns, stat.st_size
+
+
+def _cached(key: tuple[str, int, int]) -> Any:
+    """The cached database of ``key`` (now the most recently used), or ``None``; hold ``_cache_lock``."""
+    database = _cache.get(key)
+    if database is not None:
+        _cache.move_to_end(key)
+    return database
+
+
+def is_parsed(path: Path) -> bool:
+    """True when ``parse_dbc(path)`` would answer from the cache (the file is unchanged since it was parsed)."""
+    try:
+        key = _cache_key(path)
+    except OSError:
+        return False
+    with _cache_lock:
+        return key in _cache
+
+
+def parse_dbc(path: Path) -> Any:
+    """The cantools database of a DBC file, parsed once while the file is unchanged. Do not modify it."""
+    key = _cache_key(path)
+    with _cache_lock:
+        database = _cached(key)
+        if database is not None:
+            return database
+        gate = _parsing.setdefault(key, threading.Lock())
+    try:
+        with gate:
+            with _cache_lock:
+                database = _cached(key)
+            if database is None:
+                import cantools
+
+                database = cantools.database.load_file(str(path), strict=False)
+                with _cache_lock:
+                    _cache[key] = database
+                    while len(_cache) > DBC_CACHE_SIZE:
+                        _cache.popitem(last=False)
+            return database
+    finally:
+        with _cache_lock:
+            if _parsing.get(key) is gate:
+                del _parsing[key]
+
+
+def clear_dbc_cache() -> None:
+    """Forget every parsed database (tests, and callers that must see a file as it is now)."""
+    with _cache_lock:
+        _cache.clear()
 
 
 @dataclass(frozen=True)
@@ -53,14 +122,12 @@ class LogDatabase:
 
     @classmethod
     def load(cls, assignments: Sequence[DbcAssignment]) -> LogDatabase:
-        import cantools
-
         scoped: list[tuple[int, dict[int, Any], Path]] = []
         errors: list[str] = []
         bitrates: list[DbcBitrate] = []
         for assignment in assignments:
             try:
-                database = cantools.database.load_file(str(assignment.path), strict=False)
+                database = parse_dbc(assignment.path)
             except Exception as exc:  # cantools raises many parser-specific types
                 errors.append(f"{assignment.path.name}: {exc}")
                 continue

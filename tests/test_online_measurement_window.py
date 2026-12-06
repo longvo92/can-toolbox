@@ -177,6 +177,7 @@ def test_a_dbc_set_while_measuring_names_the_messages(online):
     assert window.signal_browser._catalog == []
     window.dbc_assignments = [(str(_dbc(tmp_path)), 0)]
     window.apply_databases()
+    _pump(window, lambda: window.dbc_worker is None)  # a DBC not parsed yet loads off the GUI thread
     assert [entry.message for entry in window.signal_browser._catalog] == ["Engine"]
     window.stop_measurement()
 

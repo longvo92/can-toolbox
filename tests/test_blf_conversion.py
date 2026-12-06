@@ -171,3 +171,26 @@ def test_environment_check_reports_modules_without_starting_matlab(monkeypatch):
     lines.clear()
     assert checks.check_environment(emit=lines.append, require_matlab=True) == 1
     assert "[FAIL] MATLAB: MATLAB was not found." in lines
+
+
+def test_converter_parses_dbcs_through_the_shared_cache_and_still_skips_a_bad_one(tmp_path):
+    from can_toolbox.canlog.database import clear_dbc_cache, is_parsed
+
+    core.load_runtime_dependencies()
+    good = tmp_path / "good.dbc"
+    good.write_text(
+        'VERSION ""\nNS_ :\nBS_:\nBU_: ECU\nBO_ 256 Engine: 8 ECU\n SG_ Rpm : 0|16@1+ (1,0) [0|65535] "rpm" ECU\n',
+        encoding="ascii",
+    )
+    bad = tmp_path / "bad.dbc"
+    bad.write_text("BO_ not a database", encoding="ascii")
+    clear_dbc_cache()
+    lines: list[str] = []
+    token = core._log_callback.set(lines.append)
+    try:
+        candidates, names = core.load_dbc_sources([good, bad])
+    finally:
+        core._log_callback.reset(token)
+    assert names == {"Rpm"} and [c.dbc_file for c in candidates["rpm"]] == [str(good)]
+    assert any("[WARN] Skip DBC bad.dbc" in line for line in lines)
+    assert is_parsed(good) and not is_parsed(bad)
