@@ -410,7 +410,7 @@ def test_export_can_be_cancelled(window, log_files, tmp_path):
     job = dialog.build()
     dialog.deleteLater()
     window.start_export(job)
-    window._cancel_load()
+    window.source_control.cancel_load()
     wait_until(lambda: not window.is_busy())
     assert not list(tmp_path.glob("cancel*.tmp"))
 
@@ -991,7 +991,7 @@ def test_a_batch_dropped_while_loading_keeps_its_order(window, log_files, tmp_pa
         names.append(str(path))
     window.open_log(str(log_files[0]))  # busy from here
     window.open_logs(names)
-    assert window._queue == names
+    assert window.source_control.queue == names
     wait_until(lambda: not window.is_busy() and len(window.logs) == 3)
     assert [entry.name for entry in window.logs] == ["drive.blf", "queued0.blf", "queued1.blf"]
 
@@ -1375,8 +1375,8 @@ def test_a_dbc_change_during_a_load_reaches_that_log(window, log_files):
     _scope_dbc(window, log_files, 2)
     window.open_log(str(log_files[0]))
     window.open_logs([str(log_files[0])])
-    assert window._queue.count(str(log_files[0])) == 1
-    window._queue.clear()
+    assert window.source_control.queue.count(str(log_files[0])) == 1
+    window.source_control.queue.clear()
     _scope_dbc(window, log_files, 0)
     wait_until(lambda: not window.is_busy() and window.view is not None and len(window.view.frames) == 81)
     assert [assignment.channel for assignment in window.view.database.assignments] == [0]
