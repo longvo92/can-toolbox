@@ -255,7 +255,7 @@ def run_export(
 def _export_signals(table: FrameTable, job: ExportJob, log_callback, cancel: CancelCallback | None = None) -> list[Path]:
     """Decode the cut through the BLF → MAT engine, once per signal format."""
     from can_toolbox.blf_mat.config import load_config
-    from can_toolbox.blf_mat.converter import SelectedPaths, convert
+    from can_toolbox.blf_mat.converter import PackagingCancelled, SelectedPaths, convert
     from can_toolbox.blf_mat.options import default_config_path, find_matlab_executable
 
     # Without a config the file beside the app applies, as it does for a conversion.
@@ -280,7 +280,10 @@ def _export_signals(table: FrameTable, job: ExportJob, log_callback, cancel: Can
             base_name=stem,
             plain_names=True,
         )
-        written.extend(convert(paths, log_callback=log_callback, cancel=cancel))
+        try:
+            written.extend(convert(paths, log_callback=log_callback, cancel=cancel))
+        except PackagingCancelled as exc:
+            raise ReadCancelled(str(exc)) from exc
     # Without a DBC the converter writes frames and then the scenario under one name: report the file once.
     return list(dict.fromkeys(written))
 

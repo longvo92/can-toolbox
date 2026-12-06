@@ -153,6 +153,11 @@ def test_matlab_command_and_quoting(tmp_path, monkeypatch):
         def poll(self):
             return 0
 
+        def wait(self, timeout=None):
+            return 0
+
+        stdout = stderr = None
+
     monkeypatch.setattr(subprocess, "Popen", FakeProcess)
     script = tmp_path / "owner's folder" / "package.m"
     core.run_matlab_batch(Path("matlab"), script, tmp_path)

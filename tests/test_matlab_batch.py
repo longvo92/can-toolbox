@@ -107,10 +107,20 @@ def test_a_failing_run_reports_its_output_and_exit_code(fake_matlab, tmp_path, m
 def test_a_run_that_outlasts_the_timeout_is_killed_with_its_children(fake_matlab, tmp_path, monkeypatch):
     monkeypatch.setenv("FAKE_MODE", "sleep")
     monkeypatch.setattr(core, "MATLAB_BATCH_TIMEOUT_S", 2)
-    started = time.monotonic()
-    with pytest.raises(RuntimeError, match="timed out after 2 s"):
-        _run(fake_matlab, tmp_path)
-    assert time.monotonic() - started < 30
+
+    def child_started() -> bool:
+        # Not a cancel: it only holds the first poll back until the fake MATLAB has started its child, so the
+        # timeout cannot fire before there is anything to kill (process start-up is slow on a busy runner).
+        _pids(tmp_path)
+        return False
+
+    token = core._cancel_check.set(child_started)
+    try:
+        with pytest.raises(RuntimeError, match="timed out after 2 s") as raised:
+            _run(fake_matlab, tmp_path)
+    finally:
+        core._cancel_check.reset(token)
+    assert not isinstance(raised.value, core.PackagingCancelled)
     assert _gone(_pids(tmp_path))
 
 
@@ -135,7 +145,8 @@ def test_a_cancel_request_kills_the_run_with_its_children(fake_matlab, tmp_path,
     finally:
         stop.set()
     assert not thread.is_alive()
-    assert len(outcome) == 1 and isinstance(outcome[0], RuntimeError) and "cancelled" in str(outcome[0])
+    assert len(outcome) == 1 and isinstance(outcome[0], core.PackagingCancelled) and "cancelled" in str(outcome[0])
+    assert isinstance(outcome[0], RuntimeError)
     assert _gone(pids)
 
 

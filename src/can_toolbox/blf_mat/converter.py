@@ -1024,27 +1024,35 @@ MATLAB_BATCH_TIMEOUT_S = 1800
 MATLAB_POLL_S = 0.2
 
 
+class PackagingCancelled(RuntimeError):
+    """The caller cancelled the export while MATLAB was packaging (``run_export`` reports it as a cancel)."""
+
+
 def _kill_process_tree(proc: subprocess.Popen) -> None:
     """Stop ``proc`` and the processes it started; MATLAB spawns children that outlive a plain kill."""
     try:
         if os.name == "nt":
-            subprocess.run(
+            result = subprocess.run(
                 ["taskkill", "/F", "/T", "/PID", str(proc.pid)],
-                capture_output=True, check=False, timeout=30,
+                capture_output=True, text=True, errors="replace", check=False, timeout=30,
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             )
+            # 128: the process was already gone.
+            if result.returncode not in (0, 128):
+                detail = (result.stderr or result.stdout or "").strip()
+                log(f"  [WARN] taskkill could not stop MATLAB (exit code {result.returncode}): {detail}")
         else:
             os.killpg(proc.pid, signal.SIGKILL)  # the run was started as the leader of its own group
-    except (OSError, subprocess.SubprocessError):
-        pass
+    except (OSError, subprocess.SubprocessError) as exc:
+        log(f"  [WARN] Could not stop the MATLAB process tree: {exc}")
     proc.kill()  # a no-op when the tree is already gone; the fallback when the tree kill failed
 
 
 def run_matlab_batch(matlab_exe: Path, script_path: Path, cwd: Path) -> None:
     """Run one headless MATLAB process and keep successful output concise.
 
-    The run stops, with its child processes, when the export is cancelled or after ``MATLAB_BATCH_TIMEOUT_S``;
-    either raises a ``RuntimeError`` that says which.
+    The run stops, with its child processes, when the export is cancelled (``PackagingCancelled``) or after
+    ``MATLAB_BATCH_TIMEOUT_S`` (``RuntimeError``).
     """
     cmd = [
         str(matlab_exe),
@@ -1068,9 +1076,9 @@ def run_matlab_batch(matlab_exe: Path, script_path: Path, cwd: Path) -> None:
     try:
         while True:
             if cancelled is not None and cancelled():
-                reason = "MATLAB Dataset packaging was cancelled."
+                failure: RuntimeError = PackagingCancelled("MATLAB Dataset packaging was cancelled.")
             elif time.monotonic() >= deadline:
-                reason = f"MATLAB Dataset packaging timed out after {timeout_s:g} s."
+                failure = RuntimeError(f"MATLAB Dataset packaging timed out after {timeout_s:g} s.")
             else:
                 try:
                     stdout, stderr = proc.communicate(timeout=MATLAB_POLL_S)
@@ -1078,15 +1086,18 @@ def run_matlab_batch(matlab_exe: Path, script_path: Path, cwd: Path) -> None:
                     continue
                 break
             _kill_process_tree(proc)
-            try:
-                proc.communicate(timeout=10)  # reap it and close the pipes
-            except subprocess.TimeoutExpired:
-                pass
-            raise RuntimeError(reason)
-    except BaseException:
+            raise failure
+    finally:
+        # Whatever ended the run, leave no process or open pipe behind.
         if proc.poll() is None:
             _kill_process_tree(proc)
-        raise
+        try:
+            proc.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            pass
+        for stream in (proc.stdout, proc.stderr):
+            if stream is not None:
+                stream.close()
     combined = "\n".join(
         part.strip() for part in (stdout, stderr) if part and part.strip()
     )
@@ -1204,9 +1215,12 @@ def _convert(paths: SelectedPaths) -> list[Path]:
     used_names: set[str] = set()
     packaged_files: list[tuple[Path | None, Path | None]] = []
     frame_files: list[Path] = []
-    with tempfile.TemporaryDirectory(prefix="signal_editor_dataset_") as td:
+    # ``ignore_cleanup_errors``: after a killed run, a MATLAB child may hold a file for a moment longer, and
+    # the error that stopped the run must not be replaced by a failure to delete the scratch folder.
+    with tempfile.TemporaryDirectory(prefix="signal_editor_dataset_", ignore_cleanup_errors=True) as td:
         workdir = Path(td)
         jobs: list[tuple[Path, Path | None, Path | None]] = []
+        moves: list[tuple[Path, Path]] = []
         for index, blf_path in enumerate(paths.blf_files, start=1):
             log(f"\n  [LOG {index}/{len(paths.blf_files)}] {blf_path.name}")
             # Distinct subfolders can contain logs with identical stems.
@@ -1288,7 +1302,16 @@ def _convert(paths: SelectedPaths) -> list[Path]:
                 continue
             raw_mat = workdir / f"raw_{index:05d}.mat"
             save_raw_scenarios_mat(raw_mat, input_scenario, output_scenario)
-            jobs.append((raw_mat, input_mat, output_mat))
+            # MATLAB saves into the scratch folder; a file moves to the output folder only after a clean run,
+            # so a cancelled or timed-out run leaves nothing half written there.
+            staged_input = workdir / f"staged_{index:05d}_input.mat" if input_mat else None
+            staged_output = workdir / f"staged_{index:05d}_output.mat" if output_mat else None
+            jobs.append((raw_mat, staged_input, staged_output))
+            moves.extend(
+                (staged, final)
+                for staged, final in ((staged_input, input_mat), (staged_output, output_mat))
+                if staged is not None and final is not None
+            )
             packaged_files.append((input_mat, output_mat))
             print_side_summary("Input", input_stats)
             print_side_summary("Output", output_stats)
@@ -1299,6 +1322,9 @@ def _convert(paths: SelectedPaths) -> list[Path]:
             helper = workdir / "package_datasets.m"
             make_batch_dataset_packager_script(jobs, helper)
             run_matlab_batch(paths.matlab_exe, helper, cwd=workdir)
+            for staged, final in moves:
+                if staged.is_file():
+                    os.replace(staged, final)
             missing = [str(p) for pair in packaged_files for p in pair if p and not p.is_file()]
             if missing:
                 raise RuntimeError(
