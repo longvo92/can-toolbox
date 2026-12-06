@@ -32,6 +32,8 @@ LOG_FILTER = (
 )
 LOG_SUFFIXES = (".blf", ".asc", ".mf4", ".trc", ".log", ".csv")
 WORKSPACE_FILTER = "CAN Toolbox workspace (*.cantoolbox.json)"
+# The key group of the log viewer in QSettings.
+SETTINGS_PREFIX = "logview/"
 # Adding more logs than this, or more data, asks for a second look: every log is read into memory.
 FOLDER_WARN_FILES = 20
 FOLDER_WARN_BYTES = 1 << 30

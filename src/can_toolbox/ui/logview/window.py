@@ -41,6 +41,7 @@ from can_toolbox.ui.logview.detail_panel import DetailPanel
 from can_toolbox.ui.logview.dialogs import (
     LOG_FILTER,
     LOG_SUFFIXES,
+    SETTINGS_PREFIX,
     GoToTimeDialog,
     MissingFilesDialog,
 )
@@ -77,7 +78,6 @@ from can_toolbox.ui.theme import manager as theme_manager
 from can_toolbox.ui.tool_windows import ToolWindow
 from can_toolbox.ui.widgets import TextBinder, add_menu_heading
 
-SETTINGS_PREFIX = "logview/"
 _LOADING_DBC = "Loading the DBC files…"
 DETAIL_VISIBLE_KEY = "logview/trace/detail_visible"
 # 5: Logs and DBC Files in a left column, Statistics / Log Info / Markers one tab group
@@ -841,7 +841,7 @@ class LogViewerWindow(QMainWindow):
         self.export_selection_action.triggered.connect(self.export_selection)
         self.trace.copy_requested.connect(self.copy_trace_selection)
         self.trace.signal_activated.connect(self._plot_trace_signal)
-        self.new_workspace_action.triggered.connect(self.new_workspace)
+        self.new_workspace_action.triggered.connect(self.workspace_control.new)
         self.open_workspace_action.triggered.connect(self.workspace_control.choose)
         self.save_workspace_action.triggered.connect(self.workspace_control.save_as)
         self.quit_action.triggered.connect(self.close)

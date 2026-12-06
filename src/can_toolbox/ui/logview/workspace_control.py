@@ -10,13 +10,12 @@ from PySide6.QtWidgets import QMessageBox
 
 from can_toolbox.canlog.markers import MarkerSet
 from can_toolbox.canlog.workspace import PlottedSignal, SignalGroup, TraceDisplay
-from can_toolbox.ui.logview.dialogs import WORKSPACE_FILTER
+from can_toolbox.ui.logview.dialogs import SETTINGS_PREFIX, WORKSPACE_FILTER
 from can_toolbox.ui.logview.graph_pages import GraphPage
 from can_toolbox.ui.logview.log_set import MissingSource
 
 # "0" turns off the Save / Discard / Cancel question before the workspace is replaced (tests set it).
 SAVE_PROMPT_ENV = "CAN_TOOLBOX_SAVE_PROMPT"
-SETTINGS_PREFIX = "logview/"
 
 
 def _plotted(entry, drawn) -> PlottedSignal:
