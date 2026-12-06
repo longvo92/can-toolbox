@@ -21,22 +21,24 @@ ALL_CHANNELS = 0
 
 # Parsed cantools databases, shared by every caller (the viewer, the converter): parsing a large DBC takes
 # seconds and the same file is parsed again by each rebuild, workspace open and DBC change. The key is the
-# file's identity (resolved path, mtime, size), so an edited file is parsed again; a parse error is never
-# stored. A cached database is read-only for every caller.
-DBC_CACHE_SIZE = 32
-_cache: OrderedDict[tuple[str, int, int], Any] = OrderedDict()
+# file's identity (resolved path, mtime, size, inode, ctime), so an edited or replaced file is parsed again
+# even when a copy kept the old mtime and size; a parse error is never stored. A cached database is read-only
+# for every caller. A parsed large DBC is big and the cache lives as long as the process: keep few.
+DBC_CACHE_SIZE = 8
+_Key = tuple[str, int, int, int, int]
+_cache: OrderedDict[_Key, Any] = OrderedDict()
 _cache_lock = threading.Lock()
 # One lock per file being parsed: two threads asking for the same file parse it once.
-_parsing: dict[tuple[str, int, int], threading.Lock] = {}
+_parsing: dict[_Key, threading.Lock] = {}
 
 
-def _cache_key(path: Path) -> tuple[str, int, int]:
+def _cache_key(path: Path) -> _Key:
     resolved = Path(path).resolve()
     stat = resolved.stat()  # a missing file raises FileNotFoundError, like the parser would
-    return str(resolved), stat.st_mtime_ns, stat.st_size
+    return str(resolved), stat.st_mtime_ns, stat.st_size, stat.st_ino, stat.st_ctime_ns
 
 
-def _cached(key: tuple[str, int, int]) -> Any:
+def _cached(key: _Key) -> Any:
     """The cached database of ``key`` (now the most recently used), or ``None``; hold ``_cache_lock``."""
     database = _cache.get(key)
     if database is not None:

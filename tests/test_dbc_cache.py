@@ -79,6 +79,19 @@ def test_a_changed_file_is_parsed_again(tmp_path, parses):
     assert len(parses) == 2
 
 
+def test_a_file_replaced_with_the_same_size_and_mtime_is_parsed_again(tmp_path, parses):
+    path = _dbc(tmp_path, message="Engine")
+    stat = path.stat()
+    parse_dbc(path)
+    replacement = _dbc(tmp_path, "new.dbc", message="Motors")  # as long as "Engine", so the size is equal
+    os.utime(replacement, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+    assert replacement.stat().st_size == stat.st_size
+    os.replace(replacement, path)  # what a backup restore or a copy that keeps the time stamps does
+    assert path.stat().st_mtime_ns == stat.st_mtime_ns
+    assert [message.name for message in parse_dbc(path).messages] == ["Motors"]
+    assert len(parses) == 2
+
+
 def test_a_parse_error_is_not_cached(tmp_path, parses):
     path = tmp_path / "broken.dbc"
     path.write_text("BO_ not a database", encoding="ascii")
