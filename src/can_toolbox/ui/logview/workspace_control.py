@@ -174,7 +174,6 @@ class WorkspaceController:
 
     def reset(self) -> None:
         """Back to the state of a fresh window: no logs, signals, DBCs or trace settings."""
-        self.window._queue.clear()
         self.pending = None
         self.pending_path = None
         self.window.sort_control.reset()
@@ -183,13 +182,8 @@ class WorkspaceController:
         self.window.signal_panel.set_plot_mode(False, [])
         self.window.logs.clear()
         self.window.logs.merge_mode = "date_time"
-        self.window._requested_offset.clear()
-        self.window._add_also.clear()
-        self.window._locating.clear()
-        self.window._rebuild_paths.clear()
-        self.window._build_pending = False
+        self.window.source_control.reset()
         self.deferred = None
-        self.window._inherited = None
         self.window.merge_date_time_action.setChecked(True)
         self.window.dbc_assignments = []
         self.window.bitrates = {}
@@ -323,7 +317,7 @@ class WorkspaceController:
         if self.window.logs.merging:
             # The signal list is restored against the merged view, once it is built.
             self.deferred = workspace
-            self.window._request_build()
+            self.window.source_control.request_build()
             return
         self.restore_view_settings(workspace)
 

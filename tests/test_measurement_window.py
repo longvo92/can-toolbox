@@ -171,11 +171,11 @@ def test_the_signal_list_survives_a_rebuild_of_the_merged_view(window, log_files
 def test_a_stale_build_is_dropped_when_the_settings_change_again(window, log_files, tmp_path):  # noqa: F811
     first, second = _two_logs(window, log_files, tmp_path)
     window.logs.merge_mode = "timestamp_only"
-    window._request_build()
+    window.source_control.request_build()
     window.logs.merge_mode = "date_time"
-    window._request_build()  # the second request supersedes the first, whichever one the worker started
+    window.source_control.request_build()  # the second request supersedes the first, whichever one the worker started
     _settled(window)
-    assert not window._build_pending
+    assert not window.source_control.build_pending
     assert window.logs.merged.view.log.frames.start_time == pytest.approx(first.log.frames.start_time)
 
 
@@ -413,16 +413,31 @@ def test_a_failed_or_cancelled_merge_goes_back_to_the_log_on_screen(window, log_
     window.logs.set_enabled(second, True)  # ticked, merged view not built yet
     assert window.logs.merging and window.logs.current is first
     window.workspace_control.deferred = object()
-    window._on_build_failed("boom")
-    assert window.workspace_control.deferred is None and window._inherited is None
+    window.source_control.on_build_failed("boom")
+    assert window.workspace_control.deferred is None and window.source_control.inherited is None
     assert [entry.enabled for entry in window.logs] == [True, False]
     assert "boom" in window.status_label.text() and window.logs.current is first
     assert "merged" not in window.file_label.text()
 
     window.workspace_control.deferred = object()
-    window._inherited = (0, 1)
-    window._cancel_load()
-    assert window.workspace_control.deferred is None and window._inherited is None
+    window.source_control.inherited = (0, 1)
+    window.source_control.cancel_load()
+    assert window.workspace_control.deferred is None and window.source_control.inherited is None
+
+
+def test_a_new_workspace_clears_the_pending_source_state(window):  # noqa: F811
+    sources = window.source_control
+    sources.queue.append("a.blf")
+    sources.requested_offset["a.blf"] = 5
+    sources.add_also.add("a.blf")
+    sources.rebuild_paths.add("a.blf")
+    sources.locating["a.blf"] = object()
+    sources.build_pending = True
+    sources.inherited = (0, 1)
+    window.workspace_control.reset()
+    assert not sources.queue and not sources.requested_offset and not sources.add_also
+    assert not sources.rebuild_paths and not sources.locating
+    assert sources.build_pending is False and sources.inherited is None
 
 
 def test_the_source_filter_keeps_its_log_when_another_one_is_closed(window, log_files, tmp_path):  # noqa: F811

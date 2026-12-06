@@ -5,7 +5,6 @@ from __future__ import annotations
 import dataclasses
 import datetime
 import json
-import math
 import os
 from functools import partial
 from pathlib import Path
@@ -33,7 +32,7 @@ from PySide6.QtWidgets import (
 from can_toolbox.canlog.bitrate import Bitrate, resolve_bitrates
 from can_toolbox.canlog.events import MAX_PINS, EventKey
 from can_toolbox.canlog.markers import MarkerSet
-from can_toolbox.canlog.workspace import OFFSET_LIMIT_S, TraceDisplay
+from can_toolbox.canlog.workspace import TraceDisplay
 from can_toolbox.ui.logview.condition_control import ConditionController
 from can_toolbox.ui.logview.dbc_panel import DbcPanel
 from can_toolbox.ui.logview.dbc_set import DbcSet
@@ -47,7 +46,7 @@ from can_toolbox.ui.logview.dialogs import (
 )
 from can_toolbox.ui.logview.export_dialog import ExportDialog
 from can_toolbox.ui.logview.graph_pages import GraphPage, GraphPages
-from can_toolbox.ui.logview.log_set import LogEntry, LogSet, MissingSource
+from can_toolbox.ui.logview.log_set import LogSet, MissingSource
 from can_toolbox.ui.logview.logs_panel import LogsPanel
 from can_toolbox.ui.logview.marker_control import MarkerController
 from can_toolbox.ui.logview.markers_panel import MarkersPanel
@@ -69,7 +68,8 @@ from can_toolbox.ui.logview.recent import RecentFiles
 from can_toolbox.ui.logview.signal_panel import SignalPanel, build_y_range_menu
 from can_toolbox.ui.logview.signal_set import SignalSet
 from can_toolbox.ui.logview.sort_control import TraceSortController
-from can_toolbox.ui.logview.tasks import Task, build_merged_view, decode_series, load_view, rebuild_view
+from can_toolbox.ui.logview.source_control import SourceController
+from can_toolbox.ui.logview.tasks import Task, decode_series
 from can_toolbox.ui.logview.trace import COLUMNS, TraceModel
 from can_toolbox.ui.logview.trace_layout import MARKER_ROW
 from can_toolbox.ui.logview.workspace_control import WorkspaceController
@@ -119,7 +119,6 @@ class LogViewerWindow(QMainWindow):
         self._binder = TextBinder(gui_language)
         self.logs = LogSet(self)
         self.worker: Task | None = None
-        self._queue: list[str] = []
         self.stats_worker: Task | None = None
         self.channel_worker: Task | None = None
         self.warm_worker: Task | None = None
@@ -129,17 +128,9 @@ class LogViewerWindow(QMainWindow):
         self._dbc_generation = 0
         self._status_before_dbc: tuple[str, dict] = ("", {})
         # Start-up notes (warm-up, old cache), kept so the info view still shows them after a log loads.
+        # Like log_path, ``_session_notes`` is per-session state: a new workspace clears it in
+        # WorkspaceController.reset() (the sources' own queues in SourceController.reset()).
         self._session_notes: list[str] = []
-        # The logs of the folder being added, and the ones among them that could not be read.
-        self._batch_paths: set[str] = set()
-        self._batch_failed: list[tuple[str, str]] = []
-        # What to say about a folder once the merged view of it is on screen (that view sets its own status).
-        self._batch_status: tuple[str, dict] | None = None
-        # True while the worker builds a merged view.
-        self._building = False
-        # Sources of the workspace that were not found: kept so saving does not drop them from the file.
-        # The DBC set the running load was started with.
-        self._loading_dbcs: list[tuple[str, int]] = []
         # Superseded statistics threads stay referenced until they finish; a
         # QThread destroyed while running aborts the process.
         self._retired: list[Task] = []
@@ -161,23 +152,7 @@ class LogViewerWindow(QMainWindow):
         self._go_to_text = ""
         self._closing = False
         self.workspace_control = WorkspaceController(self)
-        # Logs to shift again from memory (an offset change) instead of reading the file.
-        self._rebuild_paths: set[str] = set()
-        self._loading_offset = 0
-        self._requested_offset: dict[str, int] = {}
-        # Logs read for Add Logs / Add Folder: enabled beside the others instead of alone.
-        self._add_also: set[str] = set()
-        # Missing logs being pointed at a file: ``{new path: MissingSource}`` until that file is read.
-        self._locating: dict[str, MissingSource] = {}
-        # True while the read in progress is a Locate; if its missing log is removed meanwhile, the result is dropped.
-        self._loading_locate = False
-        # The merged view is built on the one worker, after loads; a change asks for another build and
-        # a result older than the last request is dropped.
-        self._build_pending = False
-        self._build_generation = 0
-        self._build_dbcs: list = []
-        # Zoom and cursors a change of settings hands on to the view that replaces the one on screen.
-        self._inherited: tuple | None = None
+        self.source_control = SourceController(self)
         # The bus bitrate the user typed per channel; a DBC's own are read from the DBC (effective_bitrates).
         self.bitrates: dict[int, Bitrate] = {}
         self._engine_log: list[str] = []
@@ -847,7 +822,7 @@ class LogViewerWindow(QMainWindow):
         self.quit_action.triggered.connect(self.close)
         self.bitrates_action.triggered.connect(self.edit_bitrates)
         self.hardware_action.triggered.connect(self.edit_hardware)
-        self.cancel_button.clicked.connect(self._cancel_load)
+        self.cancel_button.clicked.connect(self.source_control.cancel_load)
         self.filters.filter_changed.connect(self._apply_filter)
         self.filters.mode_changed.connect(self._apply_filter)
         self.filters.time_mode_changed.connect(self._apply_time_mode)
@@ -859,12 +834,12 @@ class LogViewerWindow(QMainWindow):
         self.find_previous_action.triggered.connect(lambda: self._find(False))
         self.logs.view_changed.connect(self._show_current_view)
         self.logs.view_changing.connect(self._remember_graph_state)
-        self.add_logs_action.triggered.connect(self._choose_added_logs)
+        self.add_logs_action.triggered.connect(self.source_control.choose_added_logs)
         self.start_action.triggered.connect(self.start_measurement)
         self.stop_action.triggered.connect(self.stop_measurement)
         self.filters.follow_toggled.connect(self._follow_toggled)
         self.trace.verticalScrollBar().valueChanged.connect(self._trace_scrolled)
-        self.add_folder_action.triggered.connect(self._choose_added_folder)
+        self.add_folder_action.triggered.connect(self.source_control.choose_added_folder)
         self.merge_date_time_action.triggered.connect(lambda: self.set_merge_mode("date_time"))
         self.merge_timestamp_action.triggered.connect(lambda: self.set_merge_mode("timestamp_only"))
         self.logs_panel.activate_requested.connect(self.enable_only)
@@ -880,7 +855,7 @@ class LogViewerWindow(QMainWindow):
         self.dbc_panel.assign_requested.connect(self.assign_dbcs)
         self.dbc_panel.files_dropped.connect(self.add_dbcs)
         self.dbc_panel.locate_requested.connect(self._locate_dbc_dialog)
-        self.logs_panel.locate_requested.connect(self._locate_dialog)
+        self.logs_panel.locate_requested.connect(self.source_control.locate_dialog)
         self.trace.customContextMenuRequested.connect(self._show_trace_menu)
         self.trace.selectionModel().currentRowChanged.connect(self._trace_moved)
         self.detail_action.setChecked(not self.detail_panel.isHidden())
@@ -1794,81 +1769,49 @@ class LogViewerWindow(QMainWindow):
 
         return [DbcAssignment(Path(path), channel) for path, channel in self.dbc_assignments]
 
+    # -- sources -------------------------------------------------------------------
+
     def open_logs(self, paths) -> None:
-        """Open several logs: one worker at a time, in the order they were given."""
-        if self._blocked_online():
-            return
-        queued = []
-        for path in paths:
-            # A log already waiting is read once, at its first place in the queue.
-            if path and str(Path(path)) not in queued and str(Path(path)) not in self._queue:
-                queued.append(str(Path(path)))
-        if not queued:
-            return
-        if self.is_busy():
-            # A load is running: the whole batch keeps its order behind it.
-            self._queue.extend(queued)
-            return
-        self._queue.extend(queued[1:])
-        self.open_log(queued[0])
+        self.source_control.open_logs(paths)
 
     def open_log(self, path: str) -> None:
-        """Read a log, or rebuild its view from what is in memory when only its offset changed."""
-        if not path:
-            return
-        if self.is_busy():
-            self._queue.append(str(Path(path)))
-            return
-        self.open_folder_button.hide()
-        self.log_path = str(Path(path))
-        self._loading_locate = self.log_path in self._locating
-        self._settings.setValue(SETTINGS_PREFIX + "last_log", self.log_path)
-        self._remember_log(self.log_path)
-        self._update_file_label()
-        assignments = self._assignments()
-        self._loading_dbcs = list(self.dbc_assignments)
-        log_path = Path(self.log_path)
-        offset_ns = self._source_offset(self.log_path)
-        self._loading_offset = offset_ns
-        known = self.logs.find(self.log_path)
-        if self.log_path in self._rebuild_paths and known is not None:
-            # Shift the frames in memory again, do not read the file.
-            log = known.log
-            work = lambda task: rebuild_view(log, assignments, task, offset_ns=offset_ns)  # noqa: E731
-            status = "Applying the offset to {name}…"
-        else:
-            work = lambda task: load_view(log_path, assignments, task, offset_ns=offset_ns)  # noqa: E731
-            status = "Reading {name}…"
-        self._rebuild_paths.discard(self.log_path)
-        self._retire_worker()
-        self.worker = Task(work)
-        self.worker.progress.connect(self.progress.setValue)
-        self.worker.succeeded.connect(self._on_loaded)
-        self.worker.failed.connect(self._on_failed)
-        self.worker.finished.connect(partial(self._on_worker_finished, self.worker))
-        self.progress.setValue(0)
-        self.progress.show()
-        self.cancel_button.show()
-        self._set_status(status, name=log_path.name)
-        self.worker.start()
-        self.busy_changed.emit(True)
-        self._set_controls_enabled()
+        self.source_control.open_log(path)
 
-    def _source_offset(self, path: str) -> int:
-        """Offset of a log: a change just asked for, the open source's, or the one a workspace being opened
-        gives it."""
-        key = str(Path(path))
-        known = self.logs.find(path)
-        if known is not None:
-            return self._requested_offset.get(key, known.offset_ns)
-        located = self._locating.get(key)
-        if located is not None:
-            return located.source.offset_ns
-        pending = self.workspace_control.pending
-        for source in pending.sources if pending is not None else ():
-            if str(Path(source.path)) == key:
-                return source.offset_ns
-        return 0
+    def add_logs(self, paths, batch: bool = False) -> None:
+        self.source_control.add_logs(paths, batch)
+
+    def enable_only(self, entry) -> None:
+        self.source_control.enable_only(entry)
+
+    def enable_all(self) -> None:
+        self.source_control.enable_all()
+
+    def disable_sources(self, entries) -> None:
+        self.source_control.disable_sources(entries)
+
+    def set_source_enabled(self, entry, enabled: bool) -> None:
+        self.source_control.set_source_enabled(entry, enabled)
+
+    def set_merge_mode(self, mode: str) -> None:
+        self.source_control.set_merge_mode(mode)
+
+    def set_source_offset_text(self, entry, text: str) -> None:
+        self.source_control.set_source_offset_text(entry, text)
+
+    def set_source_offset(self, entry, offset_ns: int) -> None:
+        self.source_control.set_source_offset(entry, offset_ns)
+
+    def merge_notes(self) -> list[tuple[str, str]]:
+        return self.source_control.merge_notes()
+
+    def merge_entry_notes(self) -> dict:
+        return self.source_control.merge_entry_notes()
+
+    def locate_source(self, missing: MissingSource, path: str) -> bool:
+        return self.source_control.locate_source(missing, path)
+
+    def locate_sources(self, pairs: list[tuple[MissingSource, str]]) -> int:
+        return self.source_control.locate_sources(pairs)
 
     def bus_channels(self, view=None) -> list[int]:
         """The channels (as shown) of the frames of ``view`` (default: on screen), 0 ("no channel") included."""
@@ -1993,372 +1936,6 @@ class LogViewerWindow(QMainWindow):
                 self._set_status("No bitrate for CAN {channel}: its bus load is not drawn",
                                  channel=lost[0].channel)
 
-    # -- the measurement -----------------------------------------------------------
-
-    def enable_only(self, entry) -> None:
-        """Show one log on its own, with the zoom and cursors it had (the old *Set Active*)."""
-        if entry is None or self.is_busy():
-            self.logs_panel.refresh()
-            return
-        self._inherited = None
-        self.logs.set_active(entry)
-        self._update_file_label()
-
-    def enable_all(self) -> None:
-        if self.is_busy() or not len(self.logs):
-            return
-        self._snapshot_graph_state()
-        self.logs.enable_all()
-        self._enabled_changed()
-
-    def disable_sources(self, entries) -> None:
-        if self.is_busy():
-            self.logs_panel.refresh()
-            return
-        self._snapshot_graph_state()
-        self.logs.set_enabled_only([entry for entry in self.logs.enabled_entries() if entry not in set(entries)])
-        self._enabled_changed()
-
-    def set_source_enabled(self, entry, enabled: bool) -> None:
-        """Tick or untick a log: the enabled logs are merged, and the zoom and cursors stay."""
-        if entry is None or self.is_busy() or entry.enabled == enabled:
-            self.logs_panel.refresh()
-            return
-        self._snapshot_graph_state()
-        self.logs.set_enabled(entry, enabled)
-        self._enabled_changed()
-
-    def _enabled_changed(self) -> None:
-        self._update_file_label()
-        if self.logs.merging:
-            self._request_build()
-        elif self.logs.current is not None:
-            self._show_current_view()  # a single log shows at once, with the zoom it inherits
-
-    def set_merge_mode(self, mode: str) -> None:
-        """Merge by date/time or by time stamp only; with several enabled logs the view is built again."""
-        if self._blocked_online():
-            return
-        if mode == self.logs.merge_mode:
-            return
-        if self.is_busy():
-            self.merge_date_time_action.setChecked(self.logs.merge_mode == "date_time")
-            self.merge_timestamp_action.setChecked(self.logs.merge_mode != "date_time")
-            return
-        self.logs.merge_mode = mode
-        self.merge_date_time_action.setChecked(mode == "date_time")
-        self.merge_timestamp_action.setChecked(mode != "date_time")
-        if self.logs.merging:
-            self._snapshot_graph_state()
-            self._request_build()
-
-    def set_source_offset_text(self, entry, text: str) -> None:
-        """Offset in seconds as typed in the Logs panel (a decimal comma is fine, negative too)."""
-        try:
-            seconds = float(text.strip().replace(",", "."))
-            if not math.isfinite(seconds) or abs(seconds) > OFFSET_LIMIT_S:
-                raise ValueError(text)
-        except ValueError:
-            self._set_status("The offset is a number of seconds, for example 1.5 or -0.25: {text}", text=text.strip())
-            self.logs_panel.refresh()
-            return
-        self.set_source_offset(entry, round(seconds * 1e9))
-
-    def set_source_offset(self, entry, offset_ns: int) -> None:
-        """Shift one log in time; its own view and, when enabled with others, the merged view follow."""
-        if entry is None or self.is_busy() or offset_ns == entry.offset_ns:
-            self.logs_panel.refresh()
-            return
-        key = str(Path(entry.path))
-        self._requested_offset[key] = offset_ns
-        self._rebuild_paths.add(key)
-        if entry.enabled:
-            self._snapshot_graph_state()
-        self.open_logs([entry.path])
-
-    def _request_build(self) -> None:
-        """Ask for the merged view of the enabled logs; it is built once the worker is free."""
-        self._queue_build()
-        if self._build_pending and not self.is_busy():
-            self._start_build()
-
-    def _queue_build(self) -> None:
-        """Note that the merged view is out of date; the worker builds it when it is free (never between
-        the files of a batch)."""
-        if not self.logs.merging:
-            self._build_pending = False
-            return
-        self._build_generation += 1
-        self._build_pending = True
-
-    def _abandon_merge(self) -> None:
-        """A merged build was cancelled or failed: show one log again instead of a merge that is not there.
-
-        The enabled logs would otherwise stay ticked and labelled merged while the trace, statistics and
-        Export still covered only the log that was on screen.
-        """
-        self._build_pending = False
-        self.workspace_control.deferred = None
-        self._inherited = None
-        self._batch_status = None
-        enabled = self.logs.enabled_entries()
-        if len(enabled) < 2:
-            return
-        shown = self.logs.current if isinstance(self.logs.current, LogEntry) else None
-        self.logs.set_enabled_only([shown if shown in enabled else enabled[0]])
-        self._update_file_label()
-        self.logs_panel.refresh()
-
-    def _start_build(self) -> None:
-        if not self.logs.merging or self.workspace_control.pending is not None:
-            if not self.logs.merging:
-                self._build_pending = False
-            return
-        self._build_pending = False
-        generation = self._build_generation
-        measurement = self.logs.measurement()
-        assignments = self._assignments()
-        self._build_dbcs = list(self.dbc_assignments)
-        self._retire_worker()
-        self.worker = Task(lambda task: build_merged_view(measurement, assignments, task))
-        self.worker.progress.connect(self.progress.setValue)
-        self.worker.succeeded.connect(lambda view: self._on_built(generation, view))
-        self.worker.failed.connect(self._on_build_failed)
-        self.worker.finished.connect(partial(self._on_worker_finished, self.worker))
-        self.progress.setValue(0)
-        self.progress.show()
-        self.cancel_button.show()
-        self._set_status("Merging {count} logs…", count=len(self.logs.enabled_entries()))
-        self._building = True
-        self.worker.start()
-        self.busy_changed.emit(True)
-        self._set_controls_enabled()
-
-    def _on_built(self, generation: int, view) -> None:
-        if generation != self._build_generation or not self.logs.merging:
-            return  # the enabled logs changed while this was built; the newer build follows
-        if self._build_dbcs != self.dbc_assignments:
-            from can_toolbox.canlog.database import LogDatabase
-
-            view.set_database(LogDatabase.load(self._assignments()))
-        if self.logs.current is not None and self._inherited is None:
-            self._snapshot_graph_state()
-        self.logs.set_merged_view(view)
-        if self.workspace_control.deferred is not None:
-            workspace, self.workspace_control.deferred = self.workspace_control.deferred, None
-            self.workspace_control.restore_view_settings(workspace)
-            self.workspace_control.mark_clean()
-        if self._batch_status is not None:
-            status, self._batch_status = self._batch_status, None
-            self._set_status(status[0], **status[1])
-        if view.log.warnings or view.log.issues:
-            self._show_log_notes()
-
-    def _on_build_failed(self, message: str) -> None:
-        self._abandon_merge()
-        self._set_status("Could not merge the logs: {error}", error=message)
-
-    def merge_notes(self) -> list[tuple[str, str]]:
-        """Time overlaps and logs without a start time in the merged view on screen, as ``(kind, text)``.
-
-        Empty unless the merged view is shown and still matches the open logs.
-        """
-        state = self.logs.merged
-        if state is None or self.logs.current is not state or not self.logs.merging:
-            return []
-        measured = state.view.log
-        sources = measured.measurement.sources
-        if len(sources) != len(self.logs.entries) or any(
-                source.log is not entry.log for source, entry in zip(sources, self.logs.entries)):
-            return []
-        names = [entry.name for entry in self.logs.entries]
-        origin = state.view.origin_ns
-        notes = []
-        for item in measured.overlaps:
-            notes.append(("overlap", self._tr(
-                "Time overlap on CAN {channel}: {first} and {second} ({start}–{end} s)",
-                channel=item.channel, first=names[item.first], second=names[item.second],
-                start=f"{(item.start_ns - origin) / 1e9:.3f}", end=f"{(item.end_ns - origin) / 1e9:.3f}")))
-        for issue in measured.issues:
-            notes.append(("no_start_time", self._tr(
-                "{name} has no absolute start time and is not merged by date/time", name=names[issue.source])))
-        return notes
-
-    def merge_entry_notes(self) -> dict:
-        """The same findings per log, worded for the Logs panel: ``{entry: [(kind, text)]}``."""
-        state = self.logs.merged
-        if not self.merge_notes():
-            return {}
-        measured = state.view.log
-        entries = self.logs.entries
-        origin = state.view.origin_ns
-        found: dict = {}
-        for item in measured.overlaps:
-            span = (f"{(item.start_ns - origin) / 1e9:.3f}", f"{(item.end_ns - origin) / 1e9:.3f}")
-            for mine, other in ((item.first, item.second), (item.second, item.first)):
-                found.setdefault(entries[mine], []).append(("overlap", self._tr(
-                    "Overlaps {other} on CAN {channel} from {start} s to {end} s",
-                    other=entries[other].name, channel=item.channel, start=span[0], end=span[1])))
-        for issue in measured.issues:
-            found.setdefault(entries[issue.source], []).append(("no_start_time", self._tr(
-                "No absolute start time: not merged by date/time. Choose Measurement → Merge by Time Stamp Only.")))
-        return found
-
-    def _update_merge_notice(self) -> None:
-        """The first overlap or missing start time in the status bar, ``(+N more)`` for the rest."""
-        notes = self.merge_notes()
-        if not notes:
-            self.merge_label.hide()
-            return
-        text = notes[0][1] + (self._tr(" (+{count} more)", count=len(notes) - 1) if len(notes) > 1 else "")
-        self.merge_label.setText(text)
-        self.merge_label.setToolTip("\n".join(note for _kind, note in notes))
-        self.merge_label.show()
-
-    # -- adding logs ---------------------------------------------------------------
-
-    def _choose_added_logs(self) -> None:
-        from PySide6.QtWidgets import QFileDialog
-
-        start = str(Path(self.log_path).parent) if self.log_path else ""
-        paths, _ = QFileDialog.getOpenFileNames(self, self._tr("Add Logs…"), start, LOG_FILTER)
-        if paths:
-            self.add_logs(paths)
-
-    def _choose_added_folder(self, folder: str = "") -> None:
-        """Ask for a folder of logs (pre-filled when one was dropped) and add what it holds."""
-        from can_toolbox.ui.logview.dialogs import AddFolderDialog
-
-        start = str(Path(self.log_path).parent) if self.log_path else ""
-        dialog = AddFolderDialog(self, self._binder, start, folder if isinstance(folder, str) else "")
-        try:
-            if dialog.exec() != QDialog.DialogCode.Accepted:
-                return
-            files = [str(path) for path in dialog.files()]
-        finally:
-            dialog.deleteLater()
-        self.add_logs(files, batch=True)
-
-    def add_logs(self, paths, batch: bool = False) -> None:
-        """Add logs to the measurement and enable them beside the ones already enabled.
-
-        A ``batch`` (a folder) is reported as a whole when it is done: logs that could not be read are
-        listed in Log Info, and the new logs are ordered by when they start.
-        """
-        if self._blocked_online():
-            return
-        fresh = []
-        for path in paths:
-            known = self.logs.find(path)
-            if known is not None:
-                if not known.enabled and not self.is_busy():
-                    self.logs.set_enabled(known, True)
-                continue
-            fresh.append(str(Path(path)))
-        if fresh:
-            self._add_also.update(fresh)
-            if batch:
-                if not self._batch_paths:
-                    self._batch_failed = []  # a folder added while another still loads adds to its report
-                self._batch_paths.update(fresh)
-            self.open_logs(fresh)
-        if self.logs.merging:
-            self._snapshot_graph_state()
-            self._request_build()
-
-    def _discard_dropped_locate(self) -> bool:
-        """True when the read that just ended was a Locate whose missing log was removed meanwhile."""
-        if not self._loading_locate or self.log_path in self._locating:
-            return False
-        self._loading_locate = False
-        self._requested_offset.pop(self.log_path, None)
-        self._add_also.discard(self.log_path)
-        self._set_status("Removed {name}", name=Path(self.log_path).name)
-        return True
-
-    def _on_loaded(self, loaded) -> None:
-        if self._discard_dropped_locate():
-            return
-        view = loaded.view
-        if self.logs.current is not None:
-            # The window binds what is on screen again below; it keeps its zoom and
-            # cursors whether it or another log was (re)loaded.
-            self._remember_graph_state()
-        if self._loading_dbcs != self.dbc_assignments:
-            # The DBCs changed while this log was read: give it the current set.
-            from can_toolbox.canlog.database import LogDatabase
-
-            view.set_database(LogDatabase.load(self._assignments()))
-        offset_ns = self._loading_offset
-        self._requested_offset.pop(self.log_path, None)
-        also = self.log_path in self._add_also
-        self._add_also.discard(self.log_path)
-        located = self._locating.pop(self.log_path, None)
-        # A located log keeps what the workspace stored: enabled beside the others, or off when it was off.
-        enabled = None if located is None else bool(located.source.enabled)
-        entry = self.logs.add(self.log_path, loaded, offset_ns=offset_ns, exclusive=not also,
-                              enabled=enabled)
-        if located is not None:
-            self._relocated(located, self.log_path)
-        # A reload of the log already shown changes no current state, so bind again here.
-        self._show_current_view()
-        if entry.enabled and self.logs.merging:
-            self._queue_build()
-        if not self._queue:
-            self.workspace_control.finish_pending()
-        if view.log.warnings or view.database.errors:
-            self._show_log_notes()
-
-    def _relocated(self, missing: MissingSource, path: str) -> None:
-        """A missing log was read from ``path``: it is no longer missing, and pins and the reference follow it."""
-        old = str(Path(missing.path))
-        self.logs.forget_missing([old])
-        self.logs.replace_in_order(old, path)
-        self.pins = [dataclasses.replace(key, source=path) if str(Path(key.source)) == old else key
-                     for key in self.pins]
-        if self.reference is not None and str(Path(self.reference.source)) == old:
-            self.reference = dataclasses.replace(self.reference, source=path)
-        self._refresh_pins()
-        self._refresh_reference()
-        self._set_status("Located {name}", name=Path(path).name)
-
-    def locate_source(self, missing: MissingSource, path: str) -> bool:
-        """Read ``path`` in place of a log of the workspace that is missing, with the offset and enabled state the
-        workspace stored. False (with the reason in the status) when it cannot be used."""
-        return self.locate_sources([(missing, path)]) == 1
-
-    def locate_sources(self, pairs: list[tuple[MissingSource, str]]) -> int:
-        """Locate several missing logs with one read. Each usable path is read in place of its missing log; the
-        others leave the reason in the status. Returns how many paths were accepted."""
-        from can_toolbox.canlog.reader import SUPPORTED_SUFFIXES
-
-        if self.is_busy():
-            self._set_status("Wait for the running task to finish.")
-            return 0
-        keys: list[str] = []
-        for missing, path in pairs:
-            key = str(Path(path))
-            if not Path(path).is_file():
-                self._set_status("Not found: {paths}", paths=key)
-            elif Path(path).suffix.lower() not in SUPPORTED_SUFFIXES:
-                self._set_status("Unsupported log format: {name}", name=Path(path).name)
-            elif self.logs.find(key) is not None or key in self._locating:
-                self._set_status("{name} is already open.", name=Path(path).name)
-            else:
-                self._locating[key] = missing
-                keys.append(key)
-        if keys:
-            self.open_logs(keys)
-        return len(keys)
-
-    def _locate_dialog(self, missing: MissingSource) -> None:
-        from PySide6.QtWidgets import QFileDialog
-
-        start = str(Path(missing.path).parent) if Path(missing.path).parent.is_dir() else ""
-        path, _ = QFileDialog.getOpenFileName(self, self._tr("Locate {name}", name=missing.name), start, LOG_FILTER)
-        if path:
-            self.locate_source(missing, path)
-
     def _show_current_view(self) -> None:
         """Bind the trace, the graph and the panels to what is on screen: one log, or the merged logs."""
         view = self.view
@@ -2374,7 +1951,7 @@ class LogViewerWindow(QMainWindow):
             self._refresh_pins()
             self._refresh_reference()
             self._update_file_label()
-            self._update_merge_notice()
+            self.source_control.update_merge_notice()
             self._set_controls_enabled()
             return
         state = self.logs.current
@@ -2382,9 +1959,9 @@ class LogViewerWindow(QMainWindow):
         shown = active or next(iter(self.logs.enabled_entries()), None)
         if shown is not None:
             self.log_path = shown.path
-        if self._inherited is not None:
+        if self.source_control.inherited is not None:
             # A change of settings: the new view opens where the old one was looking.
-            state.graph_state, self._inherited = self._inherited, None
+            state.graph_state, self.source_control.inherited = self.source_control.inherited, None
         self._show_graph_state(state)
         self.marker_control.refresh_view()
         self._loaded_summary = {"count": f"{len(view.frames):,}", "duration": f"{self.duration():.3f}"}
@@ -2396,7 +1973,7 @@ class LogViewerWindow(QMainWindow):
         self._show_info()
         self._reset_signals()
         self._update_file_label()
-        self._update_merge_notice()
+        self.source_control.update_merge_notice()
         # Last, so what they report (a reference that is gone) is not overwritten by the load status.
         self._refresh_pins()
         self._refresh_reference()
@@ -2430,7 +2007,7 @@ class LogViewerWindow(QMainWindow):
         """Hand the zoom and cursors on to whichever view is shown next (a settings change, not a switch)."""
         self._remember_graph_state()
         state = self.logs.current
-        self._inherited = state.graph_state if state is not None else None
+        self.source_control.inherited = state.graph_state if state is not None else None
 
     def apply_graph_settings(self) -> None:
         """The fit limit changed in Settings: bound the time axis again."""
@@ -2486,35 +2063,6 @@ class LogViewerWindow(QMainWindow):
         self.graph.go_to(seconds)
         self._update_signal_values()
 
-    def _on_failed(self, message: str) -> None:
-        if self._discard_dropped_locate():
-            self.logs_panel.refresh()
-            return
-        located = self._locating.pop(self.log_path, None)
-        if located is not None:
-            # Still missing; the error belongs to the file just chosen, not to the stored path.
-            error = f"{Path(self.log_path).name}: {message}"
-            self.logs.add_missing(dataclasses.replace(located, error=error))
-        pending = self.workspace_control.pending
-        if pending is not None:
-            # A log of a workspace that cannot be read is a missing log: the workspace still opens.
-            key = str(Path(self.log_path))
-            stored = next((source for source in pending.sources if str(Path(source.path)) == key), None)
-            if stored is not None:
-                self.logs.add_missing(MissingSource(stored, "unreadable", message))
-                self._add_session_note(
-                    f"[!] {self._tr('Could not read {path}: {error}', path=self.log_path, error=message)}")
-        else:
-            self.workspace_control.pending_path = None
-        # An offset that was asked for but not applied: the Logs panel shows what the log really has.
-        self._requested_offset.pop(self.log_path, None)
-        self._add_also.discard(self.log_path)
-        self._rebuild_paths.discard(self.log_path)
-        if self.log_path in self._batch_paths:
-            self._batch_failed.append((self.log_path, message))
-        self.logs_panel.refresh()
-        self._set_status("Could not open the log: {error}", error=message)
-
     def _retire_worker(self) -> None:
         """Keep a worker that is still running alive until it ends: it must never be dropped mid-run."""
         old = self.worker
@@ -2522,77 +2070,6 @@ class LogViewerWindow(QMainWindow):
             old.cancelled.set()
             self._retired.append(old)
             old.finished.connect(lambda: self._retired.remove(old) if old in self._retired else None)
-
-    def _on_worker_finished(self, worker=None) -> None:
-        if worker is not None and worker is not self.worker:
-            return  # a worker that another one has already replaced; the newer one carries on
-        self._building = False
-        self.progress.hide()
-        self.cancel_button.hide()
-        self.busy_changed.emit(False)
-        self._set_controls_enabled()
-        if self._queue:
-            self.open_log(self._queue.pop(0))
-        else:
-            self.workspace_control.finish_pending()
-            self._finish_batch()
-            if self._build_pending:
-                self._start_build()
-
-    def _finish_batch(self) -> None:
-        """A folder was added: order its logs by start, list the unreadable ones and say what happened."""
-        if not self._batch_paths:
-            return
-        paths, failed = self._batch_paths, self._batch_failed
-        self._batch_paths, self._batch_failed = set(), []
-        added = [entry for entry in self.logs.entries if str(Path(entry.path)) in paths]
-        if len(added) > 1:
-            from can_toolbox.canlog.measurement import Source, start_order
-
-            ordered = [added[index] for index in start_order([Source(entry.log) for entry in added])]
-            slots = iter(ordered)
-            members = set(added)
-            self.logs.reorder([next(slots) if entry in members else entry for entry in self.logs.entries])
-            if self.logs.merging:
-                self._build_generation += 1
-                self._build_pending = True
-        for path, error in failed:
-            self._add_session_note(f"[!] {self._tr('Could not read {path}: {error}', path=path, error=error)}")
-        if failed:
-            status = ("Added {count} logs; {failed} could not be read (see Log Info).",
-                      {"count": len(added), "failed": len(failed)})
-        else:
-            status = ("Added {count} logs.", {"count": len(added)})
-        if self._build_pending:
-            self._batch_status = status
-        else:
-            self._set_status(status[0], **status[1])
-        if self.view is not None:
-            self._show_info()
-
-    def _cancel_load(self) -> None:
-        was_building = self._building and bool(self.worker and self.worker.isRunning())
-        self._queue.clear()
-        self._requested_offset.clear()
-        self._add_also.clear()
-        self._locating.clear()
-        self._rebuild_paths.clear()
-        self._batch_paths.clear()
-        self._batch_failed = []
-        self._batch_status = None
-        self._build_pending = False
-        if self.workspace_control.pending is not None:
-            self.logs.set_missing([])  # the half-opened workspace is dropped, its missing logs with it
-        self.workspace_control.pending = None
-        self.workspace_control.pending_path = None
-        self.workspace_control.deferred = None
-        self._inherited = None
-        self.logs_panel.refresh()
-        if self.worker and self.worker.isRunning():
-            self.worker.cancelled.set()
-            if was_building:
-                self._abandon_merge()
-            self._set_status("Cancelled.")
 
     def _populate_channels(self) -> None:
         import numpy as np
@@ -2860,7 +2337,7 @@ class LogViewerWindow(QMainWindow):
         self.worker.progress.connect(self.progress.setValue)
         self.worker.succeeded.connect(self._on_exported)
         self.worker.failed.connect(lambda message: self._set_status("Export failed: {error}", error=message))
-        self.worker.finished.connect(partial(self._on_worker_finished, self.worker))
+        self.worker.finished.connect(partial(self.source_control.on_worker_finished, self.worker))
         self.progress.setValue(0)
         self.progress.show()
         self.cancel_button.show()
@@ -2910,12 +2387,12 @@ class LogViewerWindow(QMainWindow):
     def _cancel_locates(self, missing: list[MissingSource]) -> None:
         """Removing a missing log wins over a Locate of it that has not finished: nothing may bring it back."""
         stored = {str(Path(item.path)) for item in missing}
-        for key, item in list(self._locating.items()):
+        for key, item in list(self.source_control.locating.items()):
             if str(Path(item.path)) not in stored:
                 continue
-            del self._locating[key]  # a read of it that is already running notices this when it ends
-            if key in self._queue:
-                self._queue.remove(key)
+            del self.source_control.locating[key]  # a read of it that is already running notices this when it ends
+            if key in self.source_control.queue:
+                self.source_control.queue.remove(key)
 
     def close_logs(self, entries) -> None:
         """Close logs; the newest of the rest becomes active, or nothing is shown. Missing logs are forgotten."""
@@ -2930,7 +2407,7 @@ class LogViewerWindow(QMainWindow):
             self._cancel_dbc_load()  # with no log open there is nothing for a pending DBC load to decode
             self._show_current_view()
         elif self.logs.merging:
-            self._request_build()
+            self.source_control.request_build()
         self._update_file_label()
 
     # -- workspace -----------------------------------------------------------------
@@ -3436,7 +2913,7 @@ class LogViewerWindow(QMainWindow):
             event.acceptProposedAction()
             # The dialog asks about subfolders and counts the logs; it opens once the drop has ended, so
             # the program that dragged the folder is not held up by a modal dialog.
-            QTimer.singleShot(0, lambda folder=folders[0]: self._choose_added_folder(folder))
+            QTimer.singleShot(0, lambda folder=folders[0]: self.source_control.choose_added_folder(folder))
             return
         event.acceptProposedAction()
 

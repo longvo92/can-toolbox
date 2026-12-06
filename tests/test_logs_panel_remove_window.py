@@ -128,7 +128,7 @@ def test_removing_missing_logs_cancels_the_locates_still_to_run(window, log_file
     # the first read is running, the rest waits in the queue
     window.close_logs(missing)
     _settled(window)
-    assert len(window.logs) == 0 and not window.logs.missing and not window._locating
+    assert len(window.logs) == 0 and not window.logs.missing and not window.source_control.locating
     assert window.logs_panel.table.rowCount() == 0
     assert window.status_label.text().startswith("Removed")
 
@@ -158,7 +158,7 @@ def test_a_cancelled_locate_of_a_removed_log_does_not_swallow_the_next_open(wind
     missing = list(window.logs.missing)
     assert window.locate_sources([(missing[0], str(first))]) == 1 and window.is_busy()
     window.close_logs(missing)
-    window._cancel_load()
+    window.source_control.cancel_load()
     _settled(window)
     window.open_log(str(first))
     _settled(window)
