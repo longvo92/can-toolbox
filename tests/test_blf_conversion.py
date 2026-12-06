@@ -8,6 +8,7 @@ import pytest
 from scipy.io import loadmat, savemat
 
 from can_toolbox.blf_mat import converter as core
+from can_toolbox.blf_mat.formula import apply_signal_formula, validate_signal_formula
 from can_toolbox.blf_mat.options import ConversionOptions, OptionError, run_conversion
 
 pytestmark = pytest.mark.usefixtures("blf_runtime")
@@ -91,17 +92,17 @@ def test_duplicate_element_rejected(tmp_path):
 @pytest.mark.parametrize("formula", ["__import__('os')", "x.real", "x[0]", "sum(x)"])
 def test_formula_cannot_execute_code(formula):
     with pytest.raises(RuntimeError, match="Invalid signal formula"):
-        core.validate_signal_formula(formula)
+        validate_signal_formula(formula)
 
 
 def test_nonfinite_formula_rejected():
     with pytest.raises(RuntimeError, match="NaN/Inf"):
-        core.apply_signal_formula([1], "x/0", "Bus.Value")
+        apply_signal_formula([1], "x/0", "Bus.Value")
 
 
 def test_status_then_formula_and_integer_saturation():
     mapped = core.apply_status_mapping([0, 4, 7], {0: 0, 4: 1, 7: 2}, "Bus.Value")
-    values = core.apply_signal_formula(mapped, "x*200+0.5", "Bus.Value")
+    values = apply_signal_formula(mapped, "x*200+0.5", "Bus.Value")
     assert core.cast_signal_data(values, "uint8").tolist() == [1, 201, 255]
     assert core.cast_signal_data([-1.5, 1.5], "int8").tolist() == [-2, 2]
 
@@ -189,7 +190,6 @@ def test_environment_check_reports_modules_without_starting_matlab(monkeypatch):
 def test_converter_parses_dbcs_through_the_shared_cache_and_still_skips_a_bad_one(tmp_path):
     from can_toolbox.canlog.database import clear_dbc_cache, is_parsed
 
-    core.load_runtime_dependencies()
     good = tmp_path / "good.dbc"
     good.write_text(
         'VERSION ""\nNS_ :\nBS_:\nBU_: ECU\nBO_ 256 Engine: 8 ECU\n SG_ Rpm : 0|16@1+ (1,0) [0|65535] "rpm" ECU\n',
@@ -207,3 +207,26 @@ def test_converter_parses_dbcs_through_the_shared_cache_and_still_skips_a_bad_on
     assert names == {"Rpm"} and [c.dbc_file for c in candidates["rpm"]] == [str(good)]
     assert any("[WARN] Skip DBC bad.dbc" in line for line in lines)
     assert is_parsed(good) and not is_parsed(bad)
+
+
+def test_a_formula_is_validated_without_loading_the_converter():
+    import os
+    import sys
+
+    probe = (
+        "import sys\n"
+        "from can_toolbox.blf_mat.config import ConfigError, _check_formula\n"
+        "_check_formula('*1000', 'x')\n"
+        "try:\n"
+        "    _check_formula('__import__(1)', 'x')\n"
+        "except ConfigError:\n"
+        "    pass\n"
+        "else:\n"
+        "    raise SystemExit('an invalid formula was accepted')\n"
+        "print(','.join(n for n in ('numpy', 'scipy', 'can_toolbox.blf_mat.converter') if n in sys.modules))\n"
+    )
+    src = str(Path(__file__).resolve().parents[1] / "src")
+    result = subprocess.run([sys.executable, "-c", probe], capture_output=True, text=True, timeout=120,
+                            env={**os.environ, "PYTHONPATH": src})
+    assert result.returncode == 0, result.stderr or result.stdout
+    assert result.stdout.strip() == ""

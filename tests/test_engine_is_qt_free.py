@@ -15,8 +15,7 @@ import can_toolbox.blf_mat, can_toolbox.canlog, can_toolbox.dbc_compare
 for package in (can_toolbox.dbc_compare, can_toolbox.blf_mat, can_toolbox.canlog):
     for module in pkgutil.walk_packages(package.__path__, package.__name__ + "."):
         importlib.import_module(module.name)
-import can_toolbox.blf_mat.converter as converter
-converter.load_runtime_dependencies()
+import can_toolbox.blf_mat.converter
 leaked = sorted(name for name in sys.modules if name.split(".")[0] in {"PySide6", "shiboken6", "tkinter"})
 print(",".join(leaked))
 """

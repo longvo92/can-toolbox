@@ -497,7 +497,7 @@ def _check_identifier(name: str, label: str) -> None:
 def _check_formula(formula: str, label: str) -> None:
     if not formula:
         return
-    from can_toolbox.blf_mat.converter import validate_signal_formula
+    from can_toolbox.blf_mat.formula import validate_signal_formula
 
     try:
         validate_signal_formula(formula)

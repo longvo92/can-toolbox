@@ -57,10 +57,9 @@ interfaces:
 
 @pytest.fixture
 def blf_runtime():
-    """Load the converter's lazily imported numeric packages."""
+    """The converter module, with the numeric packages it needs imported."""
     from can_toolbox.blf_mat import converter
 
-    converter.load_runtime_dependencies()
     return converter
 
 

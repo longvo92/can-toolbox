@@ -16,6 +16,7 @@ for the procedure.
 
 ### Changed
 
+- The BLF to MAT converter loads its numeric packages like the rest of the engines, and mapping formulas are checked without loading it; conversion results are unchanged.
 - Adding, removing, assigning or locating a **DBC file** no longer freezes the window while a large DBC is read: it loads in the background, and the newest change wins when several follow each other. A DBC file is parsed once while it is unchanged, so reopening logs and workspaces, rebuilding the merged view and the Dataset export reuse it.
 
 ## [2.11.0] - 2026-12-04

@@ -22,8 +22,10 @@ def export_frames_table(table, target: Path) -> float:
     """Write frames already in memory, for example the cut the Log Viewer exports."""
     if not len(table):
         raise RuntimeError("No CAN frames to export.")
+    from scipy.io import savemat
+
     fields = frame_fields(table)
-    core.savemat(target, {"Frames": fields}, do_compression=True, long_field_names=True, oned_as="column")
+    savemat(target, {"Frames": fields}, do_compression=True, long_field_names=True, oned_as="column")
     core.log(f"  Frames: {len(table)} CAN/CAN-FD frames -> {target}")
     timestamps = fields["Timestamp"]
     return max(core.MIN_FALLBACK_DURATION_S, float(timestamps.max() - timestamps.min()))
