@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import ast
 import math
+import os
 import re
+import signal
 import subprocess
 import tempfile
 import time
@@ -66,6 +68,11 @@ MIN_FALLBACK_DURATION_S = 1.0
 # -----------------------------------------------------------------------------
 
 _log_callback: ContextVar[Callable[[str], None] | None] = ContextVar("log_callback", default=None)
+
+
+# The export job's cancel check while ``convert`` runs: the MATLAB packaging step polls it. A context variable, not
+# a parameter, so the call chain and the functions tests replace keep their signatures.
+_cancel_check: ContextVar[Callable[[], bool] | None] = ContextVar("cancel_check", default=None)
 
 
 def log(msg: str = "") -> None:
@@ -1011,25 +1018,77 @@ def make_batch_dataset_packager_script(
     script_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
+# A headless MATLAB packaging run that outlasts this (a license dialog, a path problem) is stopped.
+MATLAB_BATCH_TIMEOUT_S = 1800
+# How often the run is checked for a cancel request and the timeout.
+MATLAB_POLL_S = 0.2
+
+
+def _kill_process_tree(proc: subprocess.Popen) -> None:
+    """Stop ``proc`` and the processes it started; MATLAB spawns children that outlive a plain kill."""
+    try:
+        if os.name == "nt":
+            subprocess.run(
+                ["taskkill", "/F", "/T", "/PID", str(proc.pid)],
+                capture_output=True, check=False, timeout=30,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+        else:
+            os.killpg(proc.pid, signal.SIGKILL)  # the run was started as the leader of its own group
+    except (OSError, subprocess.SubprocessError):
+        pass
+    proc.kill()  # a no-op when the tree is already gone; the fallback when the tree kill failed
+
+
 def run_matlab_batch(matlab_exe: Path, script_path: Path, cwd: Path) -> None:
-    """Run one headless MATLAB process and keep successful output concise."""
+    """Run one headless MATLAB process and keep successful output concise.
+
+    The run stops, with its child processes, when the export is cancelled or after ``MATLAB_BATCH_TIMEOUT_S``;
+    either raises a ``RuntimeError`` that says which.
+    """
     cmd = [
         str(matlab_exe),
         "-batch",
         f"run('{matlab_quote(str(script_path))}')",
     ]
-    proc = subprocess.run(
+    cancelled = _cancel_check.get()
+    timeout_s = MATLAB_BATCH_TIMEOUT_S
+    proc = subprocess.Popen(
         cmd,
         cwd=str(cwd),
-        capture_output=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
         text=True,
         errors="replace",
-        check=False,
         # A windowed app would otherwise flash a console for the MATLAB process.
         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        start_new_session=os.name != "nt",
     )
+    deadline = time.monotonic() + timeout_s
+    try:
+        while True:
+            if cancelled is not None and cancelled():
+                reason = "MATLAB Dataset packaging was cancelled."
+            elif time.monotonic() >= deadline:
+                reason = f"MATLAB Dataset packaging timed out after {timeout_s:g} s."
+            else:
+                try:
+                    stdout, stderr = proc.communicate(timeout=MATLAB_POLL_S)
+                except subprocess.TimeoutExpired:
+                    continue
+                break
+            _kill_process_tree(proc)
+            try:
+                proc.communicate(timeout=10)  # reap it and close the pipes
+            except subprocess.TimeoutExpired:
+                pass
+            raise RuntimeError(reason)
+    except BaseException:
+        if proc.poll() is None:
+            _kill_process_tree(proc)
+        raise
     combined = "\n".join(
-        part.strip() for part in (proc.stdout, proc.stderr) if part and part.strip()
+        part.strip() for part in (stdout, stderr) if part and part.strip()
     )
     if proc.returncode != 0:
         if combined:
@@ -1256,13 +1315,21 @@ def _convert(paths: SelectedPaths) -> list[Path]:
     return [*frame_files, *(path for pair in packaged_files for path in pair if path)]
 
 
-def convert(paths: SelectedPaths, log_callback: Callable[[str], None] | None = None) -> list[Path]:
+def convert(
+    paths: SelectedPaths,
+    log_callback: Callable[[str], None] | None = None,
+    *,
+    cancel: Callable[[], bool] | None = None,
+) -> list[Path]:
     """Run one conversion and return the files it wrote.
 
-    ``log_callback`` receives every log line and stays local to this context.
+    ``log_callback`` receives every log line and stays local to this context. ``cancel`` returns true once
+    the caller wants to stop: a running MATLAB packaging process is then killed and ``RuntimeError`` raised.
     """
     token = _log_callback.set(log_callback)
+    cancel_token = _cancel_check.set(cancel)
     try:
         return _convert(paths)
     finally:
+        _cancel_check.reset(cancel_token)
         _log_callback.reset(token)

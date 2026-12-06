@@ -93,3 +93,26 @@ def test_a_file_written_twice_in_one_run_is_listed_once(scoped_log, tmp_path):  
     result = run_export(LogView(open_log(path), LogDatabase.load([])), job, log_callback=lambda _line: None)
     assert [file.name for file in result.files] == ["cut.mat"]
     assert "Scenario" in loadmat(tmp_path / "out" / "cut.mat")
+
+
+def test_the_export_cancel_reaches_the_matlab_packaging_step(scoped_log, tmp_path, monkeypatch):  # noqa: F811
+    path, dbc = scoped_log
+    view = LogView(open_log(path), LogDatabase.load([DbcAssignment(dbc, 1)]))
+    seen = []
+
+    def packager(_matlab, script, cwd):
+        seen.append(core._cancel_check.get())
+        for pair in re.findall(r"    '[^']*', '([^']*)', '([^']*)';", script.read_text(encoding="utf-8")):
+            for target in filter(None, pair):
+                savemat(target, {"mock": 1})
+
+    monkeypatch.setattr(core, "run_matlab_batch", packager)
+    monkeypatch.setattr(blf_options, "find_matlab_executable", lambda _explicit=None: "matlab")
+
+    def cancel():
+        return False
+
+    job = ExportJob(request=ExportRequest(), formats=("dataset",), folder=tmp_path / "out", base_name="cut",
+                    dbc_paths=((dbc, 1),))
+    run_export(view, job, cancel=cancel, log_callback=lambda _line: None)
+    assert seen == [cancel]

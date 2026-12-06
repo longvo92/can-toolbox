@@ -141,11 +141,19 @@ def test_an_element_cannot_have_a_can_source_and_a_constant(tmp_path):
 def test_matlab_command_and_quoting(tmp_path, monkeypatch):
     captured = []
 
-    def run(command, **kwargs):
-        captured.append((command, kwargs))
-        return subprocess.CompletedProcess(command, 0, "[PACKAGER] done\n", "")
+    class FakeProcess:
+        returncode = 0
 
-    monkeypatch.setattr(subprocess, "run", run)
+        def __init__(self, command, **kwargs):
+            captured.append((command, kwargs))
+
+        def communicate(self, timeout=None):
+            return "[PACKAGER] done\n", ""
+
+        def poll(self):
+            return 0
+
+    monkeypatch.setattr(subprocess, "Popen", FakeProcess)
     script = tmp_path / "owner's folder" / "package.m"
     core.run_matlab_batch(Path("matlab"), script, tmp_path)
     assert captured[0][0] == [
