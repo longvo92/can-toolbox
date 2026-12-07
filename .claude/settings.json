@@ -1,0 +1,44 @@
+{
+  "env": {
+    "PYTHONPATH": "src",
+    "QT_QPA_PLATFORM": "offscreen"
+  },
+  "permissions": {
+    "allow": [
+      "Bash(python -m pytest *)",
+      "Bash(python scripts/smoke.py*)",
+      "Bash(python scripts/release_check.py *)",
+      "Bash(python scripts/check_vendored.py *)",
+      "PowerShell(python -m pytest *)",
+      "PowerShell(python scripts/smoke.py*)",
+      "PowerShell(python scripts/release_check.py *)",
+      "PowerShell(python scripts/check_vendored.py *)"
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Edit|Write|MultiEdit|NotebookEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python \"$CLAUDE_PROJECT_DIR/.claude/hooks/guard_paths.py\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write|MultiEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python \"$CLAUDE_PROJECT_DIR/.claude/hooks/ruff_check.py\"",
+            "timeout": 40
+          }
+        ]
+      }
+    ]
+  }
+}
