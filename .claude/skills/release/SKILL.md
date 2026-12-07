@@ -20,15 +20,15 @@ Facts that hold the procedure together (details: `.github/workflows/release.yml`
 1. Start from `origin/main` on `dev/release-X.Y.Z` (a temporary worktree when the checkout has unrelated work, see `~/.claude/ref/git-delivery.md`).
 2. Set the version in `src/can_toolbox/__init__.py` and `pyproject.toml` (the only two places).
 3. In `CHANGELOG.md` rename `## [Unreleased]` to `## [X.Y.Z] - <today, YYYY-MM-DD>` and add a fresh empty `## [Unreleased]` above it. Do not reword entries.
-4. Verify: `python scripts/release_check.py X.Y.Z --notes "$env:TEMP/release-notes.md"` (must pass), `python -m ruff check .`, `python -m pytest -q`.
-5. Commit `chore(release): X.Y.Z`, push, open a ready PR. Wait for CI with `gh pr checks <n> --watch --fail-fast` as a background command; on a failure use `ci-watcher`. Merge with `gh pr merge --match-head-commit <sha>` once green and mergeable. Do not run the `reviewer` agent: the diff is a mechanical version and changelog edit.
+4. Verify: `python scripts/release_check.py X.Y.Z --notes <scratch dir>/release-notes.md` (a path outside the repo, written in whichever shell you run it in; must pass), `python -m ruff check .`, `python -m pytest -q`.
+5. Commit `chore(release): X.Y.Z`, push, open a ready PR. Wait for CI with `gh pr checks <n> --watch --fail-fast` as a background command; on a failure use `ci-watcher`. Merge with `gh pr merge --match-head-commit <sha>` once green and mergeable. Deliberate exception to the global rule: skip the `reviewer` agent, the diff is a mechanical version and changelog edit.
 
 ## 3. Dispatch the Release workflow once
 After the merge, from the updated `main`:
 - Default: `gh workflow run release.yml --ref main -f version=X.Y.Z -f publish=true`
 - With `rehearsal`: omit `-f publish=true`. It builds and verifies and uploads the artifact only; report that nothing was published and stop.
 
-Find the run (`gh run list --workflow release.yml --limit 1 --json databaseId,headSha,status`), check `headSha` is the merge commit, then wait without watching in the main session (a hook denies `gh run watch` there): run one background Bash command that loops `gh run view <id> --json status -q .status` every 30 s until `completed`, then prints `gh run view <id> --json conclusion,url`. If the run fails, use `ci-watcher` for the cause; fix it in a new PR and dispatch again (nothing was tagged, so this is not a second release).
+Note the newest run id (`gh run list --workflow release.yml --limit 1 --json databaseId`) before dispatching. Afterwards take the first run with a larger id, `event` `workflow_dispatch` and `headSha` equal to the merge commit (`--json databaseId,event,headSha,status`); retry a few times, the new run can take seconds to appear. Then wait without watching in the main session (a hook denies `gh run watch` there): one background Bash command that loops `gh run view <id> --json status -q .status` every 30 s until `completed`, then prints `gh run view <id> --json conclusion,url`. This one script loop is a deliberate exception to "never poll": it costs no model turns. If the run fails, use `ci-watcher` for the cause; fix it in a new PR whose changelog entry goes into the existing `## [X.Y.Z]` section (an entry under `[Unreleased]` makes `release_check.py` refuse), then dispatch again (nothing was tagged, so this is not a second release).
 
 ## 4. Check the result
 - `gh release view vX.Y.Z --json tagName,assets,url`: one asset `CanToolbox-X.Y.Z.exe`, notes equal to the changelog section.

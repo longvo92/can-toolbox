@@ -8,6 +8,9 @@
 
 The first two ask for confirmation (a deliberate sync or behaviour change is legitimate),
 the last one is denied. Fails open: anything unexpected exits 0 and the edit proceeds.
+
+Limits: only the Edit/Write tools are checked, so shell writes (``sed -i``, redirects,
+scripts) and edits in a worktree outside ``$CLAUDE_PROJECT_DIR`` are not.
 """
 from __future__ import annotations
 

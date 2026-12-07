@@ -36,7 +36,9 @@ def main() -> int:
         )
     except Exception:
         return 0
-    if result.returncode == 1:
+    # Exit 1 with findings on stdout is a lint failure; exit 1 with only stderr
+    # ("No module named ruff") means ruff could not run, which must not look like one.
+    if result.returncode == 1 and result.stdout.strip():
         sys.stderr.write(f"ruff check failed for {target.name} (CI runs ruff check on the whole repo):\n{result.stdout}")
         return 2
     return 0
