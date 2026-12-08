@@ -35,8 +35,9 @@ class WorkspaceController:
         self.pending = None
         self.pending_path: Path | None = None
         self.pending_replaced = False  # the workspace being opened had missing files replaced
-        # Finishes a workspace once its merged view exists.
+        # Finishes a workspace once its merged view exists, and whether its missing files were replaced.
         self.deferred = None
+        self.deferred_replaced = False
 
     def finish_pending(self) -> None:
         """The last log of a workspace being opened was read (or failed): restore everything else."""
@@ -44,18 +45,51 @@ class WorkspaceController:
             return
         workspace, self.pending = self.pending, None
         path, self.pending_path = self.pending_path, None
+        replaced, self.pending_replaced = self.pending_replaced, False
         self.apply(workspace)
         self.path = path
         self.update_title()
-        self.mark_clean()
-        if self.pending_replaced:
-            self.pending_replaced = False
-            self.saved = None  # replaced paths are a change: Save writes them
+        if self.deferred is None:
+            self.mark_opened(replaced)
+        else:
+            self.deferred_replaced = replaced  # the merged view is still to come: not clean until it has been applied
         if not self.window.logs.entries and self.window.logs.missing:
             gone = all(item.reason == "not_found" for item in self.window.logs.missing)
             self.window._set_status("Workspace opened; logs not found: {paths}" if gone
                                     else "Workspace opened; logs not open: {paths}",
                                     paths=", ".join(item.path for item in self.window.logs.missing))
+
+    def mark_opened(self, replaced: bool) -> None:
+        """The workspace is on screen as its file describes it: that is the saved state."""
+        self.mark_clean()
+        if replaced:
+            self.saved = None  # replaced paths are a change: Save writes them
+
+    def finish_deferred(self) -> None:
+        """The merged view of a workspace being opened was built: restore the rest of it."""
+        workspace, self.deferred = self.deferred, None
+        replaced, self.deferred_replaced = self.deferred_replaced, False
+        self.restore_view_settings(workspace)
+        self.mark_opened(replaced)
+
+    def abandon_deferred(self, reason: str) -> None:
+        """The merged view a workspace waits for will not come (it failed or was cancelled).
+
+        Its signals, markers, pins and filters were never restored, so the window does not show that workspace:
+        it is detached from its file, and Save asks for a new name instead of writing this state over the file. The
+        logs that are open stay open.
+        """
+        if self.deferred is None:
+            return
+        from can_toolbox.canlog.workspace import SUFFIX
+
+        name = "" if self.path is None else self.path.name.removesuffix(SUFFIX)
+        self.deferred = None
+        self.deferred_replaced = False
+        self.path = None
+        self.update_title()
+        self.window._set_status("Workspace {name} was not fully opened ({reason}); the file was left unchanged.",
+                                name=name, reason=reason)
 
     def update_title(self) -> None:
         """``CAN Toolbox | <name>`` while a workspace file is open, the application name alone otherwise."""
@@ -184,6 +218,7 @@ class WorkspaceController:
         self.window.logs.merge_mode = "date_time"
         self.window.source_control.reset()
         self.deferred = None
+        self.deferred_replaced = False
         self.window.merge_date_time_action.setChecked(True)
         self.window.dbc_assignments = []
         self.window.bitrates = {}
@@ -270,9 +305,9 @@ class WorkspaceController:
         self.window._remember_workspace(path)
         # From here the window no longer matches the file it came from: if this workspace does not
         # open, a later Save must ask where to write instead of overwriting that file.
-        self.path = None
-        self.update_title()
-        self.window.sort_control.reset()
+        # The previous session's graph pages, markers, pins, condition and filters go now, as for File > New: a
+        # workspace that opens only in part must not leave them to be saved under this one's name.
+        self.reset()
         self.window.dbc_assignments = list(workspace.dbcs)
         self.window.filters.restore_display_modes(workspace.mode, workspace.time)
         self.window._set_display(workspace.display)
@@ -283,7 +318,6 @@ class WorkspaceController:
         self.pending_replaced = replaced
         # Known before the logs load, so a view shown on the way does not drop the Δt mode.
         self.window.reference = workspace.reference
-        self.window.logs.clear()
         self.window.logs.source_order = [source.path for source in workspace.sources]
         self.window.logs.set_missing(MissingSource(source) for source in missing)
         for source in missing:

@@ -221,14 +221,15 @@ class SourceController:
         self.build_generation += 1
         self.build_pending = True
 
-    def abandon_merge(self) -> None:
+    def abandon_merge(self, reason: str = "") -> None:
         """A merged build was cancelled or failed: show one log again instead of a merge that is not there.
 
         The enabled logs would otherwise stay ticked and labelled merged while the trace, statistics and
-        Export still covered only the log that was on screen.
+        Export still covered only the log that was on screen. A workspace waiting for this view is detached from
+        its file (``reason`` says why), so Save cannot write the half-restored state over it.
         """
         self.build_pending = False
-        self.window.workspace_control.deferred = None
+        self.window.workspace_control.abandon_deferred(reason)
         self.inherited = None
         self.batch_status = None
         enabled = self.window.logs.enabled_entries()
@@ -275,9 +276,7 @@ class SourceController:
             self.window._snapshot_graph_state()
         self.window.logs.set_merged_view(view)
         if self.window.workspace_control.deferred is not None:
-            workspace, self.window.workspace_control.deferred = self.window.workspace_control.deferred, None
-            self.window.workspace_control.restore_view_settings(workspace)
-            self.window.workspace_control.mark_clean()
+            self.window.workspace_control.finish_deferred()
         if self.batch_status is not None:
             status, self.batch_status = self.batch_status, None
             self.window._set_status(status[0], **status[1])
@@ -285,8 +284,10 @@ class SourceController:
             self.window._show_log_notes()
 
     def on_build_failed(self, message: str) -> None:
-        self.abandon_merge()
-        self.window._set_status("Could not merge the logs: {error}", error=message)
+        opening = self.window.workspace_control.deferred is not None
+        self.abandon_merge(self.window._tr("the logs could not be merged: {error}", error=message))
+        if not opening:  # a workspace being opened says it in its own message
+            self.window._set_status("Could not merge the logs: {error}", error=message)
 
     def merge_notes(self) -> list[tuple[str, str]]:
         """Time overlaps and logs without a start time in the merged view on screen, as ``(kind, text)``.
@@ -579,11 +580,13 @@ class SourceController:
             self.window.logs.set_missing([])  # the half-opened workspace is dropped, its missing logs with it
         self.window.workspace_control.pending = None
         self.window.workspace_control.pending_path = None
-        self.window.workspace_control.deferred = None
         self.inherited = None
         self.window.logs_panel.refresh()
+        cancelled = self.window._tr("cancelled")
         if self.window.worker is not None and self.window.worker.active:
             self.window.worker.cancelled.set()
-            if was_building:
-                self.abandon_merge()
             self.window._set_status("Cancelled.")
+            if was_building:
+                self.abandon_merge(cancelled)
+        # A workspace still waiting for a merged view that is not being built (its status says so, after "Cancelled.").
+        self.window.workspace_control.abandon_deferred(cancelled)
