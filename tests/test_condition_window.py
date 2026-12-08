@@ -60,6 +60,27 @@ def test_a_condition_that_cannot_be_read_is_marked_and_changes_nothing(window, l
     assert not field.property("invalid")
 
 
+def test_a_condition_that_failed_to_evaluate_stays_reported_when_the_trace_is_filtered_again(window, log_files,
+                                                                                            monkeypatch):
+    from can_toolbox.canlog import condition
+
+    _load(window, log_files[0])
+    _chronological(window)
+
+    def fail(*_args, **_kwargs):
+        raise RuntimeError("out of memory")
+
+    monkeypatch.setattr(condition, "evaluate", fail)
+    _apply(window, "Rpm > 1000")
+    assert "out of memory" in window.status_label.text() and window.condition.mask is None
+    assert window.filters.search_input.property("invalid")
+
+    window._apply_filter()  # any other filter change lists the trace again, with every frame
+    assert window.model.rowCount() == TOTAL
+    assert window.condition.status_note() == ("Signal condition not applied: {error}", {"error": "out of memory"})
+    assert "out of memory" in window.status_label.text()
+
+
 def test_a_condition_filters_the_chronological_and_the_fixed_trace(window, log_files):
     _load(window, log_files[0])
     _chronological(window)
