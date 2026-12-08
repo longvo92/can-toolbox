@@ -16,7 +16,7 @@ from PySide6.QtWidgets import QDialog
 
 from can_toolbox.canlog.workspace import OFFSET_LIMIT_S
 from can_toolbox.ui.logview.dialogs import LOG_FILTER, SETTINGS_PREFIX
-from can_toolbox.ui.logview.log_set import LogEntry, MissingSource
+from can_toolbox.ui.logview.log_entries import LogEntry, MissingSource
 from can_toolbox.ui.logview.tasks import Task, build_merged_view, load_view, rebuild_view
 
 
@@ -440,8 +440,7 @@ class SourceController:
         located = self.locating.pop(self.window.log_path, None)
         # A located log keeps what the workspace stored: enabled beside the others, or off when it was off.
         enabled = None if located is None else bool(located.source.enabled)
-        entry = self.window.logs.add(self.window.log_path, loaded, offset_ns=offset_ns, exclusive=not also,
-                              enabled=enabled)
+        entry = self.window.logs.add(loaded, offset_ns=offset_ns, exclusive=not also, enabled=enabled)
         if located is not None:
             self.relocated(located, self.window.log_path)
         # A reload of the log already shown changes no current state, so bind again here.

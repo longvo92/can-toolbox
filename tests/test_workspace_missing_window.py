@@ -226,7 +226,7 @@ def test_a_missing_log_that_was_off_is_located_switched_off(window, log_files, t
     _load(window, log_files[0])
     other = tmp_path / "other.blf"
     shutil.copy(log_files[0], other)
-    from can_toolbox.ui.logview.log_set import MissingSource
+    from can_toolbox.ui.logview.log_entries import MissingSource
 
     missing = MissingSource(SourceEntry(str(tmp_path / "gone.blf"), enabled=False, offset_ns=5))
     window.logs.add_missing(missing)
@@ -309,7 +309,7 @@ def _sources_of(viewer, tmp_path):
 
 def test_a_missing_log_that_was_off_stays_off_when_nothing_is_on(window, log_files, tmp_path):  # noqa: F811
     from can_toolbox.canlog.workspace import SourceEntry
-    from can_toolbox.ui.logview.log_set import MissingSource
+    from can_toolbox.ui.logview.log_entries import MissingSource
 
     missing = MissingSource(SourceEntry(str(tmp_path / "gone.blf"), enabled=False))
     window.logs.add_missing(missing)

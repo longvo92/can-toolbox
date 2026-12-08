@@ -46,7 +46,8 @@ from can_toolbox.ui.logview.dialogs import (
 )
 from can_toolbox.ui.logview.export_dialog import ExportDialog
 from can_toolbox.ui.logview.graph_pages import GraphPage, GraphPages
-from can_toolbox.ui.logview.log_set import LogSet, MissingSource
+from can_toolbox.ui.logview.log_entries import MissingSource
+from can_toolbox.ui.logview.log_set import LogSet
 from can_toolbox.ui.logview.logs_panel import LogsPanel
 from can_toolbox.ui.logview.marker_control import MarkerController
 from can_toolbox.ui.logview.markers_panel import MarkersPanel
