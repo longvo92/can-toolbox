@@ -15,7 +15,7 @@ from tests.test_logview_window import (  # noqa: E402, F401  (fixtures and helpe
     wait_until,
     window,
 )
-from tests.test_measurement_window import _settled, _write_blf  # noqa: E402
+from tests.test_measurement_window import _settled, _two_logs, _write_blf  # noqa: E402
 
 pytestmark = pytest.mark.gui
 
@@ -48,9 +48,46 @@ def test_reopening_the_shown_log_then_adding_another_keeps_each_log_under_its_na
     window.worker.wait(10000)  # the run is over, its result is not delivered yet
     assert window.is_busy()
     window.add_logs([str(other)])
-    assert window.source_control.queue == [str(other)]
+    assert window.source_control.reads.queue == [str(other)]
     _settled(window)
 
     assert _summary(window) == [("drive.blf", "drive.blf", frames), ("other.blf", "other.blf", 10)]
     assert all(entry.enabled for entry in window.logs) and window.logs.merging
     assert len(window.view.frames) == frames + 10
+
+
+def test_a_read_lands_under_its_own_path_whatever_the_window_shows(window, log_files, tmp_path):  # noqa: F811
+    other = _write_blf(tmp_path / "other.blf", EPOCH + 5, channel=1)
+    _load(window, log_files[0])
+    window.add_logs([str(other)])
+    window.log_path = str(log_files[0])  # the window now says another log than the one being read
+    _settled(window)
+
+    assert _summary(window) == [("drive.blf", "drive.blf", 81), ("other.blf", "other.blf", 10)]
+    assert all(entry.enabled for entry in window.logs) and window.logs.merging
+    assert window.source_control.reads.add_also == set()
+
+
+def test_closing_a_log_while_another_is_added_keeps_both_apart(window, log_files, tmp_path):  # noqa: F811
+    first, _second = _two_logs(window, log_files, tmp_path)  # drive.blf and other.blf, merged
+    added = _write_blf(tmp_path / "added.blf", EPOCH + 9, count=7, channel=2)
+    window.add_logs([str(added)])
+    window.close_logs([first])
+    _settled(window)
+
+    assert _summary(window) == [("other.blf", "other.blf", 10), ("added.blf", "added.blf", 7)]
+    assert all(entry.enabled for entry in window.logs) and window.logs.merging
+    assert window.source_control.reads.add_also == set() and window.source_control.reads.running is None
+
+
+def test_cancel_drops_a_result_already_on_its_way(window, log_files, tmp_path):  # noqa: F811
+    other = _write_blf(tmp_path / "other.blf", EPOCH + 5, channel=1)
+    _load(window, log_files[0])
+    window.add_logs([str(other)])
+    window.worker.wait(10000)  # the read is over, its result is not delivered yet
+    window.source_control.cancel_load()
+    _settled(window)
+
+    assert [entry.name for entry in window.logs] == ["drive.blf"] and window.logs.find(str(other)) is None
+    assert window.status_label.text() == "Cancelled."
+    assert window.logs.active is window.logs.entries[0]

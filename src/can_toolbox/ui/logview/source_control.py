@@ -17,6 +17,7 @@ from PySide6.QtWidgets import QDialog
 from can_toolbox.canlog.workspace import OFFSET_LIMIT_S
 from can_toolbox.ui.logview.dialogs import LOG_FILTER, SETTINGS_PREFIX
 from can_toolbox.ui.logview.log_entries import LogEntry, MissingSource
+from can_toolbox.ui.logview.log_reads import LogReads, SourceRead
 from can_toolbox.ui.logview.tasks import Task, build_merged_view, load_view, rebuild_view
 
 
@@ -25,19 +26,10 @@ class SourceController:
 
     def __init__(self, window) -> None:
         self.window = window
-        # Per-session state: a new workspace clears it in reset() (batch and loading_* belong to one read and
-        # end with it); add new state there as well.
-        self.queue: list[str] = []
-        # Logs to shift again from memory (an offset change) instead of reading the file.
-        self.rebuild_paths: set[str] = set()
-        self.loading_offset = 0
-        self.requested_offset: dict[str, int] = {}
-        # Logs read for Add Logs / Add Folder: enabled beside the others instead of alone.
-        self.add_also: set[str] = set()
-        # Missing logs being pointed at a file: ``{new path: MissingSource}`` until that file is read.
-        self.locating: dict[str, MissingSource] = {}
-        # True while the read in progress is a Locate; if its missing log is removed meanwhile, the result is dropped.
-        self.loading_locate = False
+        # Per-session state: a new workspace clears it in reset(); add new state there as well.
+        # The queue of logs to read, what was asked for them and the read in progress (a read carries its own
+        # path, offset and DBCs: nothing a result needs is read from the window when it arrives).
+        self.reads = LogReads()
         # The merged view is built on the one worker, after loads; a change asks for another build and
         # a result older than the last request is dropped.
         self.build_pending = False
@@ -52,16 +44,10 @@ class SourceController:
         self.batch_status: tuple[str, dict] | None = None
         # True while the worker builds a merged view.
         self.building = False
-        # The DBC set the running load was started with.
-        self.loading_dbcs: list[tuple[str, int]] = []
 
     def reset(self) -> None:
         """Forget the pending reads, offsets and builds of the session (a new workspace)."""
-        self.queue.clear()
-        self.requested_offset.clear()
-        self.add_also.clear()
-        self.locating.clear()
-        self.rebuild_paths.clear()
+        self.reads.clear()
         self.build_pending = False
         self.inherited = None
 
@@ -72,55 +58,53 @@ class SourceController:
         queued = []
         for path in paths:
             # A log already waiting is read once, at its first place in the queue.
-            if path and str(Path(path)) not in queued and str(Path(path)) not in self.queue:
+            if path and str(Path(path)) not in queued and str(Path(path)) not in self.reads.queue:
                 queued.append(str(Path(path)))
         if not queued:
             return
         if self.window.is_busy():
             # A load is running: the whole batch keeps its order behind it.
-            self.queue.extend(queued)
+            self.reads.queue.extend(queued)
             return
-        self.queue.extend(queued[1:])
+        self.reads.queue.extend(queued[1:])
         self.open_log(queued[0])
 
     def open_log(self, path: str) -> None:
         """Read a log, or rebuild its view from what is in memory when only its offset changed."""
         if not path:
             return
+        key = str(Path(path))
         if self.window.is_busy():
-            self.queue.append(str(Path(path)))
+            self.reads.queue.append(key)
             return
         self.window.open_folder_button.hide()
-        self.window.log_path = str(Path(path))
-        self.loading_locate = self.window.log_path in self.locating
-        self.window._settings.setValue(SETTINGS_PREFIX + "last_log", self.window.log_path)
-        self.window._remember_log(self.window.log_path)
+        self.window.log_path = key  # what the window shows or opens; a result never reads it back
+        self.window._settings.setValue(SETTINGS_PREFIX + "last_log", key)
+        self.window._remember_log(key)
         self.window._update_file_label()
         assignments = self.window._assignments()
-        self.loading_dbcs = list(self.window.dbc_assignments)
-        log_path = Path(self.window.log_path)
-        offset_ns = self.source_offset(self.window.log_path)
-        self.loading_offset = offset_ns
-        known = self.window.logs.find(self.window.log_path)
-        if self.window.log_path in self.rebuild_paths and known is not None:
+        offset_ns = self.source_offset(key)
+        known = self.window.logs.find(key)
+        read = self.reads.begin(key, offset_ns=offset_ns, dbcs=self.window.dbc_assignments,
+                                rebuild=key in self.reads.rebuild_paths and known is not None)
+        if read.rebuild:
             # Shift the frames in memory again, do not read the file.
             log = known.log
             work = lambda task: rebuild_view(log, assignments, task, offset_ns=offset_ns)  # noqa: E731
             status = "Applying the offset to {name}…"
         else:
-            work = lambda task: load_view(log_path, assignments, task, offset_ns=offset_ns)  # noqa: E731
+            work = lambda task: load_view(Path(key), assignments, task, offset_ns=offset_ns)  # noqa: E731
             status = "Reading {name}…"
-        self.rebuild_paths.discard(self.window.log_path)
         self.window._retire_worker()
         self.window.worker = Task(work)
         self.window.worker.progress.connect(self.window.progress.setValue)
-        self.window.worker.succeeded.connect(self.on_loaded)
-        self.window.worker.failed.connect(self.on_failed)
+        self.window.worker.succeeded.connect(partial(self.on_loaded, read))
+        self.window.worker.failed.connect(partial(self.on_failed, read))
         self.window.worker.finished.connect(partial(self.on_worker_finished, self.window.worker))
         self.window.progress.setValue(0)
         self.window.progress.show()
         self.window.cancel_button.show()
-        self.window._set_status(status, name=log_path.name)
+        self.window._set_status(status, name=Path(key).name)
         self.window.worker.start()
         self.window.busy_changed.emit(True)
         self.window._set_controls_enabled()
@@ -131,8 +115,8 @@ class SourceController:
         key = str(Path(path))
         known = self.window.logs.find(path)
         if known is not None:
-            return self.requested_offset.get(key, known.offset_ns)
-        located = self.locating.get(key)
+            return self.reads.requested_offset.get(key, known.offset_ns)
+        located = self.reads.locating.get(key)
         if located is not None:
             return located.source.offset_ns
         pending = self.window.workspace_control.pending
@@ -216,8 +200,8 @@ class SourceController:
             self.window.logs_panel.refresh()
             return
         key = str(Path(entry.path))
-        self.requested_offset[key] = offset_ns
-        self.rebuild_paths.add(key)
+        self.reads.requested_offset[key] = offset_ns
+        self.reads.rebuild_paths.add(key)
         if entry.enabled:
             self.window._snapshot_graph_state()
         self.open_logs([entry.path])
@@ -400,7 +384,7 @@ class SourceController:
                 continue
             fresh.append(str(Path(path)))
         if fresh:
-            self.add_also.update(fresh)
+            self.reads.add_also.update(fresh)
             if batch:
                 if not self.batch_paths:
                     self.batch_failed = []  # a folder added while another still loads adds to its report
@@ -410,44 +394,42 @@ class SourceController:
             self.window._snapshot_graph_state()
             self.request_build()
 
-    def discard_dropped_locate(self) -> bool:
-        """True when the read that just ended was a Locate whose missing log was removed meanwhile."""
-        if not self.loading_locate or self.window.log_path in self.locating:
-            return False
-        self.loading_locate = False
-        self.requested_offset.pop(self.window.log_path, None)
-        self.add_also.discard(self.window.log_path)
-        self.window._set_status("Removed {name}", name=Path(self.window.log_path).name)
-        return True
+    def drop_withdrawn(self, read: SourceRead) -> None:
+        """The result of a read whose log was closed meanwhile is not applied; a Locate says its log was removed."""
+        if read.locate:
+            self.window._set_status("Removed {name}", name=Path(read.path).name)
+        self.window.logs_panel.refresh()
 
-    def on_loaded(self, loaded) -> None:
-        if self.discard_dropped_locate():
+    def on_loaded(self, read: SourceRead, loaded) -> None:
+        if read is not self.reads.running:
+            return  # cancelled, reset or superseded while it was read
+        if read.withdrawn:
+            self.drop_withdrawn(read)
             return
+        if str(Path(loaded.log.path)) != read.path:
+            raise RuntimeError(f"The read of {read.path} returned the log {loaded.log.path}")
+        intents = self.reads.settle(read)
         view = loaded.view
         if self.window.logs.current is not None:
             # The window binds what is on screen again below; it keeps its zoom and
             # cursors whether it or another log was (re)loaded.
             self.window._remember_graph_state()
-        if self.loading_dbcs != self.window.dbc_assignments:
+        if read.dbcs != self.window.dbc_assignments:
             # The DBCs changed while this log was read: give it the current set.
             from can_toolbox.canlog.database import LogDatabase
 
             view.set_database(LogDatabase.load(self.window._assignments()))
-        offset_ns = self.loading_offset
-        self.requested_offset.pop(self.window.log_path, None)
-        also = self.window.log_path in self.add_also
-        self.add_also.discard(self.window.log_path)
-        located = self.locating.pop(self.window.log_path, None)
+        located = intents.located
         # A located log keeps what the workspace stored: enabled beside the others, or off when it was off.
         enabled = None if located is None else bool(located.source.enabled)
-        entry = self.window.logs.add(loaded, offset_ns=offset_ns, exclusive=not also, enabled=enabled)
+        entry = self.window.logs.add(loaded, offset_ns=read.offset_ns, exclusive=not intents.also, enabled=enabled)
         if located is not None:
-            self.relocated(located, self.window.log_path)
+            self.relocated(located, read.path)
         # A reload of the log already shown changes no current state, so bind again here.
         self.window._show_current_view()
         if entry.enabled and self.window.logs.merging:
             self.queue_build()
-        if not self.queue:
+        if not self.reads.queue:
             self.window.workspace_control.finish_pending()
         if view.log.warnings or view.database.errors:
             self.window._show_log_notes()
@@ -485,10 +467,10 @@ class SourceController:
                 self.window._set_status("Not found: {paths}", paths=key)
             elif Path(path).suffix.lower() not in SUPPORTED_SUFFIXES:
                 self.window._set_status("Unsupported log format: {name}", name=Path(path).name)
-            elif self.window.logs.find(key) is not None or key in self.locating:
+            elif self.window.logs.find(key) is not None or key in self.reads.locating:
                 self.window._set_status("{name} is already open.", name=Path(path).name)
             else:
-                self.locating[key] = missing
+                self.reads.locating[key] = missing
                 keys.append(key)
         if keys:
             self.open_logs(keys)
@@ -502,32 +484,31 @@ class SourceController:
         if path:
             self.locate_source(missing, path)
 
-    def on_failed(self, message: str) -> None:
-        if self.discard_dropped_locate():
-            self.window.logs_panel.refresh()
+    def on_failed(self, read: SourceRead, message: str) -> None:
+        if read is not self.reads.running:
+            return  # cancelled, reset or superseded while it was read
+        if read.withdrawn:
+            self.drop_withdrawn(read)
             return
-        located = self.locating.pop(self.window.log_path, None)
+        intents = self.reads.settle(read)
+        located = intents.located
         if located is not None:
             # Still missing; the error belongs to the file just chosen, not to the stored path.
-            error = f"{Path(self.window.log_path).name}: {message}"
+            error = f"{Path(read.path).name}: {message}"
             self.window.logs.add_missing(dataclasses.replace(located, error=error))
         pending = self.window.workspace_control.pending
         if pending is not None:
             # A log of a workspace that cannot be read is a missing log: the workspace still opens.
-            key = str(Path(self.window.log_path))
-            stored = next((source for source in pending.sources if str(Path(source.path)) == key), None)
+            stored = next((source for source in pending.sources if str(Path(source.path)) == read.path), None)
             if stored is not None:
                 self.window.logs.add_missing(MissingSource(stored, "unreadable", message))
                 self.window._add_session_note(
-                    f"[!] {self.window._tr('Could not read {path}: {error}', path=self.window.log_path, error=message)}")
+                    f"[!] {self.window._tr('Could not read {path}: {error}', path=read.path, error=message)}")
         else:
             self.window.workspace_control.pending_path = None
         # An offset that was asked for but not applied: the Logs panel shows what the log really has.
-        self.requested_offset.pop(self.window.log_path, None)
-        self.add_also.discard(self.window.log_path)
-        self.rebuild_paths.discard(self.window.log_path)
-        if self.window.log_path in self.batch_paths:
-            self.batch_failed.append((self.window.log_path, message))
+        if read.path in self.batch_paths:
+            self.batch_failed.append((read.path, message))
         self.window.logs_panel.refresh()
         self.window._set_status("Could not open the log: {error}", error=message)
 
@@ -536,13 +517,14 @@ class SourceController:
             worker.mark_delivered()
         if worker is not None and worker is not self.window.worker:
             return  # a worker that another one has already replaced; the newer one carries on
+        self.reads.end()
         self.building = False
         self.window.progress.hide()
         self.window.cancel_button.hide()
         self.window.busy_changed.emit(False)
         self.window._set_controls_enabled()
-        if self.queue:
-            self.open_log(self.queue.pop(0))
+        if self.reads.queue:
+            self.open_log(self.reads.queue.pop(0))
         else:
             self.window.workspace_control.finish_pending()
             self.finish_batch()
@@ -582,11 +564,7 @@ class SourceController:
 
     def cancel_load(self) -> None:
         was_building = self.building and bool(self.window.worker is not None and self.window.worker.active)
-        self.queue.clear()
-        self.requested_offset.clear()
-        self.add_also.clear()
-        self.locating.clear()
-        self.rebuild_paths.clear()
+        self.reads.clear()
         self.batch_paths.clear()
         self.batch_failed = []
         self.batch_status = None

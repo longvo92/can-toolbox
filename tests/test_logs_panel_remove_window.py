@@ -128,7 +128,7 @@ def test_removing_missing_logs_cancels_the_locates_still_to_run(window, log_file
     # the first read is running, the rest waits in the queue
     window.close_logs(missing)
     _settled(window)
-    assert len(window.logs) == 0 and not window.logs.missing and not window.source_control.locating
+    assert len(window.logs) == 0 and not window.logs.missing and not window.source_control.reads.locating
     assert window.logs_panel.table.rowCount() == 0
     assert window.status_label.text().startswith("Removed")
 

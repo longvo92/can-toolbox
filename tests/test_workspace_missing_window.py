@@ -258,7 +258,7 @@ def test_a_located_file_that_cannot_be_read_leaves_the_log_missing(window, log_f
     item = window.logs.missing[0]
     assert item.source == missing.source and not window.logs.entries
     assert item.error.startswith("broken.blf: ")
-    assert not window.source_control.locating
+    assert not window.source_control.reads.locating
 
 
 def test_cancelling_a_workspace_load_drops_its_missing_logs(window, log_files, tmp_path):  # noqa: F811

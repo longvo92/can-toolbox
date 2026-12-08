@@ -2387,13 +2387,7 @@ class LogViewerWindow(QMainWindow):
 
     def _cancel_locates(self, missing: list[MissingSource]) -> None:
         """Removing a missing log wins over a Locate of it that has not finished: nothing may bring it back."""
-        stored = {str(Path(item.path)) for item in missing}
-        for key, item in list(self.source_control.locating.items()):
-            if str(Path(item.path)) not in stored:
-                continue
-            del self.source_control.locating[key]  # a read of it that is already running notices this when it ends
-            if key in self.source_control.queue:
-                self.source_control.queue.remove(key)
+        self.source_control.reads.withdraw_locates([item.path for item in missing])
 
     def close_logs(self, entries) -> None:
         """Close logs; the newest of the rest becomes active, or nothing is shown. Missing logs are forgotten."""

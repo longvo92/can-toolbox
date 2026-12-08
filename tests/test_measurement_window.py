@@ -427,16 +427,18 @@ def test_a_failed_or_cancelled_merge_goes_back_to_the_log_on_screen(window, log_
 
 def test_a_new_workspace_clears_the_pending_source_state(window):  # noqa: F811
     sources = window.source_control
-    sources.queue.append("a.blf")
-    sources.requested_offset["a.blf"] = 5
-    sources.add_also.add("a.blf")
-    sources.rebuild_paths.add("a.blf")
-    sources.locating["a.blf"] = object()
+    reads = sources.reads
+    reads.queue.append("a.blf")
+    reads.requested_offset["a.blf"] = 5
+    reads.add_also.add("a.blf")
+    reads.rebuild_paths.add("a.blf")
+    reads.locating["a.blf"] = object()
+    reads.begin("a.blf", offset_ns=0, dbcs=[], rebuild=False)
     sources.build_pending = True
     sources.inherited = (0, 1)
     window.workspace_control.reset()
-    assert not sources.queue and not sources.requested_offset and not sources.add_also
-    assert not sources.rebuild_paths and not sources.locating
+    assert not reads.queue and not reads.requested_offset and not reads.add_also
+    assert not reads.rebuild_paths and not reads.locating and reads.running is None
     assert sources.build_pending is False and sources.inherited is None
 
 
