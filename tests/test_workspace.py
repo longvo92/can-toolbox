@@ -278,6 +278,14 @@ def test_a_measurement_that_cannot_be_used_is_rejected(tmp_path, measurement):
         load_workspace(_v6(tmp_path / "bad.cantoolbox.json", measurement))
 
 
+@pytest.mark.parametrize("version", ["abc", None, [7], -1, True, {"major": 9}])
+def test_a_version_that_is_not_a_number_is_a_workspace_error(tmp_path, version):
+    path = tmp_path / "damaged.cantoolbox.json"
+    path.write_text(json.dumps({"format": "can-toolbox-workspace", "version": version}), encoding="utf-8")
+    with pytest.raises(WorkspaceError, match="invalid version"):
+        load_workspace(path)
+
+
 def test_a_newer_file_is_refused(tmp_path):
     path = tmp_path / "future.cantoolbox.json"
     path.write_text('{"format": "can-toolbox-workspace", "version": 10}', encoding="utf-8")

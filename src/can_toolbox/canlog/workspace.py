@@ -502,6 +502,21 @@ def _read_old_logs(data: dict, base: Path) -> tuple[tuple[SourceEntry, ...], tup
     return sources, tuple(notes), tuple(legacy)
 
 
+def _read_version(data: dict, name: str) -> int:
+    """The format version a file declares (0 when it says none); anything that is not a whole number from 0 up is
+    a damaged file, reported as a :class:`WorkspaceError` like any other."""
+    declared = data.get("version", 0)
+    try:
+        if isinstance(declared, bool):
+            raise TypeError("a flag is not a version")
+        version = int(declared)
+    except (TypeError, ValueError) as exc:
+        raise WorkspaceError(f"{name} has an invalid version: {declared!r}") from exc
+    if version < 0:
+        raise WorkspaceError(f"{name} has an invalid version: {declared!r}")
+    return version
+
+
 def load_workspace(path: Path) -> Workspace:
     path = Path(path)
     base = path.resolve().parent
@@ -511,10 +526,11 @@ def load_workspace(path: Path) -> Workspace:
         raise WorkspaceError(f"Cannot read workspace {path.name}: {exc}") from exc
     if not isinstance(data, dict) or data.get("format") != FORMAT:
         raise WorkspaceError(f"{path.name} is not a CAN Toolbox workspace")
-    if int(data.get("version", 0)) > VERSION:
+    version = _read_version(data, path.name)
+    if version > VERSION:
         raise WorkspaceError(f"{path.name} was saved by a newer CAN Toolbox (version {data.get('version')})")
     try:
-        if int(data.get("version", 0)) >= 6:
+        if version >= 6:
             sources, merge_mode, notes, legacy = _read_measurement(data, base)
         else:
             sources, notes, legacy = _read_old_logs(data, base)
@@ -534,11 +550,11 @@ def load_workspace(path: Path) -> Workspace:
             data_hex=shown.get("data", "hex") != "dec",
             symbolic=shown.get("values", "symbolic") != "numeric",
         )
-        graphics, active_graphics = _read_graphics(graph, int(data.get("version", 0)))
+        graphics, active_graphics = _read_graphics(graph, version)
         return Workspace(
             sources=sources,
             merge_mode=merge_mode,
-            bitrates=_read_bitrates(data) if int(data.get("version", 0)) >= 6 else (),
+            bitrates=_read_bitrates(data) if version >= 6 else (),
             dbcs=tuple((_resolve(str(item["path"]), base), int(item.get("channel", 0))) for item in data.get("dbcs", [])),
             filter=str(trace.get("filter", "")),
             filter_regex=bool(trace.get("filter_regex", False)),
@@ -553,7 +569,7 @@ def load_workspace(path: Path) -> Workspace:
             cursors=tuple((cursors + [0.0, 0.0])[:2]),
             measure=bool(graph.get("measure", False)),
             display=display,
-            markers=_read_markers(data["markers"]) if int(data.get("version", 0)) >= 7 and "markers" in data
+            markers=_read_markers(data["markers"]) if version >= 7 and "markers" in data
             else MarkerSet(),
             pins=_read_pins(trace["pins"], base) if "pins" in trace else (),
             reference=_read_pins([trace["reference"]], base)[0] if trace.get("reference") is not None else None,
