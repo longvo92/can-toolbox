@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+
 import pytest
 
 pytest.importorskip("PySide6.QtCore")
@@ -163,3 +165,34 @@ def test_closing_does_not_ask_about_a_task_whose_thread_has_ended(window, log_fi
     assert window.is_busy()
     assert window.busy_widgets() == []  # nothing is running that closing would cut short
     _settled(window)
+
+
+_SPELLINGS = pytest.mark.skipif(os.path.normcase("A") == "A", reason="this file system is case sensitive")
+
+
+@_SPELLINGS
+def test_a_log_opened_or_added_under_another_spelling_is_the_same_log(window, log_files):  # noqa: F811
+    drive = str(log_files[0])
+    _load(window, drive)
+    entry = window.logs.entries[0]
+
+    window.add_logs([drive.upper()])  # already open: nothing is read, nothing is added
+    assert not window.is_busy() and window.source_control.reads.queue == [] and len(window.logs) == 1
+
+    window.open_log(drive.upper())  # a reload keeps the open log's own spelling
+    _settled(window)
+    assert [e.path for e in window.logs] == [drive] and window.logs.entries[0] is entry
+
+
+@_SPELLINGS
+def test_a_workspace_saved_after_two_spellings_were_opened_has_one_source(window, log_files, tmp_path):  # noqa: F811
+    from can_toolbox.canlog.workspace import load_workspace
+
+    drive = str(log_files[0])
+    _load(window, drive)
+    window.open_logs([drive.upper(), drive.replace("\\", "/")])
+    _settled(window)
+    assert len(window.logs) == 1
+    saved = tmp_path / "once.cantoolbox.json"
+    assert window.save_workspace(saved)
+    assert len(load_workspace(saved).sources) == 1  # it opens again: no log is listed twice

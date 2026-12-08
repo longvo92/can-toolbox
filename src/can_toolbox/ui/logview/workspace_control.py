@@ -9,6 +9,7 @@ from pathlib import Path
 from PySide6.QtWidgets import QMessageBox
 
 from can_toolbox.canlog.markers import MarkerSet
+from can_toolbox.canlog.paths import path_key
 from can_toolbox.canlog.workspace import PlottedSignal, SignalGroup, TraceDisplay
 from can_toolbox.ui.logview.dialogs import SETTINGS_PREFIX, WORKSPACE_FILTER
 from can_toolbox.ui.logview.graph_pages import GraphPage
@@ -336,13 +337,13 @@ class WorkspaceController:
 
     def apply(self, workspace) -> None:
         """Restore trace settings, the signal list and the cursors once the logs are loaded."""
-        by_path = {str(Path(entry.path)): entry for entry in self.window.logs}
+        by_path = {path_key(entry.path): entry for entry in self.window.logs}
         for source in workspace.sources:
-            entry = by_path.get(str(Path(source.path)))
+            entry = by_path.get(path_key(source.path))
             if entry is not None:
                 entry.offset_ns = source.offset_ns
-        enabled = [by_path[str(Path(source.path))] for source in workspace.sources
-                   if source.enabled and str(Path(source.path)) in by_path]
+        enabled = [by_path[path_key(source.path)] for source in workspace.sources
+                   if source.enabled and path_key(source.path) in by_path]
         self.window.logs.set_enabled_only(enabled)
         self.window.merge_date_time_action.setChecked(workspace.merge_mode == "date_time")
         self.window.merge_timestamp_action.setChecked(workspace.merge_mode != "date_time")
