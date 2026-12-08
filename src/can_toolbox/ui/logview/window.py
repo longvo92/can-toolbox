@@ -2395,9 +2395,12 @@ class LogViewerWindow(QMainWindow):
             return
         entries = list(entries)
         gone = [item for item in entries if isinstance(item, MissingSource)]
+        closing = [item for item in entries if not isinstance(item, MissingSource)]
+        # A closed log must not come back: every read of it still queued or running is dropped.
+        self.source_control.reads.withdraw([entry.path for entry in closing])
         self._cancel_locates(gone)
         self.logs.forget_missing([item.path for item in gone])
-        self.logs.close([item for item in entries if not isinstance(item, MissingSource)])
+        self.logs.close(closing)
         if self.logs.current is None:
             self._cancel_dbc_load()  # with no log open there is nothing for a pending DBC load to decode
             self._show_current_view()

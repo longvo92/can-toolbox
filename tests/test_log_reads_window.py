@@ -91,3 +91,36 @@ def test_cancel_drops_a_result_already_on_its_way(window, log_files, tmp_path): 
     assert [entry.name for entry in window.logs] == ["drive.blf"] and window.logs.find(str(other)) is None
     assert window.status_label.text() == "Cancelled."
     assert window.logs.active is window.logs.entries[0]
+
+
+def test_a_log_closed_while_queued_for_reload_stays_closed(window, log_files, tmp_path):  # noqa: F811
+    first, second = _two_logs(window, log_files, tmp_path)
+    window._reload_shown()  # both enabled logs are read again, one after the other
+    assert window.source_control.reads.queue == [second.path]
+    window.close_logs([second])
+    _settled(window)
+
+    assert [entry.name for entry in window.logs] == ["drive.blf"] and window.logs.find(second.path) is None
+    assert window.logs.active is window.logs.entries[0] and window.view is window.logs.entries[0].view
+    assert window.model.rowCount() == 3  # the three rows drive.blf alone shows
+
+
+def test_a_log_closed_while_it_is_reread_stays_closed(window, log_files, tmp_path):  # noqa: F811
+    first, _second = _two_logs(window, log_files, tmp_path)
+    window.reload_log(first)
+    window.close_logs([first])
+    _settled(window)
+
+    assert _summary(window) == [("other.blf", "other.blf", 10)]
+    assert window.logs.active is window.logs.entries[0] and not window.logs.missing
+
+
+def test_a_log_closed_while_its_offset_is_applied_stays_closed(window, log_files, tmp_path):  # noqa: F811
+    first, _second = _two_logs(window, log_files, tmp_path)
+    window.set_source_offset(first, 1_000_000_000)
+    window.close_logs([first])
+    _settled(window)
+
+    assert _summary(window) == [("other.blf", "other.blf", 10)]
+    assert window.logs.active is window.logs.entries[0]
+    assert window.source_control.reads.requested_offset == {}
