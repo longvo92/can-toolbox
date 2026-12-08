@@ -12,6 +12,7 @@ for the procedure.
 
 ### Fixed
 
+- Opening a log again and then adding another, or closing a log while another one loads, no longer shows one log's frames under the other's name; a log closed while it was being reloaded or re-timed no longer comes back.
 - **Simulink Dataset export** can be cancelled while MATLAB runs, and a MATLAB that hangs (a license dialog, a path problem) is stopped after 30 minutes with a clear message; MATLAB and the processes it started are closed.
 
 ### Changed
