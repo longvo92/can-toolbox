@@ -18,7 +18,8 @@ from PySide6.QtWidgets import (
 )
 
 from can_toolbox.ui import theme as app_theme
-from can_toolbox.ui.logview.log_set import LogEntry, LogSet, MissingSource
+from can_toolbox.ui.logview.log_entries import LogEntry, MissingSource
+from can_toolbox.ui.logview.log_set import LogSet
 from can_toolbox.ui.widgets import TextBinder
 
 COLUMNS = ("Active", "Source", "Start", "End", "Offset", "Frames", "Channels", "Path")

@@ -46,7 +46,8 @@ from can_toolbox.ui.logview.dialogs import (
 )
 from can_toolbox.ui.logview.export_dialog import ExportDialog
 from can_toolbox.ui.logview.graph_pages import GraphPage, GraphPages
-from can_toolbox.ui.logview.log_set import LogSet, MissingSource
+from can_toolbox.ui.logview.log_entries import MissingSource
+from can_toolbox.ui.logview.log_set import LogSet
 from can_toolbox.ui.logview.logs_panel import LogsPanel
 from can_toolbox.ui.logview.marker_control import MarkerController
 from can_toolbox.ui.logview.markers_panel import MarkersPanel
@@ -1132,7 +1133,7 @@ class LogViewerWindow(QMainWindow):
     # -- state ---------------------------------------------------------------------
 
     def is_busy(self) -> bool:
-        return bool((self.worker and self.worker.isRunning()) or self.is_online())
+        return bool((self.worker is not None and self.worker.active) or self.is_online())
 
     def is_online(self) -> bool:
         """True while an online measurement (a live capture) runs."""
@@ -1289,7 +1290,7 @@ class LogViewerWindow(QMainWindow):
 
     def _set_controls_enabled(self) -> None:
         loaded = self.view is not None
-        working = bool(self.worker and self.worker.isRunning())
+        working = bool(self.worker is not None and self.worker.active)
         online = self.is_online()
         busy = working or online
         self.open_action.setEnabled(not busy)
@@ -2386,13 +2387,7 @@ class LogViewerWindow(QMainWindow):
 
     def _cancel_locates(self, missing: list[MissingSource]) -> None:
         """Removing a missing log wins over a Locate of it that has not finished: nothing may bring it back."""
-        stored = {str(Path(item.path)) for item in missing}
-        for key, item in list(self.source_control.locating.items()):
-            if str(Path(item.path)) not in stored:
-                continue
-            del self.source_control.locating[key]  # a read of it that is already running notices this when it ends
-            if key in self.source_control.queue:
-                self.source_control.queue.remove(key)
+        self.source_control.reads.withdraw_locates([item.path for item in missing])
 
     def close_logs(self, entries) -> None:
         """Close logs; the newest of the rest becomes active, or nothing is shown. Missing logs are forgotten."""
@@ -2400,9 +2395,12 @@ class LogViewerWindow(QMainWindow):
             return
         entries = list(entries)
         gone = [item for item in entries if isinstance(item, MissingSource)]
+        closing = [item for item in entries if not isinstance(item, MissingSource)]
+        # A closed log must not come back: every read of it still queued or running is dropped.
+        self.source_control.reads.withdraw([entry.path for entry in closing])
         self._cancel_locates(gone)
         self.logs.forget_missing([item.path for item in gone])
-        self.logs.close([item for item in entries if not isinstance(item, MissingSource)])
+        self.logs.close(closing)
         if self.logs.current is None:
             self._cancel_dbc_load()  # with no log open there is nothing for a pending DBC load to decode
             self._show_current_view()

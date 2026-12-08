@@ -22,6 +22,24 @@ class Task(QThread):
         super().__init__()
         self._work = work
         self.cancelled = threading.Event()
+        self._delivered = False
+        # First, so that by the time any later ``finished`` slot runs this worker no longer counts as active.
+        self.finished.connect(self.mark_delivered)
+
+    @property
+    def active(self) -> bool:
+        """True from ``start()`` until the GUI thread has handled this worker's ``finished``.
+
+        ``isRunning()`` turns False when the thread ends, but the ``succeeded``/``failed`` and ``finished``
+        signals it emitted are still queued for the GUI thread; a new read started in that gap would be
+        mistaken for the one whose result is about to arrive. Anything that asks "is a task in progress" uses
+        this, not ``isRunning()``.
+        """
+        return (self.isRunning() or self.isFinished()) and not self._delivered
+
+    def mark_delivered(self) -> None:
+        """The GUI thread has seen this worker end: it is no longer active (idempotent)."""
+        self._delivered = True
 
     def report(self, done: int, total: int) -> None:
         self.progress.emit(int(1000 * done / total) if total else 0)

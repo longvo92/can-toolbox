@@ -14,7 +14,7 @@ import numpy as np
 from PySide6.QtCore import QObject, Qt, QTimer, Signal
 from PySide6.QtWidgets import QMessageBox
 
-from can_toolbox.ui.logview.log_set import ViewState
+from can_toolbox.ui.logview.log_entries import ViewState
 
 TRACE_INTERVAL_MS = 66  # about 15 Hz
 GRAPH_EVERY = 3  # every third tick: about 5 Hz

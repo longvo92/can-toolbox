@@ -246,8 +246,8 @@ def test_the_source_filter_appears_with_two_logs_and_keeps_one_of_them(window, l
     _load(window, log_files[0])
     assert not _source_actions(window)
     _two_logs(window, log_files, tmp_path)
-    # The log is on screen twice (opened, then opened again as the first of two): go by the frames each holds.
-    second = next(entry for entry in window.logs.entries if entry.log.path.name == "other.blf")
+    second = window.logs.find(str(tmp_path / "other.blf"))
+    assert second is not None and [entry.name for entry in window.logs] == ["drive.blf", "other.blf"]
     names = [action.text() for action in _source_actions(window)]
     assert sorted(names) == ["All", "drive.blf", "other.blf"] and names[0] == "All"
 
@@ -427,16 +427,18 @@ def test_a_failed_or_cancelled_merge_goes_back_to_the_log_on_screen(window, log_
 
 def test_a_new_workspace_clears_the_pending_source_state(window):  # noqa: F811
     sources = window.source_control
-    sources.queue.append("a.blf")
-    sources.requested_offset["a.blf"] = 5
-    sources.add_also.add("a.blf")
-    sources.rebuild_paths.add("a.blf")
-    sources.locating["a.blf"] = object()
+    reads = sources.reads
+    reads.queue.append("a.blf")
+    reads.requested_offset["a.blf"] = 5
+    reads.add_also.add("a.blf")
+    reads.rebuild_paths.add("a.blf")
+    reads.locating["a.blf"] = object()
+    reads.begin("a.blf", offset_ns=0, dbcs=[], rebuild=False)
     sources.build_pending = True
     sources.inherited = (0, 1)
     window.workspace_control.reset()
-    assert not sources.queue and not sources.requested_offset and not sources.add_also
-    assert not sources.rebuild_paths and not sources.locating
+    assert not reads.queue and not reads.requested_offset and not reads.add_also
+    assert not reads.rebuild_paths and not reads.locating and reads.running is None
     assert sources.build_pending is False and sources.inherited is None
 
 
