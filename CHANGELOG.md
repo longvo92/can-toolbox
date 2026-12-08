@@ -12,6 +12,15 @@ for the procedure.
 
 ### Fixed
 
+- A workspace whose logs could not be merged, or whose opening was cancelled, is no longer overwritten when you save: it is detached from its file, a message says so, and Save asks for a new name. A workspace is also only marked as saved once everything in it is restored.
+- Opening a second workspace no longer carries over the first one's signals and markers.
+- Frames per second and bus load of short or sparse channels are correct (three frames 0.25 ms apart no longer show a load above 100 %), and the maximum is never below the average.
+- The same log opened or added under two spellings of its path (another case, forward slashes) is one log instead of two merged copies, and a saved workspace no longer lists it twice.
+- Pinned events and the reference are kept when a missing log is located by a path typed or chosen in another spelling.
+- The Statistics tables are empty once every log is closed, even if a count was still running.
+- A workspace file with a damaged version shows an error instead of failing to open.
+- A signal condition that failed to evaluate stays marked and reported while you change other filters.
+- Closing the window right after a task has finished no longer asks whether to quit.
 - Opening a log again and then adding another, or closing a log while another one loads, no longer shows one log's frames under the other's name; a log closed while it was being reloaded or re-timed no longer comes back.
 - **Simulink Dataset export** can be cancelled while MATLAB runs, and a MATLAB that hangs (a license dialog, a path problem) is stopped after 30 minutes with a clear message; MATLAB and the processes it started are closed.
 
