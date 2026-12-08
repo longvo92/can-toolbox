@@ -247,7 +247,7 @@ def test_the_source_filter_appears_with_two_logs_and_keeps_one_of_them(window, l
     assert not _source_actions(window)
     _two_logs(window, log_files, tmp_path)
     second = window.logs.find(str(tmp_path / "other.blf"))
-    assert second is not None and all(entry.path == str(entry.log.path) for entry in window.logs)
+    assert second is not None and [entry.name for entry in window.logs] == ["drive.blf", "other.blf"]
     names = [action.text() for action in _source_actions(window)]
     assert sorted(names) == ["All", "drive.blf", "other.blf"] and names[0] == "All"
 

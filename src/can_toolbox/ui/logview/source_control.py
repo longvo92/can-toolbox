@@ -395,9 +395,15 @@ class SourceController:
             self.request_build()
 
     def drop_withdrawn(self, read: SourceRead) -> None:
-        """The result of a read whose log was closed meanwhile is not applied; a Locate says its log was removed."""
-        if read.locate:
+        """The result of a read whose log was closed meanwhile is not applied.
+
+        The status no longer says the log is being read: a Locate and a window with nothing to show say that the
+        log was removed, any other says what the window shows.
+        """
+        if read.locate or not self.window._loaded_summary:
             self.window._set_status("Removed {name}", name=Path(read.path).name)
+        else:
+            self.window._show_filter_status()
         self.window.logs_panel.refresh()
 
     def on_loaded(self, read: SourceRead, loaded) -> None:

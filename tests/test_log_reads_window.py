@@ -113,6 +113,7 @@ def test_a_log_closed_while_it_is_reread_stays_closed(window, log_files, tmp_pat
 
     assert _summary(window) == [("other.blf", "other.blf", 10)]
     assert window.logs.active is window.logs.entries[0] and not window.logs.missing
+    assert "Reading" not in window.status_label.text() and "frames" in window.status_label.text()
 
 
 def test_a_log_closed_while_its_offset_is_applied_stays_closed(window, log_files, tmp_path):  # noqa: F811
@@ -124,3 +125,33 @@ def test_a_log_closed_while_its_offset_is_applied_stays_closed(window, log_files
     assert _summary(window) == [("other.blf", "other.blf", 10)]
     assert window.logs.active is window.logs.entries[0]
     assert window.source_control.reads.requested_offset == {}
+    assert "Applying" not in window.status_label.text() and "frames" in window.status_label.text()
+
+
+def test_the_only_log_closed_while_it_is_reread_leaves_nothing_open(window, log_files):  # noqa: F811
+    _load(window, log_files[0])
+    entry = window.logs.entries[0]
+    window.reload_log(entry)
+    window.close_logs([entry])
+    _settled(window)
+
+    assert len(window.logs) == 0 and window.view is None
+    assert window.status_label.text() == "Removed drive.blf"
+
+
+def test_a_failed_read_of_a_log_closed_meanwhile_is_not_reported(window, log_files, monkeypatch):  # noqa: F811
+    from can_toolbox.ui.logview import source_control
+
+    _load(window, log_files[0])
+    other = window.logs.entries[0]
+
+    def fail(*_args, **_kwargs):
+        raise OSError("disk gone")
+
+    monkeypatch.setattr(source_control, "load_view", fail)
+    window.reload_log(other)
+    window.close_logs([other])
+    _settled(window)
+
+    assert len(window.logs) == 0 and not window.logs.missing
+    assert "disk gone" not in window.status_label.text()
