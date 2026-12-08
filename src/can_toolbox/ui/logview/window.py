@@ -1132,7 +1132,7 @@ class LogViewerWindow(QMainWindow):
     # -- state ---------------------------------------------------------------------
 
     def is_busy(self) -> bool:
-        return bool((self.worker and self.worker.isRunning()) or self.is_online())
+        return bool((self.worker is not None and self.worker.active) or self.is_online())
 
     def is_online(self) -> bool:
         """True while an online measurement (a live capture) runs."""
@@ -1289,7 +1289,7 @@ class LogViewerWindow(QMainWindow):
 
     def _set_controls_enabled(self) -> None:
         loaded = self.view is not None
-        working = bool(self.worker and self.worker.isRunning())
+        working = bool(self.worker is not None and self.worker.active)
         online = self.is_online()
         busy = working or online
         self.open_action.setEnabled(not busy)

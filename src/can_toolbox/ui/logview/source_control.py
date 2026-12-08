@@ -533,6 +533,8 @@ class SourceController:
         self.window._set_status("Could not open the log: {error}", error=message)
 
     def on_worker_finished(self, worker=None) -> None:
+        if worker is not None:
+            worker.mark_delivered()
         if worker is not None and worker is not self.window.worker:
             return  # a worker that another one has already replaced; the newer one carries on
         self.building = False
@@ -580,7 +582,7 @@ class SourceController:
             self.window._show_info()
 
     def cancel_load(self) -> None:
-        was_building = self.building and bool(self.window.worker and self.window.worker.isRunning())
+        was_building = self.building and bool(self.window.worker is not None and self.window.worker.active)
         self.queue.clear()
         self.requested_offset.clear()
         self.add_also.clear()
@@ -597,7 +599,7 @@ class SourceController:
         self.window.workspace_control.deferred = None
         self.inherited = None
         self.window.logs_panel.refresh()
-        if self.window.worker and self.window.worker.isRunning():
+        if self.window.worker is not None and self.window.worker.active:
             self.window.worker.cancelled.set()
             if was_building:
                 self.abandon_merge()
