@@ -145,12 +145,15 @@ def live_channel_statistics(view, bitrates: dict, peaks: dict[int, float] | None
         elif fast_bits and not bitrate.data:
             note = "no data bitrate for CAN FD BRS frames"
         elif span > 0:
+            # The same convention as busstats: the bus time of every frame but the newest, over the span.
+            last_nominal, last_fast = view.channel_last_bits.get(channel, (0, 0))
+            nominal_bits, fast_bits = nominal_bits - last_nominal, fast_bits - last_fast
             seconds = nominal_bits / bitrate.nominal + (fast_bits / bitrate.data if fast_bits else 0.0)
             load_avg = seconds / (span / 1e9) * 100.0
         rows.append(ChannelStats(
             channel=int(channel), frames=count, error_frames=errors, remote_frames=remote, fd_frames=fd,
             brs_frames=brs, first_s=(first - origin) / 1e9, last_s=(last - origin) / 1e9,
-            rate_avg=count / (span / 1e9) if count >= 2 and span > 0 else None,
+            rate_avg=(count - 1) / (span / 1e9) if count >= 2 and span > 0 else None,
             rate_max=int(np.count_nonzero(recent == channel)), load_avg=load_avg,
             load_max=peaks.get(channel) if bitrate is not None and not note else None, bitrate=bitrate, note=note))
     return rows
