@@ -1952,7 +1952,7 @@ class LogViewerWindow(QMainWindow):
             self._loaded_summary = {}
             self.sort_control.request(None, ())
             self.model.set_rows(None, None)
-            self.channel_statistics.setRowCount(0)
+            self._clear_statistics()
             self.signal_browser.populate([])
             self._refresh_graph()
             self.marker_control.refresh_view()
@@ -2551,6 +2551,19 @@ class LogViewerWindow(QMainWindow):
         self.trace.setCurrentIndex(index)
         self.trace.scrollTo(index, QAbstractItemView.ScrollHint.PositionAtCenter)
 
+    def _clear_statistics(self) -> None:
+        """No log is open: both Statistics tables are empty, and a count still running for the log that closed is
+        dropped when it ends."""
+        for name in ("stats_worker", "channel_worker"):
+            old = getattr(self, name)
+            setattr(self, name, None)
+            if old is not None and old.isRunning():
+                old.cancelled.set()
+                self._retired.append(old)
+                old.finished.connect(lambda old=old: self._retired.remove(old) if old in self._retired else None)
+        self.statistics.setRowCount(0)
+        self.channel_statistics.setRowCount(0)
+
     def _refresh_channel_statistics(self) -> None:
         """Count the channels on a worker when their tab is on screen and what it shows is out of date."""
         if (self.view is None or not self._channels_dirty or not self.statistics_dock.isVisible()
@@ -2621,9 +2634,14 @@ class LogViewerWindow(QMainWindow):
             old.finished.connect(lambda: self._retired.remove(old) if old in self._retired else None)
         self._stats_dirty = False
         view = self.view
-        self.stats_worker = Task(lambda _task: view.statistics())
-        self.stats_worker.succeeded.connect(lambda stats: fill_statistics(self.statistics, stats))
-        self.stats_worker.start()
+        worker = Task(lambda _task: view.statistics())
+        worker.succeeded.connect(lambda stats: self._show_statistics(worker, stats))
+        self.stats_worker = worker
+        worker.start()
+
+    def _show_statistics(self, worker, stats) -> None:
+        if worker is self.stats_worker:  # a count for a log that has been replaced or closed is not shown
+            fill_statistics(self.statistics, stats)
 
     # -- graphics ------------------------------------------------------------------
 
