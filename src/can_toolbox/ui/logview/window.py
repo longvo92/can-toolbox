@@ -1135,6 +1135,13 @@ class LogViewerWindow(QMainWindow):
     def is_busy(self) -> bool:
         return bool((self.worker is not None and self.worker.active) or self.is_online())
 
+    def has_running_task(self) -> bool:
+        """A worker thread or a measurement is running, so closing the window would cut it short.
+
+        Unlike :meth:`is_busy`, a worker whose thread has ended but whose result is still queued does not count.
+        """
+        return bool((self.worker is not None and self.worker.isRunning()) or self.is_online())
+
     def is_online(self) -> bool:
         """True while an online measurement (a live capture) runs."""
         return self._online is not None and self._online.running

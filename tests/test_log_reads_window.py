@@ -155,3 +155,11 @@ def test_a_failed_read_of_a_log_closed_meanwhile_is_not_reported(window, log_fil
 
     assert len(window.logs) == 0 and not window.logs.missing
     assert "disk gone" not in window.status_label.text()
+
+
+def test_closing_does_not_ask_about_a_task_whose_thread_has_ended(window, log_files):  # noqa: F811
+    window.open_log(str(log_files[0]))
+    window.worker.wait(10000)  # the thread is over; its result and `finished` are still queued
+    assert window.is_busy()
+    assert window.busy_widgets() == []  # nothing is running that closing would cut short
+    _settled(window)
