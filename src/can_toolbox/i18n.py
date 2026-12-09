@@ -475,6 +475,8 @@ SHELL_VI = {
         "Workspace {name} chưa được mở đầy đủ ({reason}); tệp được giữ nguyên.",
     "the logs could not be merged: {error}": "không gộp được các log: {error}",
     "cancelled": "đã hủy",
+    "the logs are no longer merged": "các log không còn được gộp",
+    "a log was closed": "đã đóng một log",
     "The offset is a number of seconds, for example 1.5 or -0.25: {text}":
         "Offset là số giây, ví dụ 1.5 hoặc -0.25: {text}",
     "Time overlap on CAN {channel}: {first} and {second} ({start}–{end} s)":

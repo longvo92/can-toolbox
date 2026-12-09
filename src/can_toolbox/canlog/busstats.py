@@ -12,6 +12,7 @@ nominal bitrate; ESI to the end of the CRC field, fixed stuff bits included, at 
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 
 import numpy as np
@@ -43,9 +44,9 @@ class ChannelStats:
     first_s: float              # from the view origin
     last_s: float
     rate_avg: float | None      # frames/s: the intervals from first to last frame over their span; None without two times
-    rate_max: int               # most frames in any RATE_WINDOW_NS window; the average rate when the channel is shorter
+    rate_max: int               # most frames in any RATE_WINDOW_NS window, at least the average rate
     load_avg: float | None      # percent of the span taken by every frame but the last; None without a usable bitrate
-    load_max: float | None      # percent of the busiest RATE_WINDOW_NS window; the average when the channel is shorter
+    load_max: float | None      # percent of the busiest RATE_WINDOW_NS window, at least the average
     bitrate: Bitrate | None
     note: str = ""              # why there is no load: "no bitrate" or "no data bitrate for CAN FD BRS frames"
 
@@ -228,8 +229,9 @@ def channel_statistics(view, bitrates: dict[int, Bitrate]) -> list[ChannelStats]
     N frames span only N-1 intervals, so the averages count those: ``rate_avg`` is ``(N - 1)`` over the time from
     the first to the last frame, and ``load_avg`` the bus time of every frame but the last over the same time (a
     frame occupies the bus after its time stamp, up to the next one). A channel with fewer than two frames, or
-    all at one instant, has neither. The maxima are those of the busiest sliding 1 s window; a channel shorter
-    than that fits in one window, so its maxima are its averages."""
+    all at one instant, has neither. The maxima are those of the busiest sliding 1 s window, never below the
+    averages (windows start at frame times, so a bursty channel could otherwise sit under its own mean); a channel
+    shorter than that fits in one window, so its maxima are its averages."""
     frames = view.frames
     if not len(frames):
         return []
@@ -250,8 +252,9 @@ def channel_statistics(view, bitrates: dict[int, Bitrate]) -> list[ChannelStats]
         span = last - first
         rate_avg = (count - 1) / (span / 1e9) if count >= 2 and span > 0 else None
         rate_max = int(np.max(np.searchsorted(t, t + window, side="left") - np.arange(count)))
-        if rate_avg is not None and span < window:
-            rate_max = int(round(rate_avg))
+        if rate_avg is not None:
+            rate_floor = math.ceil(rate_avg - 1e-9)
+            rate_max = rate_floor if span < window else max(rate_max, rate_floor)
         bitrate = bitrates.get(number)
         fd_brs = ((f & FLAG_FD) != 0) & ((f & FLAG_BRS) != 0) & ((f & FLAG_ERROR) == 0)
         load_avg = load_max = None
@@ -270,6 +273,8 @@ def channel_statistics(view, bitrates: dict[int, Bitrate]) -> list[ChannelStats]
                 total = np.concatenate(([0.0], np.cumsum(s)))
                 ends = np.searchsorted(t, t + window, side="left")
                 load_max = float(np.max(total[ends] - total[np.arange(count)])) / (window / 1e9) * 100.0
+                if load_avg is not None:
+                    load_max = max(load_max, load_avg)
         rows.append(ChannelStats(
             channel=int(number), frames=count,
             error_frames=int(np.count_nonzero(f & FLAG_ERROR)),

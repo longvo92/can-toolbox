@@ -265,7 +265,12 @@ class SourceController:
         self.window._set_controls_enabled()
 
     def on_built(self, generation: int, view) -> None:
-        if generation != self.build_generation or not self.window.logs.merging:
+        if not self.window.logs.merging:
+            # Closing a log can leave fewer than two enabled while a merge is built: a workspace waiting for
+            # this view will not get it.
+            self.window.workspace_control.abandon_deferred(self.window._tr("the logs are no longer merged"))
+            return
+        if generation != self.build_generation:
             return  # the enabled logs changed while this was built; the newer build follows
         if self.build_dbcs != self.window.dbc_assignments:
             from can_toolbox.canlog.database import LogDatabase

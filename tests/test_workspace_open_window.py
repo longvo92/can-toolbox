@@ -107,6 +107,27 @@ def test_a_cancelled_workspace_merge_leaves_the_file_untouched(window, log_files
     assert saved.read_bytes() == before
 
 
+def test_closing_a_log_while_the_workspace_merge_is_built_detaches_it_from_its_file(window, log_files, tmp_path,  # noqa: F811
+                                                                                     monkeypatch):
+    saved = _saved_pair(window, log_files, tmp_path, "pair", RPM, "First")
+    before = saved.read_bytes()
+    window.workspace_control.reset()
+    gate = _gated_build(monkeypatch)
+
+    window.open_workspace(saved)
+    wait_until(lambda: window.source_control.building)
+    window.close_logs([window.logs.entries[1]])  # fewer than two logs are enabled now: no merged view will come
+    control = window.workspace_control
+    assert control.deferred is None and control.path is None and "left unchanged" in window.status_label.text()
+
+    gate.set()
+    _settled(window)
+    assert control.path is None and control.deferred is None and len(window.logs) == 1
+    allowed, asked = _try_to_save(window, monkeypatch)
+    assert allowed is False and len(asked) == 1
+    assert saved.read_bytes() == before
+
+
 def test_a_merged_workspace_is_clean_only_once_its_view_is_restored(window, log_files, tmp_path, monkeypatch):  # noqa: F811
     saved = _saved_pair(window, log_files, tmp_path, "pair", RPM, "First")
     window.workspace_control.reset()

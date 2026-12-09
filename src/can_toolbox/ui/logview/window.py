@@ -2413,6 +2413,9 @@ class LogViewerWindow(QMainWindow):
             self._show_current_view()
         elif self.logs.merging:
             self.source_control.request_build()
+        if not self.logs.merging:
+            # A workspace still waiting for its merged view will not get it: it must not stay bound to its file.
+            self.workspace_control.abandon_deferred(self._tr("a log was closed"))
         self._update_file_label()
 
     # -- workspace -----------------------------------------------------------------

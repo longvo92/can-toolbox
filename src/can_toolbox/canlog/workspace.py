@@ -503,18 +503,12 @@ def _read_old_logs(data: dict, base: Path) -> tuple[tuple[SourceEntry, ...], tup
 
 
 def _read_version(data: dict, name: str) -> int:
-    """The format version a file declares (0 when it says none); anything that is not a whole number from 0 up is
-    a damaged file, reported as a :class:`WorkspaceError` like any other."""
+    """The format version a file declares (0 when it says none); anything that is not a whole JSON number from 0
+    up is a damaged file, reported as a :class:`WorkspaceError` like any other."""
     declared = data.get("version", 0)
-    try:
-        if isinstance(declared, bool):
-            raise TypeError("a flag is not a version")
-        version = int(declared)
-    except (TypeError, ValueError) as exc:
-        raise WorkspaceError(f"{name} has an invalid version: {declared!r}") from exc
-    if version < 0:
+    if isinstance(declared, bool) or not isinstance(declared, int) or declared < 0:
         raise WorkspaceError(f"{name} has an invalid version: {declared!r}")
-    return version
+    return declared
 
 
 def load_workspace(path: Path) -> Workspace:
