@@ -8,6 +8,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from can_toolbox.canlog.paths import same_path
+
 MAX_PINS = 100
 
 
@@ -56,12 +58,13 @@ def _resolve_source(view, source: str) -> tuple[int, int] | None:
     measurement = getattr(log, "measurement", None)
     if measurement is None:
         # A plain log is its own, only source: the empty name and its own path both mean it.
-        return (0, 0) if source in ("", str(getattr(log, "path", ""))) else None
+        own = getattr(log, "path", None)
+        return (0, 0) if source == "" or (own is not None and same_path(source, own)) else None
     members = log.members
     if source == "":
         return (members[0], log.shift_of(members[0])) if len(members) == 1 else None
     for index in members:
-        if str(measurement.sources[index].path) == source:
+        if same_path(measurement.sources[index].path, source):
             return index, log.shift_of(index)
     return None
 

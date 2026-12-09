@@ -219,10 +219,64 @@ def test_a_periodic_log_gives_the_expected_load_and_rates():
     view = _view(_table(frames))
     (row,) = channel_statistics(view, {1: Bitrate(500_000)})
     assert row.channel == 1 and row.frames == 1001 and row.first_s == 0.0 and row.last_s == pytest.approx(10.0)
-    assert row.rate_avg == pytest.approx(100.1) and row.rate_max == 100
-    assert row.load_avg == pytest.approx(1001 * bits / 500_000 / 10.0 * 100.0, abs=1e-9)
+    assert row.rate_avg == pytest.approx(100.0) and row.rate_max == 100  # 1000 intervals in 10 s
+    assert row.load_avg == pytest.approx(1000 * bits / 500_000 / 10.0 * 100.0, abs=1e-9)  # the last frame ends after the span
     assert row.load_max == pytest.approx(100 * bits / 500_000 * 100.0, abs=1e-6)
     assert row.note == "" and row.bitrate == Bitrate(500_000)
+
+
+def _one_channel(times_ns, bitrate=500_000):
+    frames = [(0x100, 1, 8, 0, bytes(range(8)), time) for time in times_ns]
+    (row,) = channel_statistics(_view(_table(frames)), {1: Bitrate(bitrate)})
+    return row
+
+
+@pytest.mark.parametrize("times_ns", [
+    [0, 250_000],                                    # two frames
+    [0, 250_000, 500_000],                           # three frames 0.25 ms apart: dense but possible
+    [index * 10_000_000 for index in range(51)],     # a 10 ms period over 0.5 s
+    [index * 10_000_000 for index in range(301)],    # the same over 3 s
+])
+def test_averages_count_intervals_and_the_maxima_stay_above_them(times_ns):
+    row = _one_channel(times_ns)
+    span = (times_ns[-1] - times_ns[0]) / 1e9
+    assert row.rate_avg == pytest.approx((len(times_ns) - 1) / span)
+    assert 0 < row.load_avg <= 100.0  # a bus cannot be more than full
+    assert row.load_max >= row.load_avg - 1e-9 and row.rate_max + 0.5 >= row.rate_avg
+
+
+def test_a_channel_shorter_than_the_window_has_its_averages_as_maxima():
+    row = _one_channel([0, 250_000, 500_000])
+    assert row.rate_avg == pytest.approx(4000.0) and row.rate_max == 4000
+    assert row.load_max == row.load_avg
+    row = _one_channel([index * 500_000 for index in range(1001)])  # 1000 frames over 0.5 s
+    assert row.rate_avg == pytest.approx(2000.0) and row.rate_max == 2000 and row.load_max == row.load_avg
+
+
+def test_the_maxima_are_never_below_the_averages_even_for_a_bursty_channel():
+    # Five frames at the start and five at the end of 1.5 s: no 1 s window holds more than five of them, yet the
+    # mean rate over the whole span is 9 intervals in 1.5 s.
+    burst = [index * 10_000_000 for index in range(5)] + [1_460_000_000 + index * 10_000_000 for index in range(5)]
+    row = _one_channel(burst)
+    assert row.rate_avg == pytest.approx(6.0) and row.rate_max >= 6
+    assert row.load_max >= row.load_avg
+
+    # A short last frame: the average counts the two long ones, the busiest window holds one long and the short one.
+    frames = [(0x100, 1, 8, 0, bytes(8), 0), (0x100, 1, 8, 0, bytes(8), 1_000_000_000),
+              (0x101, 1, 0, 0, b"", 1_500_000_000)]
+    (row,) = channel_statistics(_view(_table(frames)), {1: Bitrate(500_000)})
+    assert row.load_max >= row.load_avg > 0
+
+    # The maximum is a whole number of frames, so it rounds the average up, never down.
+    row = _one_channel([0, 714_285_715])
+    assert row.rate_avg == pytest.approx(1.4) and row.rate_max == 2
+
+
+def test_a_channel_without_an_interval_has_no_average():
+    single = _one_channel([5_000_000])
+    assert (single.rate_avg, single.load_avg, single.load_max) == (None, None, None) and single.rate_max == 1
+    together = _one_channel([5_000_000, 5_000_000])  # two frames at one instant
+    assert (together.rate_avg, together.load_avg, together.load_max) == (None, None, None) and together.rate_max == 2
 
 
 def test_the_peak_window_finds_a_burst():

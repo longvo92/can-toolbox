@@ -8,6 +8,8 @@ BLF is opened as a normal log and every signal is decoded over all of it.
 
 from __future__ import annotations
 
+import math
+
 import numpy as np
 
 from can_toolbox.canlog.decode import MessageCodec, message_key
@@ -136,6 +138,7 @@ def live_channel_statistics(view, bitrates: dict, peaks: dict[int, float] | None
     for channel in sorted(view.channel_counts):
         count, errors, remote, fd, brs, first, last = view.channel_counts[channel]
         span = last - first
+        rate_avg = (count - 1) / (span / 1e9) if count >= 2 and span > 0 else None
         bitrate = bitrates.get(channel)
         nominal_bits, fast_bits = view.channel_bits.get(channel, (0, 0))
         load_avg = None
@@ -145,12 +148,17 @@ def live_channel_statistics(view, bitrates: dict, peaks: dict[int, float] | None
         elif fast_bits and not bitrate.data:
             note = "no data bitrate for CAN FD BRS frames"
         elif span > 0:
+            # The same convention as busstats: the bus time of every frame but the newest, over the span.
+            last_nominal, last_fast = view.channel_last_bits.get(channel, (0, 0))
+            nominal_bits, fast_bits = nominal_bits - last_nominal, fast_bits - last_fast
             seconds = nominal_bits / bitrate.nominal + (fast_bits / bitrate.data if fast_bits else 0.0)
             load_avg = seconds / (span / 1e9) * 100.0
         rows.append(ChannelStats(
             channel=int(channel), frames=count, error_frames=errors, remote_frames=remote, fd_frames=fd,
             brs_frames=brs, first_s=(first - origin) / 1e9, last_s=(last - origin) / 1e9,
-            rate_avg=count / (span / 1e9) if count >= 2 and span > 0 else None,
-            rate_max=int(np.count_nonzero(recent == channel)), load_avg=load_avg,
+            rate_avg=rate_avg,
+            # a channel shorter than the window has its average rate as maximum, as in busstats
+            rate_max=math.ceil(rate_avg - 1e-9) if rate_avg is not None and span < RATE_WINDOW_NS
+            else int(np.count_nonzero(recent == channel)), load_avg=load_avg,
             load_max=peaks.get(channel) if bitrate is not None and not note else None, bitrate=bitrate, note=note))
     return rows

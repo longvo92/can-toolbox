@@ -8,7 +8,9 @@ import numpy as np
 
 from can_toolbox.canlog.events import MAX_PINS, EventKey, event_key, find_event
 from can_toolbox.canlog.measurement import Measurement, MergeMode, Source
+from can_toolbox.canlog.missing import MissingFile, Replacement, apply_replacements
 from can_toolbox.canlog.view import FrameFilter, LogView
+from can_toolbox.canlog.workspace import SourceEntry, Workspace
 from tests.test_measurement import EPOCH, _log, _message, _run
 
 
@@ -112,3 +114,22 @@ def test_a_build_of_one_member_that_is_not_the_first_source_still_keys_and_finds
     assert view.source_of(0) == 1
     assert event_key(view, 0).source == "b.blf"
     _round_trip(view)
+
+
+def test_a_source_is_found_whatever_way_its_path_is_spelled():
+    view = _view(Measurement((Source(_run("sub/a.blf", EPOCH, start_time=EPOCH)),)).build())
+    key = event_key(view, 3)
+    assert find_event(view, replace(key, source="./sub//a.blf")) == 3
+    assert find_event(view, replace(key, source="sub/b.blf")) is None
+
+
+def test_pins_and_the_reference_still_find_their_frame_after_a_locate_in_another_spelling():
+    log = _run("sub/a.blf", EPOCH, start_time=EPOCH)
+    view = _view(Measurement((Source(log),)).build())
+    stored = replace(event_key(view, 3), source="gone/a.blf")  # as the workspace stored it before the file moved
+    workspace = Workspace(sources=(SourceEntry("gone/a.blf"),), pins=(stored,), reference=stored)
+    # A file dialog hands the new place back as the user's system spells it, not as the window opens the file.
+    result = apply_replacements(workspace, [Replacement(MissingFile("log", "gone/a.blf"), "./sub//a.blf")])
+
+    assert result.sources[0].path == str(log.path) == result.pins[0].source == result.reference.source
+    assert find_event(view, result.pins[0]) == 3 and find_event(view, result.reference) == 3

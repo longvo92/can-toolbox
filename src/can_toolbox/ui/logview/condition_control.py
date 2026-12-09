@@ -150,6 +150,9 @@ class ConditionController:
         if worker is not self.worker or generation != self._generation:
             return
         self._release(worker)
+        # Like a condition that cannot be read: the field is marked and later filters still say it is not applied.
+        self.error = message
+        self._mark(message)
         self.window._apply_filter()
         self.window._set_status("Cannot apply the signal condition: {error}", error=message)
 

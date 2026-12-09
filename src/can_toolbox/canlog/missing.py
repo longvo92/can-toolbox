@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
+from can_toolbox.canlog.paths import path_key
 from can_toolbox.canlog.workspace import SourceEntry, Workspace
 
 Kind = Literal["dbc", "log"]
@@ -69,7 +70,10 @@ def apply_replacements(workspace: Workspace, replacements: Iterable[Replacement]
 
     A replaced DBC keeps its channel; a replaced log keeps its offset and enabled state, and
     the pins and the reference that point at it follow. A dropped log takes its pins with it. Entries the
-    replacements do not name stay exactly as they are, whether or not their files exist.
+    replacements do not name stay exactly as they are, whether or not their files exist. A replacement path is
+    stored as ``str(Path(...))``, the way the window opens the file, in the source and in the pins that follow it, so
+    ``find_event`` still names the same source (a file dialog may return forward slashes, the window opens the
+    file with backslashes).
     """
     chosen = {(r.item.kind, r.item.path, r.item.channel): r.path for r in replacements}
     dbcs = []
@@ -86,9 +90,10 @@ def apply_replacements(workspace: Workspace, replacements: Iterable[Replacement]
         if key not in chosen:
             sources.append(source)
             continue
-        moved[str(Path(source.path))] = chosen[key]
-        if chosen[key] is not None:
-            sources.append(dataclasses.replace(source, path=chosen[key]))
+        target = None if chosen[key] is None else str(Path(chosen[key]))
+        moved[path_key(source.path)] = target
+        if target is not None:
+            sources.append(dataclasses.replace(source, path=target))
     return dataclasses.replace(
         workspace,
         dbcs=tuple(dbcs),
@@ -99,11 +104,11 @@ def apply_replacements(workspace: Workspace, replacements: Iterable[Replacement]
 
 
 def _dropped(key, moved: dict[str, str | None]) -> bool:
-    return key is not None and moved.get(str(Path(key.source)), "") is None
+    return key is not None and moved.get(path_key(key.source), "") is None
 
 
 def _follow(key, moved: dict[str, str | None]):
     if key is None:
         return None
-    target = moved.get(str(Path(key.source)))
+    target = moved.get(path_key(key.source))
     return dataclasses.replace(key, source=target) if target else key

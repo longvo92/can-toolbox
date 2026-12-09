@@ -184,7 +184,7 @@ class MainWindow(LogViewerWindow):
         self.settings_action.setEnabled(idle)
 
     def busy_widgets(self) -> list[QWidget]:
-        running: list[QWidget] = [self] if self.is_busy() else []
+        running: list[QWidget] = [self] if self.has_running_task() else []
         running += [widget for widget in self.open_tools() if widget.is_busy()]
         return running
 

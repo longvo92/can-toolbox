@@ -72,6 +72,8 @@ class LiveView(LogView):
         self._latest: dict[int, int] = {}
         self._latest_time: dict[int, int] = {}
         self.channel_bits: dict[int, tuple[int, int]] = {}
+        # channel -> bits of its newest frame (a tie goes to the later arrival): the average load leaves it out
+        self.channel_last_bits: dict[int, tuple[int, int]] = {}
         # channel -> [frames, errors, remote, fd, brs, first_ns, last_ns], counted as the frames arrive
         self.channel_counts: dict[int, list[int]] = {}
 
@@ -149,6 +151,9 @@ class LiveView(LogView):
             flags = frames.flags[start:end][here]
             times = frames.time_ns[start:end][here]
             counts = self.channel_counts.setdefault(channel, [0, 0, 0, 0, 0, int(times.min()), int(times.max())])
+            newest = len(times) - 1 - int(np.argmax(times[::-1]))
+            if int(times[newest]) >= counts[6]:
+                self.channel_last_bits[channel] = (int(nominal[here][newest]), int(fast[here][newest]))
             counts[0] += len(flags)
             counts[1] += int(np.count_nonzero(flags & FLAG_ERROR))
             counts[2] += int(np.count_nonzero(flags & FLAG_REMOTE))

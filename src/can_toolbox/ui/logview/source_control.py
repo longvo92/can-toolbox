@@ -14,6 +14,7 @@ from pathlib import Path
 
 from PySide6.QtWidgets import QDialog
 
+from can_toolbox.canlog.paths import path_key, same_path
 from can_toolbox.canlog.workspace import OFFSET_LIMIT_S
 from can_toolbox.ui.logview.dialogs import LOG_FILTER, SETTINGS_PREFIX
 from can_toolbox.ui.logview.log_entries import LogEntry, MissingSource
@@ -55,10 +56,10 @@ class SourceController:
         """Open several logs: one worker at a time, in the order they were given."""
         if self.window._blocked_online():
             return
-        queued = []
+        queued: list[str] = []
         for path in paths:
-            # A log already waiting is read once, at its first place in the queue.
-            if path and str(Path(path)) not in queued and str(Path(path)) not in self.reads.queue:
+            # A log already waiting is read once, at its first place in the queue (however its path is spelled).
+            if path and not any(same_path(path, waiting) for waiting in (*queued, *self.reads.queue)):
                 queued.append(str(Path(path)))
         if not queued:
             return
@@ -73,10 +74,12 @@ class SourceController:
         """Read a log, or rebuild its view from what is in memory when only its offset changed."""
         if not path:
             return
-        key = str(Path(path))
         if self.window.is_busy():
-            self.reads.queue.append(key)
+            self.reads.queue.append(str(Path(path)))
             return
+        # A log that is open keeps its own spelling: one file has one path everywhere.
+        known = self.window.logs.find(path)
+        key = known.path if known is not None else str(Path(path))
         self.window.open_folder_button.hide()
         self.window.log_path = key  # what the window shows or opens; a result never reads it back
         self.window._settings.setValue(SETTINGS_PREFIX + "last_log", key)
@@ -84,9 +87,8 @@ class SourceController:
         self.window._update_file_label()
         assignments = self.window._assignments()
         offset_ns = self.source_offset(key)
-        known = self.window.logs.find(key)
         read = self.reads.begin(key, offset_ns=offset_ns, dbcs=self.window.dbc_assignments,
-                                rebuild=key in self.reads.rebuild_paths and known is not None)
+                                rebuild=self.reads.wants_rebuild(key) and known is not None)
         if read.rebuild:
             # Shift the frames in memory again, do not read the file.
             log = known.log
@@ -112,16 +114,15 @@ class SourceController:
     def source_offset(self, path: str) -> int:
         """Offset of a log: a change just asked for, the open source's, or the one a workspace being opened
         gives it."""
-        key = str(Path(path))
         known = self.window.logs.find(path)
         if known is not None:
-            return self.reads.requested_offset.get(key, known.offset_ns)
-        located = self.reads.locating.get(key)
+            return self.reads.offset_for(path, known.offset_ns)
+        located = self.reads.located_by(path)
         if located is not None:
             return located.source.offset_ns
         pending = self.window.workspace_control.pending
         for source in pending.sources if pending is not None else ():
-            if str(Path(source.path)) == key:
+            if same_path(source.path, path):
                 return source.offset_ns
         return 0
 
@@ -199,9 +200,7 @@ class SourceController:
         if entry is None or self.window.is_busy() or offset_ns == entry.offset_ns:
             self.window.logs_panel.refresh()
             return
-        key = str(Path(entry.path))
-        self.reads.requested_offset[key] = offset_ns
-        self.reads.rebuild_paths.add(key)
+        self.reads.ask_offset(entry.path, offset_ns)
         if entry.enabled:
             self.window._snapshot_graph_state()
         self.open_logs([entry.path])
@@ -221,14 +220,15 @@ class SourceController:
         self.build_generation += 1
         self.build_pending = True
 
-    def abandon_merge(self) -> None:
+    def abandon_merge(self, reason: str = "") -> None:
         """A merged build was cancelled or failed: show one log again instead of a merge that is not there.
 
         The enabled logs would otherwise stay ticked and labelled merged while the trace, statistics and
-        Export still covered only the log that was on screen.
+        Export still covered only the log that was on screen. A workspace waiting for this view is detached from
+        its file (``reason`` says why), so Save cannot write the half-restored state over it.
         """
         self.build_pending = False
-        self.window.workspace_control.deferred = None
+        self.window.workspace_control.abandon_deferred(reason)
         self.inherited = None
         self.batch_status = None
         enabled = self.window.logs.enabled_entries()
@@ -265,7 +265,12 @@ class SourceController:
         self.window._set_controls_enabled()
 
     def on_built(self, generation: int, view) -> None:
-        if generation != self.build_generation or not self.window.logs.merging:
+        if not self.window.logs.merging:
+            # Closing a log can leave fewer than two enabled while a merge is built: a workspace waiting for
+            # this view will not get it.
+            self.window.workspace_control.abandon_deferred(self.window._tr("the logs are no longer merged"))
+            return
+        if generation != self.build_generation:
             return  # the enabled logs changed while this was built; the newer build follows
         if self.build_dbcs != self.window.dbc_assignments:
             from can_toolbox.canlog.database import LogDatabase
@@ -275,9 +280,7 @@ class SourceController:
             self.window._snapshot_graph_state()
         self.window.logs.set_merged_view(view)
         if self.window.workspace_control.deferred is not None:
-            workspace, self.window.workspace_control.deferred = self.window.workspace_control.deferred, None
-            self.window.workspace_control.restore_view_settings(workspace)
-            self.window.workspace_control.mark_clean()
+            self.window.workspace_control.finish_deferred()
         if self.batch_status is not None:
             status, self.batch_status = self.batch_status, None
             self.window._set_status(status[0], **status[1])
@@ -285,8 +288,10 @@ class SourceController:
             self.window._show_log_notes()
 
     def on_build_failed(self, message: str) -> None:
-        self.abandon_merge()
-        self.window._set_status("Could not merge the logs: {error}", error=message)
+        opening = self.window.workspace_control.deferred is not None
+        self.abandon_merge(self.window._tr("the logs could not be merged: {error}", error=message))
+        if not opening:  # a workspace being opened says it in its own message
+            self.window._set_status("Could not merge the logs: {error}", error=message)
 
     def merge_notes(self) -> list[tuple[str, str]]:
         """Time overlaps and logs without a start time in the merged view on screen, as ``(kind, text)``.
@@ -384,11 +389,11 @@ class SourceController:
                 continue
             fresh.append(str(Path(path)))
         if fresh:
-            self.reads.add_also.update(fresh)
+            self.reads.ask_also(fresh)
             if batch:
                 if not self.batch_paths:
                     self.batch_failed = []  # a folder added while another still loads adds to its report
-                self.batch_paths.update(fresh)
+                self.batch_paths.update(path_key(path) for path in fresh)
             self.open_logs(fresh)
         if self.window.logs.merging:
             self.window._snapshot_graph_state()
@@ -442,12 +447,12 @@ class SourceController:
 
     def relocated(self, missing: MissingSource, path: str) -> None:
         """A missing log was read from ``path``: it is no longer missing, and pins and the reference follow it."""
-        old = str(Path(missing.path))
+        old = missing.path
         self.window.logs.forget_missing([old])
         self.window.logs.replace_in_order(old, path)
-        self.window.pins = [dataclasses.replace(key, source=path) if str(Path(key.source)) == old else key
-                     for key in self.window.pins]
-        if self.window.reference is not None and str(Path(self.window.reference.source)) == old:
+        self.window.pins = [dataclasses.replace(key, source=path) if same_path(key.source, old) else key
+                            for key in self.window.pins]
+        if self.window.reference is not None and same_path(self.window.reference.source, old):
             self.window.reference = dataclasses.replace(self.window.reference, source=path)
         self.window._refresh_pins()
         self.window._refresh_reference()
@@ -473,10 +478,10 @@ class SourceController:
                 self.window._set_status("Not found: {paths}", paths=key)
             elif Path(path).suffix.lower() not in SUPPORTED_SUFFIXES:
                 self.window._set_status("Unsupported log format: {name}", name=Path(path).name)
-            elif self.window.logs.find(key) is not None or key in self.reads.locating:
+            elif self.window.logs.find(key) is not None or self.reads.located_by(key) is not None:
                 self.window._set_status("{name} is already open.", name=Path(path).name)
             else:
-                self.reads.locating[key] = missing
+                self.reads.ask_locate(key, missing)
                 keys.append(key)
         if keys:
             self.open_logs(keys)
@@ -505,7 +510,7 @@ class SourceController:
         pending = self.window.workspace_control.pending
         if pending is not None:
             # A log of a workspace that cannot be read is a missing log: the workspace still opens.
-            stored = next((source for source in pending.sources if str(Path(source.path)) == read.path), None)
+            stored = next((source for source in pending.sources if same_path(source.path, read.path)), None)
             if stored is not None:
                 self.window.logs.add_missing(MissingSource(stored, "unreadable", message))
                 self.window._add_session_note(
@@ -513,7 +518,7 @@ class SourceController:
         else:
             self.window.workspace_control.pending_path = None
         # An offset that was asked for but not applied: the Logs panel shows what the log really has.
-        if read.path in self.batch_paths:
+        if path_key(read.path) in self.batch_paths:
             self.batch_failed.append((read.path, message))
         self.window.logs_panel.refresh()
         self.window._set_status("Could not open the log: {error}", error=message)
@@ -543,7 +548,7 @@ class SourceController:
             return
         paths, failed = self.batch_paths, self.batch_failed
         self.batch_paths, self.batch_failed = set(), []
-        added = [entry for entry in self.window.logs.entries if str(Path(entry.path)) in paths]
+        added = [entry for entry in self.window.logs.entries if path_key(entry.path) in paths]
         if len(added) > 1:
             from can_toolbox.canlog.measurement import Source, start_order
 
@@ -579,11 +584,13 @@ class SourceController:
             self.window.logs.set_missing([])  # the half-opened workspace is dropped, its missing logs with it
         self.window.workspace_control.pending = None
         self.window.workspace_control.pending_path = None
-        self.window.workspace_control.deferred = None
         self.inherited = None
         self.window.logs_panel.refresh()
+        cancelled = self.window._tr("cancelled")
         if self.window.worker is not None and self.window.worker.active:
             self.window.worker.cancelled.set()
-            if was_building:
-                self.abandon_merge()
             self.window._set_status("Cancelled.")
+            if was_building:
+                self.abandon_merge(cancelled)
+        # A workspace still waiting for a merged view that is not being built (its status says so, after "Cancelled.").
+        self.window.workspace_control.abandon_deferred(cancelled)

@@ -6,6 +6,7 @@ from pathlib import Path
 
 from PySide6.QtCore import QObject, Signal
 
+from can_toolbox.canlog.paths import path_key
 from can_toolbox.ui.logview.log_entries import LogEntry, MissingSource, ViewState
 
 
@@ -79,26 +80,27 @@ class LogSet(QObject):
         return [entry.path for entry in self.entries]
 
     def find(self, path: str) -> LogEntry | None:
-        wanted = str(Path(path))
-        return next((entry for entry in self.entries if str(Path(entry.path)) == wanted), None)
+        """The open log of this file, however its path is spelled (``path_key``)."""
+        wanted = path_key(path)
+        return next((entry for entry in self.entries if path_key(entry.path) == wanted), None)
 
     def rank(self, path: str) -> int:
         """Place of ``path`` in the workspace's source order; sources it does not know come last."""
-        wanted = str(Path(path))
+        wanted = path_key(path)
         for number, stored in enumerate(self.source_order):
-            if str(Path(stored)) == wanted:
+            if path_key(stored) == wanted:
                 return number
         return len(self.source_order)
 
     def replace_in_order(self, old: str, new: str) -> None:
         """A missing source was read from another file: it keeps its place."""
-        wanted = str(Path(old))
-        self.source_order = [new if str(Path(stored)) == wanted else stored for stored in self.source_order]
+        wanted = path_key(old)
+        self.source_order = [new if path_key(stored) == wanted else stored for stored in self.source_order]
         self.reorder(sorted(self.entries, key=lambda entry: self.rank(entry.path)))
 
     def find_missing(self, path: str) -> MissingSource | None:
-        wanted = str(Path(path))
-        return next((item for item in self.missing if str(Path(item.path)) == wanted), None)
+        wanted = path_key(path)
+        return next((item for item in self.missing if path_key(item.path) == wanted), None)
 
     def index_of(self, entry: LogEntry) -> int:
         return self.entries.index(entry)
@@ -122,14 +124,14 @@ class LogSet(QObject):
 
     def add_missing(self, item: MissingSource) -> None:
         """Add a source that is not open, replacing one with the same path."""
-        wanted = str(Path(item.path))
-        self.missing = [other for other in self.missing if str(Path(other.path)) != wanted] + [item]
+        wanted = path_key(item.path)
+        self.missing = [other for other in self.missing if path_key(other.path) != wanted] + [item]
         self.changed.emit()
 
     def forget_missing(self, paths) -> None:
         """Drop the missing sources at ``paths``."""
-        gone = {str(Path(path)) for path in paths}
-        remaining = [item for item in self.missing if str(Path(item.path)) not in gone]
+        gone = {path_key(path) for path in paths}
+        remaining = [item for item in self.missing if path_key(item.path) not in gone]
         if len(remaining) != len(self.missing):
             self.missing = remaining
             self.changed.emit()
