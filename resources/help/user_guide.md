@@ -9,7 +9,7 @@ cursor widths and the MATLAB executable.
 ## Quick start
 
 1. **Open Log** on the toolbar (Ctrl+O), or drop `.blf`, `.asc`, `.mf4`, `.trc` (PEAK), `.log`
-   (candump) or `.csv` files on the window.
+   (candump) or `.csv` (Export, CANedge/CANsub (mdf2csv)) files on the window.
 2. **Add DBC** on the toolbar to decode signals.
 3. Expand a frame in the trace and double-click a signal to plot it, or pick signals with
    **Add Signals** on the toolbar.

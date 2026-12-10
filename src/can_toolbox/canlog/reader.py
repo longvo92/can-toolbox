@@ -132,10 +132,12 @@ def _read(path, suffix, progress, cancel):
         frames, warnings = read_mf4(path, progress=progress, cancel=cancel)
         return frames, "MF4", warnings, ()
     if suffix == ".csv":
-        from can_toolbox.canlog.csv_log import is_python_can_csv, read_csv
+        from can_toolbox.canlog.csv_log import is_css_csv, is_python_can_csv, read_css_csv, read_csv
 
         if is_python_can_csv(path):
             frames = read_with_python_can(path, progress=progress, cancel=cancel)
+        elif is_css_csv(path):
+            frames = read_css_csv(path, progress=progress, cancel=cancel)
         else:
             frames = read_csv(path, progress=progress, cancel=cancel)
         format_name = "CSV"

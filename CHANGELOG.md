@@ -10,6 +10,10 @@ for the procedure.
 
 ## [Unreleased]
 
+### Added
+
+- **CANedge and CANsub CSV.** The raw CAN CSV of the CSS Electronics CANedge (mdf2csv) and CANsub opens like any log, channels are numbered as in an MF4 of the same recording (BusChannel 0 is channel 1).
+
 ### Fixed
 
 - A workspace whose logs could not be merged, or whose opening was cancelled, is no longer overwritten when you save: it is detached from its file, a message says so, and Save asks for a new name. A workspace is also only marked as saved once everything in it is restored.
