@@ -305,6 +305,21 @@ def test_an_exported_csv_opens_again(tmp_path):
     assert np.allclose(frames.seconds(), table.seconds(), atol=1e-6)
 
 
+@pytest.mark.parametrize(
+    ("row", "message"),
+    [
+        ("0,nan,1,123,0,Rx,CAN,2,2,AA BB", "timestamp 'nan' is not a finite number"),
+        ("0,1,1,123,0,Rx,LIN,2,2,AA BB", "unknown frame type 'LIN'"),
+        ("0,1,1,123,0,Rx,CAN,2,2,ZZ", "non-hexadecimal number"),
+    ],
+)
+def test_a_bad_exported_csv_row_names_its_line(tmp_path, row, message):
+    path = tmp_path / "bad.csv"
+    path.write_text("Time,Timestamp,Channel,ID,Extended,Dir,Type,DLC,Length,Data\n" + row + "\n", encoding="utf-8")
+    with pytest.raises(ValueError, match=f"line 2: {message}"):
+        open_log(path)
+
+
 def test_a_python_can_csv_opens_and_a_foreign_one_is_rejected(tmp_path):
     path = tmp_path / "theirs.csv"
     with can.CSVWriter(str(path)) as writer:

@@ -128,8 +128,8 @@ def _css_frame(row: list[str]) -> tuple[float, int, int, int, int, bytes]:
             code = len2dlc(size)
         else:
             code = size
-    # BusChannel counts from 0 in the file; the MF4 reader shows it from 1, so one recording
-    # lands on the same channel whichever way it is opened.
+    # The MF4 reader adds 1 to BusChannel; do the same so one recording lands on the same
+    # channel whichever way it is opened.
     channel = _within("BusChannel", int(bus), 0xFFFE) + 1
     return _finite(stamp), arbitration_id, channel, code, flags, payload
 
