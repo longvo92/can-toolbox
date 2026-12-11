@@ -31,6 +31,7 @@ from can_toolbox.ui import theme as app_theme
 from can_toolbox.ui.graph_axis import SignalAxis
 from can_toolbox.ui.graph_markers import (
     GRAB_DISTANCE_PX,
+    MARKER_BAR_HEIGHT,
     MarkerBar,
     MarkerLines,
     MarkerMark,
@@ -270,10 +271,21 @@ def cursor_value_text(series_list, seconds: float, tr) -> str:
     return "\n".join(lines)
 
 
+def _axes_height(plot) -> float:
+    """The height a lane's top and bottom axes take from its plot."""
+    height = 0.0
+    for name in ("top", "bottom"):
+        axis = plot.getAxis(name)
+        if axis.isVisible():
+            height += axis.effectiveSizeHint(Qt.SizeHint.PreferredSize).height()
+    return height
+
+
 class _DropArea(pg.GraphicsLayoutWidget):
     dropped = Signal(list)
     messages_dropped = Signal(list)
     left = Signal()
+    resized = Signal()
 
     def __init__(self) -> None:
         super().__init__()
@@ -282,6 +294,10 @@ class _DropArea(pg.GraphicsLayoutWidget):
     def leaveEvent(self, event) -> None:
         super().leaveEvent(event)
         self.left.emit()
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        self.resized.emit()
 
     def dragEnterEvent(self, event) -> None:
         if event.mimeData().hasFormat(SIGNAL_MIME) or event.mimeData().hasFormat(MESSAGE_MIME):
@@ -442,6 +458,7 @@ class GraphPanel(QWidget):
         self.canvas.messages_dropped.connect(self.messages_dropped)
         self.canvas.viewport().installEventFilter(self)
         self.canvas.left.connect(self._mouse_left)
+        self.canvas.resized.connect(self._fit_rows)
         # The scene reports every mouse move; handle a bounded number per second.
         self._hover_proxy = pg.SignalProxy(self.canvas.scene().sigMouseMoved, rateLimit=HOVER_RATE_HZ,
                                            slot=self._hover_moved)
@@ -1058,6 +1075,7 @@ class GraphPanel(QWidget):
         self._cursors = [[view.cursors[0] for view in order], [view.cursors[1] for view in order]]
         self._update_delta()
         self._show_canvas()
+        self._fit_rows()
         self._refresh_lanes()
         self._update_scrollbar()
 
@@ -1090,13 +1108,8 @@ class GraphPanel(QWidget):
 
     def _place_rows(self, order: list[_LaneView], master, theme, last: int) -> None:
         layout = self.canvas.ci
-        grid = layout.layout
         if order:
             layout.addItem(self._bar, row=0, col=0)
-            grid.setRowStretchFactor(0, 0)
-        # Every lane row takes an equal share of the height; rows left over from more lanes take none.
-        for row in range(1, grid.rowCount()):
-            grid.setRowStretchFactor(row, 1 if row <= len(order) else 0)
         for row, view in enumerate(order):
             plot = view.plot
             layout.addItem(plot, row=row + 1, col=0)
@@ -1113,6 +1126,21 @@ class GraphPanel(QWidget):
             bottom = plot.getAxis("bottom")
             bottom.setStyle(showValues=row == last)
             plot.setLabel("bottom", self._binder.tr("Time (s)") if row == last else None)
+
+    def _fit_rows(self) -> None:
+        """Give every lane the same plot height: what the canvas has left after the marker strip and each lane's
+        axes (the last one carries the time axis), shared out evenly and fixed per row. The grid's own stretch
+        hands the spare height to its rows unevenly."""
+        if not self._order:
+            return
+        top, bottom = self.canvas.ci.layout.getContentsMargins()[1::2]
+        # The view's height, not the layout's: the rows' fixed heights hold the layout at its old size.
+        available = float(self.canvas.viewport().height()) - top - bottom - MARKER_BAR_HEIGHT
+        chrome = [_axes_height(view.plot) for view in self._order]
+        share = max((available - sum(chrome)) / len(self._order), 0.0)
+        for view, extra in zip(self._order, chrome):
+            view.plot.setMinimumHeight(share + extra)
+            view.plot.setMaximumHeight(share + extra)
 
     def _create_lane(self, plan: LanePlan) -> _LaneView:
         theme = self._theme

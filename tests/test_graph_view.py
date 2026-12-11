@@ -847,10 +847,10 @@ def test_stepping_past_the_last_change_says_there_is_none(window):
     assert heard and heard[-1] in ("No later change.", "Select one signal in the list to step through its changes.")
 
 
-def _twenty_lane_graph(height):
+def _lane_graph(height, count):
     from can_toolbox.canlog.workspace import YRange
     from can_toolbox.ui.graphics import GraphPanel, LanePlan
-    from can_toolbox.ui.logview.signal_set import MAX_SIGNALS, Entry
+    from can_toolbox.ui.logview.signal_set import Entry
     from can_toolbox.ui.widgets import TextBinder
 
     graph = GraphPanel(TextBinder("en"))
@@ -862,11 +862,17 @@ def _twenty_lane_graph(height):
         times = np.linspace(0.0, 10.0, 50)
         return Entry(ref, number % 16), SignalSeries(ref, times, np.sin(times + number) * (number + 1) * 100)
 
-    graph.show_lanes([LanePlan(object(), (member(number),), YRange()) for number in range(MAX_SIGNALS)])
+    graph.show_lanes([LanePlan(object(), (member(number),), YRange()) for number in range(count)])
     graph.set_x_range(0.0, 10.0)
     QApplication.processEvents()
     graph.grab()
     return graph
+
+
+def _twenty_lane_graph(height):
+    from can_toolbox.ui.logview.signal_set import MAX_SIGNALS
+
+    return _lane_graph(height, MAX_SIGNALS)
 
 
 def test_twenty_lanes_share_the_height_without_a_scroll_bar(app):
@@ -883,6 +889,26 @@ def test_twenty_lanes_share_the_height_without_a_scroll_bar(app):
         assert canvas.top() - 0.5 <= rect.top() and rect.bottom() <= canvas.bottom() + 0.5
         heights.append(rect.height())
     assert max(heights) - min(heights) <= 3  # the lanes share the height evenly
+    graph.deleteLater()
+
+
+@pytest.mark.parametrize("count", [1, 2, 3, 6])
+def test_a_few_lanes_share_the_height_evenly_and_follow_a_resize(app, count):
+    graph = _lane_graph(700, count)
+    canvas = graph.canvas.mapToScene(graph.canvas.viewport().rect()).boundingRect()
+
+    def heights():
+        rects = [view.plot.vb.sceneBoundingRect() for view in graph._order]
+        assert all(canvas.top() - 0.5 <= rect.top() and rect.bottom() <= canvas.bottom() + 0.5 for rect in rects)
+        return [rect.height() for rect in rects]
+
+    first = heights()
+    assert min(first) > 0 and max(first) - min(first) <= 2  # the time axis row does not take a lane's room
+    graph.resize(900, 500)
+    QApplication.processEvents()
+    canvas = graph.canvas.mapToScene(graph.canvas.viewport().rect()).boundingRect()
+    second = heights()
+    assert max(second) - min(second) <= 2 and second[0] < first[0]
     graph.deleteLater()
 
 
