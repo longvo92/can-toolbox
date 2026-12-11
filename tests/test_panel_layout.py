@@ -38,25 +38,34 @@ def _resize(window, width):
     _pump()
 
 
-def test_panels_do_not_cover_the_trace(tmp_path):
+def test_panels_sit_left_and_right_and_never_below_the_graph(tmp_path):
+    from PySide6.QtWidgets import QDockWidget
+
     window = _open(tmp_path / "s.ini")
-    left, bottom = Qt.DockWidgetArea.LeftDockWidgetArea, Qt.DockWidgetArea.BottomDockWidgetArea
+    left, right = Qt.DockWidgetArea.LeftDockWidgetArea, Qt.DockWidgetArea.RightDockWidgetArea
     assert window.dockWidgetArea(window.logs_dock) == left == window.dockWidgetArea(window.dbc_dock)
     assert not window.logs_dock.isHidden() and not window.dbc_dock.isHidden()
     for dock in window.panel_docks:
         assert dock.isHidden()
         window.open_panel(dock)
         _pump()
-        assert not dock.isFloating() and window.dockWidgetArea(dock) == bottom
-        assert window.trace_dock.isVisible() and window.trace_dock.width() > 0
+        assert not dock.isFloating() and window.dockWidgetArea(dock) == right
     assert set(window.tabifiedDockWidgets(window.statistics_dock)) >= {window.info_dock, window.markers_dock}
-    assert window.trace_dock not in window.tabifiedDockWidgets(window.statistics_dock)
+    for dock in window.findChildren(QDockWidget):
+        assert dock.allowedAreas() == left | right, dock.objectName()
+        assert dock.isAreaAllowed(right) and not dock.isAreaAllowed(Qt.DockWidgetArea.BottomDockWidgetArea)
+        assert not dock.isAreaAllowed(Qt.DockWidgetArea.TopDockWidgetArea)
+        assert window.dockWidgetArea(dock) in (left, right)
+    # The trace is a window of its own, shown from the start.
+    assert window.trace_window.isVisible() and window.trace_window.isWindow()
+    assert window.trace_panel not in [dock.widget() for dock in window.findChildren(QDockWidget)]
     window.close()
+    assert not window.trace_window.isVisible()  # closing the viewer closes its trace
 
 
 def test_a_layout_saved_by_an_older_version_is_dropped_once(tmp_path):
     window = _open(tmp_path / "old.ini")
-    old_state = window.saveState(4)
+    old_state = window.saveState(5)  # 5: the trace was a dock below the graph
     window.close()
     window = _open(tmp_path / "s.ini", state=old_state)
     assert not window._restored_layout
@@ -66,15 +75,18 @@ def test_a_layout_saved_by_an_older_version_is_dropped_once(tmp_path):
     window.close()
 
 
-def test_a_hidden_trace_stays_hidden_and_the_graph_takes_its_room(tmp_path):
+def test_a_hidden_trace_stays_hidden(tmp_path):
     window = _open(tmp_path / "s.ini")
-    before = window.centralWidget().height()
-    window.trace_dock.toggleViewAction().trigger()
+    window.trace_action.trigger()
     _pump()
-    assert window.centralWidget().height() > before
+    assert not window.trace_window.isVisible()
     window.close()
     window = _open(tmp_path / "s.ini")
-    assert window.trace_dock.isHidden()
+    assert not window.trace_window.isVisible() and not window.trace_action.isChecked()
+    window.trace_action.trigger()
+    window.close()
+    window = _open(tmp_path / "s.ini")
+    assert window.trace_window.isVisible()
     window.close()
 
 
@@ -83,7 +95,7 @@ def test_a_small_window_collapses_the_side_docks_and_brings_them_back(tmp_path):
     window.open_panel(window.statistics_dock)
     _resize(window, 1000)
     assert window.logs_dock.isHidden() and window.dbc_dock.isHidden() and window.statistics_dock.isHidden()
-    assert not window.trace_dock.isHidden()
+    assert window.trace_window.isVisible()
     _resize(window, 1600)
     assert not any(d.isHidden() for d in (window.logs_dock, window.dbc_dock, window.statistics_dock))
     assert window.info_dock.isHidden()

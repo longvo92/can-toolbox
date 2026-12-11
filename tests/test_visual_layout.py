@@ -64,7 +64,7 @@ def test_a_tabbed_dock_shows_its_name_once(window):
         for _ in range(3):  # the title bars follow on a later pass of the event loop
             QApplication.processEvents()
 
-    assert window.trace_dock.titleBarWidget() is None  # alone: its own title
+    assert window.logs_dock.titleBarWidget() is None  # alone: its own title
     for dock in (window.statistics_dock, window.info_dock):
         window.open_panel(dock)
     pump()

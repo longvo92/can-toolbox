@@ -81,9 +81,12 @@ from can_toolbox.ui.widgets import TextBinder, add_menu_heading
 
 _LOADING_DBC = "Loading the DBC files…"
 DETAIL_VISIBLE_KEY = "logview/trace/detail_visible"
-# 5: Logs and DBC Files in a left column, Statistics / Log Info / Markers one tab group
-# right of the trace, so an older saved layout must not be restored.
-STATE_VERSION = 5
+# 6: the Trace is a window of its own and no dock sits below the graph: Logs and DBC Files in a left column,
+# Statistics / Log Info / Markers one tab group on the right, so an older saved layout must not be restored.
+STATE_VERSION = 6
+# Whether the Trace window is open; it is at first.
+TRACE_VISIBLE_KEY = "logview/trace/visible"
+TRACE_WINDOW_SIZE = (1000, 380)
 LEFT_COLUMN_WIDTH = 260
 # Narrower than this: the left column (260) + signal list (260) + a usable graph no longer fit.
 COLLAPSE_WIDTH = 1200
@@ -287,6 +290,7 @@ class LogViewerWindow(QMainWindow):
         self.new_graphics_action = self._action("New Graphics", "Ctrl+T", icon="graph-add")
         self._binder.bind(self.new_graphics_action.setToolTip, "New Graphics (Ctrl+T)")
         self.detail_action = self._action("Detail View", checkable=True)
+        self.trace_action = self._action("Trace", checkable=True)
         self.expand_all_action = self._action("Expand All")
         self.collapse_all_action = self._action("Collapse All")
         # The search field's own keys: focus it, and step through the matches while Filter is off.
@@ -440,12 +444,13 @@ class LogViewerWindow(QMainWindow):
         dock.setObjectName(object_name)
         self._binder.bind(dock.setWindowTitle, key)
         dock.setWidget(widget)
+        # Docks sit beside the graph or float; below it they would take the height its lanes share.
+        dock.setAllowedAreas(Qt.DockWidgetArea.LeftDockWidgetArea | Qt.DockWidgetArea.RightDockWidgetArea)
         self.addDockWidget(area, dock)
         return dock
 
     def _build_docks(self) -> None:
-        # The side columns own their corners, so the browser keeps the full height
-        # while Graphics and Trace stack beside it.
+        # The side columns own their corners and the full height; Graphics keeps the middle.
         for corner in (Qt.Corner.TopLeftCorner, Qt.Corner.BottomLeftCorner):
             self.setCorner(corner, Qt.DockWidgetArea.LeftDockWidgetArea)
         for corner in (Qt.Corner.TopRightCorner, Qt.Corner.BottomRightCorner):
@@ -453,24 +458,26 @@ class LogViewerWindow(QMainWindow):
         self.browser_window = ToolWindow(self, self.signal_browser, self._binder,
                                          settings=self._settings, key="signals")
         self.browser_window.hide()
-        left, bottom = Qt.DockWidgetArea.LeftDockWidgetArea, Qt.DockWidgetArea.BottomDockWidgetArea
-        self.trace_dock = self._dock("Trace", self.trace_panel, bottom, "traceDock")
-        # What the session is made of sits in a left column, beside the trace rather than over it.
+        # The trace has a window of its own, so the graph keeps the whole height of the main window.
+        self.trace_window = ToolWindow(self, self.trace_panel, self._binder, settings=self._settings, key="trace",
+                                       title_key="Trace", size=TRACE_WINDOW_SIZE)
+        self.trace_window.hide()
+        left, right = Qt.DockWidgetArea.LeftDockWidgetArea, Qt.DockWidgetArea.RightDockWidgetArea
+        # What the session is made of sits in a left column.
         self.logs_dock = self._dock("Logs", self.logs_panel, left, "logsDock")
         self.dbc_dock = self._dock("DBC Files", self.dbc_panel, left, "dbcDock")
         self.splitDockWidget(self.logs_dock, self.dbc_dock, Qt.Orientation.Vertical)
-        self.markers_dock = self._dock("Markers", self.markers_panel, bottom, "markersDock")
+        self.markers_dock = self._dock("Markers", self.markers_panel, right, "markersDock")
         # Statistics: the messages of the log, and the channels with their estimated bus load.
         self.statistics_tabs = QTabWidget()
         self.statistics_tabs.addTab(self.statistics, "")
         self.statistics_tabs.addTab(self.channel_panel, "")
         self._binder.bind(lambda text: self.statistics_tabs.setTabText(0, text), "Messages")
         self._binder.bind(lambda text: self.statistics_tabs.setTabText(1, text), "Channels")
-        self.statistics_dock = self._dock("Statistics", self.statistics_tabs,
-                                          Qt.DockWidgetArea.BottomDockWidgetArea, "statisticsDock")
-        self.info_dock = self._dock("Log Info", self.info, Qt.DockWidgetArea.BottomDockWidgetArea, "logInfoDock")
-        # One tab group right of the trace; hidden until asked for.
-        self.splitDockWidget(self.trace_dock, self.statistics_dock, Qt.Orientation.Horizontal)
+        self.statistics_dock = self._dock("Statistics", self.statistics_tabs, right, "statisticsDock")
+        self.info_dock = self._dock("Log Info", self.info, right, "logInfoDock")
+        # One tab group right of the graph; hidden until asked for.
+        self.tabifyDockWidget(self.markers_dock, self.statistics_dock)
         self.tabifyDockWidget(self.statistics_dock, self.info_dock)
         self.tabifyDockWidget(self.info_dock, self.markers_dock)
         self.panel_docks = (self.statistics_dock, self.info_dock, self.markers_dock)
@@ -509,15 +516,14 @@ class LogViewerWindow(QMainWindow):
                 bar.deleteLater()
 
     def _apply_default_dock_sizes(self) -> None:
-        """Graphics keeps the centre; Logs and DBC Files are a narrow column, the trace is wide.
+        """Graphics keeps the centre; Logs and DBC Files are a narrow column, the right tab group a wider one.
 
         Dock sizes only stick once the window has a size of its own, so this runs
         again from :meth:`showEvent` unless a saved layout was restored.
         """
         # resizeDocks accepts docks of one area at a time.
         self.resizeDocks([self.logs_dock], [LEFT_COLUMN_WIDTH], Qt.Orientation.Horizontal)
-        self.resizeDocks([self.trace_dock, self.statistics_dock], [760, 340], Qt.Orientation.Horizontal)
-        self.resizeDocks([self.trace_dock], [320], Qt.Orientation.Vertical)
+        self.resizeDocks([self.statistics_dock], [340], Qt.Orientation.Horizontal)
 
     def _dock_chosen(self, name: str, _shown: bool = False) -> None:
         """The user showed or hid a side dock: it is theirs now, widening must not undo that."""
@@ -717,7 +723,8 @@ class LogViewerWindow(QMainWindow):
 
         self.view_menu = self.menuBar().addMenu("")
         self._binder.bind(self.view_menu.setTitle, "View")
-        for dock, key in ((self.trace_dock, "Trace"), (self.logs_dock, "Logs"),
+        self.view_menu.addAction(self.trace_action)
+        for dock, key in ((self.logs_dock, "Logs"),
                           (self.markers_dock, "Markers"), (self.dbc_dock, "DBC Files"),
                           (self.statistics_dock, "Statistics"), (self.info_dock, "Log Info")):
             action = dock.toggleViewAction()
@@ -831,6 +838,10 @@ class LogViewerWindow(QMainWindow):
         self.expand_all_action.triggered.connect(lambda: self.expand_trace(True))
         self.collapse_all_action.triggered.connect(lambda: self.expand_trace(False))
         self.find_action.triggered.connect(self._focus_search)
+        self.trace_action.triggered.connect(self._set_trace_shown)
+        self.trace_window.visibility_changed.connect(self.trace_action.setChecked)
+        # The menus' keys (Ctrl+F, F3, Ctrl+O, ...) work in the Trace window as they do here.
+        self.trace_window.addActions(self._menu_shortcut_actions())
         self.find_next_action.triggered.connect(lambda: self._find(True))
         self.find_previous_action.triggered.connect(lambda: self._find(False))
         self.logs.view_changed.connect(self._show_current_view)
@@ -1438,6 +1449,7 @@ class LogViewerWindow(QMainWindow):
             if not self._restored_layout:
                 self._apply_default_dock_sizes()
             self._apply_compact(self.width())
+            self._first_trace_show()
             if os.environ.get(WARM_UP_ENV, "1") != "0":
                 QTimer.singleShot(0, self._warm_up)
                 QTimer.singleShot(0, self._remove_legacy_cache)
@@ -1479,6 +1491,7 @@ class LogViewerWindow(QMainWindow):
     def _save_window_state(self) -> None:
         self._settings.setValue("window/geometry", self.saveGeometry())
         self._settings.setValue("window/state", self.saveState(STATE_VERSION))
+        self._settings.setValue(TRACE_VISIBLE_KEY, self.trace_action.isChecked())
         self._settings.setValue(AUTO_COLLAPSED_KEY, " ".join(sorted(self._auto_hidden)))
 
     def open_panel(self, dock: QDockWidget) -> QDockWidget:
@@ -2517,6 +2530,7 @@ class LogViewerWindow(QMainWindow):
         self.pinned_panel.model.set_time_mode(mode)
 
     def _focus_search(self) -> None:
+        self.show_trace()
         self.filters.search_input.setFocus()
         self.filters.search_input.selectAll()
 
@@ -2792,6 +2806,45 @@ class LogViewerWindow(QMainWindow):
         for group in groups:
             self.signals.delete_group(group)
 
+    def _menu_shortcut_actions(self) -> list[QAction]:
+        """Every menu action with a window-wide shortcut, menus and submenus of the menu bar."""
+        found: list[QAction] = []
+        pending = list(self.menuBar().actions())
+        while pending:
+            action = pending.pop(0)
+            if action.menu() is not None:
+                pending.extend(action.menu().actions())
+            elif not action.shortcut().isEmpty() and action.shortcutContext() == Qt.ShortcutContext.WindowShortcut \
+                    and action not in found:
+                found.append(action)
+        return found
+
+    def show_trace(self) -> None:
+        """Open the Trace window and bring it to the front."""
+        self.trace_window.show()
+        self.trace_window.raise_()
+        self.trace_window.activateWindow()
+
+    def _set_trace_shown(self, shown: bool) -> None:
+        """The View menu's Trace: open or close the Trace window."""
+        if shown:
+            self.show_trace()
+        else:
+            self.trace_window.close()
+
+    def _first_trace_show(self) -> None:
+        """At start the Trace window opens as it was left (open the first time), at the bottom of the main window
+        until it has a place of its own."""
+        if not self._settings.value(TRACE_VISIBLE_KEY, True, type=bool):
+            return
+        if not self.trace_window.restored_geometry:
+            frame = self.frameGeometry()
+            width, height = TRACE_WINDOW_SIZE
+            self.trace_window.resize(min(width, frame.width()), height)
+            self.trace_window.move(frame.left() + max((frame.width() - self.trace_window.width()) // 2, 0),
+                                   max(frame.bottom() - height - 40, frame.top()))
+        self.trace_window.show()
+
     def _open_signal_browser(self) -> None:
         self.browser_window.show()
         self.browser_window.raise_()
@@ -2949,6 +3002,8 @@ class LogViewerWindow(QMainWindow):
 
     def closeEvent(self, event) -> None:
         self._save_window_state()
+        # Not a Tools-menu window: it goes with the viewer, and comes back with it as it was.
+        self.trace_window.close()
         self._closing = True
         self._decode_queue.clear()
         self._cancel_dbc_load()

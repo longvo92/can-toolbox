@@ -108,17 +108,6 @@ def settle(app, window, timeout: float = 30.0) -> None:
         quiet = quiet + 1 if not window.is_busy() and not window.is_decoding() else 0
 
 
-def fit_trace(app, window, height: int) -> None:
-    """Give the Trace dock ``height`` (logical pixels); a dock keeps its size until the layout has settled."""
-    from PySide6.QtCore import Qt
-
-    for _ in range(6):
-        window.resizeDocks([window.trace_dock], [height], Qt.Orientation.Vertical)
-        settle(app, window)
-        if abs(window.trace_dock.height() - height) <= 6:
-            return
-
-
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--out", type=Path, default=ROOT / "docs", help="folder for the PNG files")
@@ -174,7 +163,6 @@ def main() -> int:
                     break
                 viewer.plot_signal(SignalRef(1, key, message, signal), quiet=True)
                 settle(app, viewer)
-            fit_trace(app, window, round(height * 0.31))
             splitter = viewer.pages.current.splitter
             panel_width = round(splitter.width() * 0.34)  # wide enough for values with units
             splitter.setSizes([panel_width, splitter.width() - panel_width])

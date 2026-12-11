@@ -246,7 +246,7 @@ def test_bad_file_reports_error_and_vietnamese_labels(window, tmp_path):
     window._set_languages("vi", "gui")
     assert window.open_action.text() == "Mở log…"
     assert window.file_menu.title() == "File" and window.view_menu.title() == "Hiển thị"
-    assert window.trace_dock.windowTitle() == "Trace"
+    assert window.trace_window.windowTitle() == "Trace"
     assert "Không mở được log" in window.status_label.text()
     assert window.model.headerData(3, Qt.Orientation.Horizontal) == "Tên"
 
@@ -493,14 +493,24 @@ def test_default_screen_is_graphics_and_trace(window):
     assert window.graph_splitter.widget(0) is window.signal_panel
     assert window.graph_splitter.widget(1) is window.graph
     assert not window.browser_window.isVisible()
-    assert not window.trace_dock.isHidden() and not window.graph.toolbar.isHidden()
-    # The filter bar belongs to the trace dock, not to the window
+    assert window.trace_window.isVisible() and not window.graph.toolbar.isHidden()
+    # The trace is a window of its own, with its filter bar, not a dock of the main window
+    assert window.trace_window.isWindow() and window.trace_window.widget is window.trace_panel
     assert window.filters.isAncestorOf(window.filters.search_input)
     assert window.trace_panel.isAncestorOf(window.filters)
-    assert window.trace_dock.widget() is window.trace_panel
+    assert window.trace_window.isAncestorOf(window.trace)
     hidden = {"Statistics": window.statistics_dock, "Log Info": window.info_dock}
     menu = {action.text(): action for action in window.view_menu.actions() if action.text()}
     assert {"Trace", *hidden} <= set(menu)
+    assert menu["Trace"].isCheckable() and menu["Trace"].isChecked()
+    menu["Trace"].trigger()
+    assert not window.trace_window.isVisible() and not menu["Trace"].isChecked()
+    menu["Trace"].trigger()
+    assert window.trace_window.isVisible() and menu["Trace"].isChecked()
+    window.trace_window.close()  # its own close button: the View action follows
+    assert not menu["Trace"].isChecked()
+    window.find_action.trigger()  # Find in Trace brings the trace back
+    assert window.trace_window.isVisible() and menu["Trace"].isChecked()
     for title, dock in hidden.items():
         assert dock.isHidden(), f"{title} should start hidden"
         menu[title].trigger()
