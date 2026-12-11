@@ -10,8 +10,15 @@ for the procedure.
 
 ## [Unreleased]
 
+### Changed
+
+- **The trace opens in its own window** (**View → Trace** shows or hides it), so the graph keeps the whole height of the main window. Panels dock only left, right or floating; Statistics, Log Info and Markers sit right of the graph. The saved window layout resets once.
+- **The graph fits the window without a scroll bar.** A Graphics tab holds up to 20 signals; more are not added, and a workspace with more than 20 on a tab opens the first 20. Low plots show fewer Y axis numbers so they never overlap.
+
 ### Added
 
+- **Cursor value label.** Rest the mouse on cursor 1 or cursor 2 in a plot and a label beside the cursor shows the plot's signal and its value at that cursor. It replaces the value tooltip that followed the mouse.
+- **Copy signal names.** Ctrl+C or right-click → **Copy Name** in the Signal Browser and in the signal list beside the graph copies the selected names, one per line; **Copy** copies the rows, tab-separated.
 - **CANedge and CANsub CSV.** The raw CAN CSV of the CSS Electronics CANedge (mdf2csv) and CANsub opens like any log, channels are numbered as in an MF4 of the same recording (BusChannel 0 is channel 1).
 
 ### Fixed
