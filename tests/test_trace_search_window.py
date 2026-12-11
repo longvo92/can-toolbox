@@ -131,12 +131,20 @@ def test_a_workspace_with_both_a_filter_and_a_condition_keeps_the_condition(wind
     assert any('Workspace trace filter "100" not applied' in note for note in window._session_notes)
 
 
-def test_find_actions_and_shortcuts(window):
+def test_find_actions_and_shortcuts(app, window, log_files):
+    _load(window, log_files[0])  # the search field takes the focus once a log enables it
     assert window.find_action.shortcut().toString() == "Ctrl+F"
     assert window.find_next_action.shortcut().toString() == "F3"
     assert window.find_previous_action.shortcut().toString() == "Shift+F3"
+    window.trace_window.close()
     window.find_action.trigger()
-    assert window.filters.search_input.hasFocus() or window.filters.search_input.isVisible() is False
+    app.processEvents()
+    # Find opens the Trace window and puts the search field in focus.
+    assert window.trace_window.isVisible()
+    assert window.trace_window.focusWidget() is window.filters.search_input
+    # The menus' keys work in the Trace window too.
+    assert window.find_action in window.trace_window.actions()
+    assert window.find_next_action in window.trace_window.actions()
 
 
 def test_a_typed_but_not_entered_text_does_not_join_the_applied_condition(window, log_files):
