@@ -8,7 +8,7 @@ import sys
 import numpy as np
 import pytest
 
-from can_toolbox.ui.axis_ticks import enum_ticks, minor_ticks
+from can_toolbox.ui.axis_ticks import enum_ticks, label_stride, minor_ticks, number_ticks
 
 
 @pytest.mark.parametrize(
@@ -56,6 +56,29 @@ def test_enum_ticks_are_thinned_when_crowded_and_deterministic():
 def test_enum_ticks_outside_the_view_give_nothing():
     assert enum_ticks({0: "A"}, 1.0, 0.0, 5.0, 9.0, 10, 5) == []
     assert enum_ticks({}, 1.0, 0.0, 0.0, 9.0, 10, 5) == []
+
+
+def test_number_ticks_keep_every_label_when_there_is_room():
+    assert number_ticks([0.0, 10.0, 20.0, 30.0], 10.0, -5.0, 35.0, 400.0, 16.0) == [0.0, 10.0, 20.0, 30.0]
+
+
+def test_number_ticks_thin_to_the_text_height_on_multiples_of_a_wider_step():
+    values = [float(value) for value in range(0, 101, 10)]
+    kept = number_ticks(values, 10.0, -10.0, 110.0, 120.0, 16.0)  # 10 px per step, labels 16 px tall
+    assert kept == [0.0, 20.0, 40.0, 60.0, 80.0, 100.0]
+    assert label_stride(10.0, 16.0) == 2 and label_stride(3.0, 16.0) == 10 and label_stride(40.0, 16.0) == 1
+    # Panning keeps the same labels (multiples of the wider step), so nothing flickers.
+    assert number_ticks(values[1:], 10.0, 5.0, 125.0, 120.0, 16.0)[:2] == [20.0, 40.0]
+
+
+def test_number_ticks_leave_out_labels_that_would_stick_out_of_the_lane():
+    # 0 sits on the bottom edge: half of its label would hang into the lane below.
+    assert number_ticks([0.0, 5.0, 10.0], 5.0, 0.0, 10.0, 40.0, 16.0) == [5.0]
+
+
+def test_number_ticks_of_a_lane_lower_than_a_line_of_text_give_nothing():
+    assert number_ticks([0.0, 1.0], 1.0, -0.5, 1.5, 10.0, 16.0) == []
+    assert number_ticks([0.0], 1.0, 0.0, 0.0, 100.0, 16.0) == [0.0]  # an empty range is left alone
 
 
 def test_the_module_loads_neither_qt_nor_pyqtgraph():

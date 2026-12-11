@@ -14,6 +14,9 @@ from can_toolbox.canlog.refs import SignalRef
 from can_toolbox.canlog.workspace import LAYOUT_ONE_LANE, LAYOUT_SEPARATE, LAYOUTS, YRange
 
 MAX_COLORS = 16
+# A Graphics page holds at most this many signals (groups included): its lanes share the window's height, never
+# scrolled. What would go past it is not added, without a message.
+MAX_SIGNALS = 20
 
 
 @dataclass(eq=False)
@@ -132,6 +135,10 @@ class SignalSet(QObject):
     def __len__(self) -> int:
         return len(self.entries())
 
+    def is_full(self) -> bool:
+        """Whether the set holds :data:`MAX_SIGNALS` signals: nothing more is added."""
+        return len(self) >= MAX_SIGNALS
+
     # -- editing -------------------------------------------------------------------
 
     def _free_color(self) -> int:
@@ -143,8 +150,8 @@ class SignalSet(QObject):
 
     def add(self, ref: SignalRef, group: Group | None = None, *, visible: bool = True,
             color_index: int | None = None, y_range: YRange = YRange()) -> Entry | None:
-        """Add ``ref`` to ``group`` (or the root). ``None`` when it is already there."""
-        if self.entry_for(ref) is not None:
+        """Add ``ref`` to ``group`` (or the root). ``None`` when it is already there or the set is full."""
+        if self.entry_for(ref) is not None or self.is_full():
             return None
         entry = Entry(ref, self._free_color() if color_index is None else color_index, visible, y_range)
         target = group.entries if group is not None else self.root
@@ -154,12 +161,14 @@ class SignalSet(QObject):
 
     def add_message(self, name: str, refs) -> tuple[Group | None, list[Entry]]:
         """Add ``refs`` (the signals of one message) to the group named ``name``, created at the end when
-        there is none; signals already listed anywhere stay where they are. One ``changed`` signal.
+        there is none; signals already listed anywhere stay where they are, and those past
+        :data:`MAX_SIGNALS` are left out. One ``changed`` signal.
 
         Returns the group and the entries added; nothing new means no group is created (the existing
         group of that name, or ``None``, comes back with an empty list) and no ``changed``.
         """
         fresh = [ref for ref in dict.fromkeys(refs) if self.entry_for(ref) is None]
+        fresh = fresh[:max(MAX_SIGNALS - len(self), 0)]
         group = self.group_named(name)
         if not fresh:
             return group, []

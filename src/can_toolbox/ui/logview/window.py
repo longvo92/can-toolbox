@@ -2824,10 +2824,12 @@ class LogViewerWindow(QMainWindow):
             return
         for drop in drops:
             refs = [SignalRef(drop.channel, drop.key, drop.message, name).follow() for name in drop.signals]
-            _group, added = self.signals.add_message(drop.message, [ref for ref in refs if self._in_log(ref)])
+            wanted = [ref for ref in refs if self._in_log(ref)]
+            _group, added = self.signals.add_message(drop.message, wanted)
             if added:
                 self._set_status("Added {count} signals of {message}.", count=len(added), message=drop.message)
-            else:
+            # Nothing added because the page is full says nothing: the cap is silent.
+            elif all(self.signals.entry_for(ref) is not None for ref in wanted):
                 self._set_status("All signals of {message} are already in the list.", message=drop.message)
 
     def _plot_selected(self) -> None:

@@ -16,7 +16,6 @@ from PySide6.QtWidgets import (
     QLabel,
     QMenu,
     QPushButton,
-    QScrollArea,
     QScrollBar,
     QSizePolicy,
     QToolBar,
@@ -32,23 +31,22 @@ from can_toolbox.ui import theme as app_theme
 from can_toolbox.ui.graph_axis import SignalAxis
 from can_toolbox.ui.graph_markers import (
     GRAB_DISTANCE_PX,
-    MARKER_BAR_HEIGHT,
     MarkerBar,
     MarkerLines,
     MarkerMark,
 )
+from can_toolbox.ui.logview.signal_set import MAX_SIGNALS
 from can_toolbox.ui.widgets import TextBinder
 
 SIGNAL_MIME = "application/x-can-toolbox-signal"
 MESSAGE_MIME = "application/x-can-toolbox-message"
-MAX_PLOTS = 16
+# One lane per signal at most: a page holds MAX_SIGNALS signals.
+MAX_PLOTS = MAX_SIGNALS
 NOTICE_MS = 3000
 # A one-lane group draws at most this many signals over each other; the rest stay in the list.
 MAX_CURVES_PER_LANE = 16
 # A press on a marker flag becomes a drag after the mouse moved this many pixels.
 DRAG_START_PX = 3
-# One lane: tall enough to read the curve, short enough to stack a few on screen.
-PLOT_HEIGHT = 80
 # Every lane's axis is as wide as the widest one needs (so the time axes line up), between these.
 AXIS_MIN_WIDTH = 90
 AXIS_MAX_WIDTH = 220
@@ -481,11 +479,6 @@ class GraphPanel(QWidget):
         self._next_step = "add_signals"
         self.toolbar = self._build_toolbar(actions)
 
-        # Each plot keeps a readable height; many signals scroll instead of shrinking.
-        self.scroll = QScrollArea()
-        self.scroll.setWidgetResizable(True)
-        self.scroll.setFrameShape(QScrollArea.Shape.NoFrame)
-        self.scroll.setWidget(self.canvas)
         # The view shows a window of a long log; the bar moves it along the log.
         self.time_scrollbar = QScrollBar(Qt.Orientation.Horizontal)
         self.time_scrollbar.setObjectName("timeScrollBar")
@@ -503,7 +496,7 @@ class GraphPanel(QWidget):
         empty_layout.addWidget(self.next_button, 0, Qt.AlignmentFlag.AlignHCenter)
         empty_layout.addStretch(1)
         layout.addWidget(self.empty_area, 1)
-        layout.addWidget(self.scroll, 1)
+        layout.addWidget(self.canvas, 1)
         layout.addWidget(self.time_scrollbar)
 
         self._update_language()
@@ -1022,8 +1015,7 @@ class GraphPanel(QWidget):
     def _show_canvas(self) -> None:
         empty = not self._order
         self.empty_area.setVisible(empty)
-        self.scroll.setVisible(not empty)
-        self.canvas.setMinimumHeight(PLOT_HEIGHT * len(self._order) + 30 + (0 if empty else MARKER_BAR_HEIGHT))
+        self.canvas.setVisible(not empty)
         for action in (self.clear_action, self.remove_action, self.prev_change_action,
                        self.next_change_action, self.prev_sample_action, self.next_sample_action,
                        self.save_image_action, self.copy_image_action):
@@ -1098,8 +1090,13 @@ class GraphPanel(QWidget):
 
     def _place_rows(self, order: list[_LaneView], master, theme, last: int) -> None:
         layout = self.canvas.ci
+        grid = layout.layout
         if order:
             layout.addItem(self._bar, row=0, col=0)
+            grid.setRowStretchFactor(0, 0)
+        # Every lane row takes an equal share of the height; rows left over from more lanes take none.
+        for row in range(1, grid.rowCount()):
+            grid.setRowStretchFactor(row, 1 if row <= len(order) else 0)
         for row, view in enumerate(order):
             plot = view.plot
             layout.addItem(plot, row=row + 1, col=0)

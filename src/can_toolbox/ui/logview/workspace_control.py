@@ -364,6 +364,8 @@ class WorkspaceController:
             # A signal stored on a channel (before 2.9) follows its message like one added now; two channels
             # of one signal become one entry.
             ref = plotted.ref.follow()
+            if signals.is_full():
+                return  # a page shows at most MAX_SIGNALS signals: the rest of an older workspace is left out
             added = signals.add(ref, group, visible=plotted.visible, color_index=plotted.color,
                                 y_range=plotted.y_range)
             if added is None and ref is not plotted.ref:
@@ -374,6 +376,8 @@ class WorkspaceController:
                 missing.append(ref.signal)
 
         for stored in stored_page.groups:
+            if signals.is_full():
+                break
             group = signals.new_group(stored.name)
             group.expanded = stored.expanded
             signals.set_layout(group, stored.layout)

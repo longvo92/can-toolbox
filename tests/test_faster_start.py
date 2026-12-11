@@ -75,7 +75,7 @@ def test_the_graph_keeps_two_lanes_on_a_small_screen(window, log_files):  # noqa
     model.expand(0)
     window.trace.signal_activated.emit(model.index(1, 0))
     QApplication.processEvents()
-    assert window.graph.scroll.height() >= 160
+    assert window.graph.canvas.height() >= 160
 
 
 def test_a_real_double_click_plots_a_signal_row_and_toggles_a_frame_row(window, log_files):  # noqa: F811

@@ -845,3 +845,66 @@ def test_stepping_past_the_last_change_says_there_is_none(window):
     while graph.jump_to_change(forward=True) and moves < 1000:
         moves += 1
     assert heard and heard[-1] in ("No later change.", "Select one signal in the list to step through its changes.")
+
+
+def _twenty_lane_graph(height):
+    from can_toolbox.canlog.workspace import YRange
+    from can_toolbox.ui.graphics import GraphPanel, LanePlan
+    from can_toolbox.ui.logview.signal_set import MAX_SIGNALS, Entry
+    from can_toolbox.ui.widgets import TextBinder
+
+    graph = GraphPanel(TextBinder("en"))
+    graph.resize(900, height)
+    graph.show()
+
+    def member(number):
+        ref = SignalRef(1, 0x100, "Engine", f"S{number}")
+        times = np.linspace(0.0, 10.0, 50)
+        return Entry(ref, number % 16), SignalSeries(ref, times, np.sin(times + number) * (number + 1) * 100)
+
+    graph.show_lanes([LanePlan(object(), (member(number),), YRange()) for number in range(MAX_SIGNALS)])
+    graph.set_x_range(0.0, 10.0)
+    QApplication.processEvents()
+    graph.grab()
+    return graph
+
+
+def test_twenty_lanes_share_the_height_without_a_scroll_bar(app):
+    from PySide6.QtWidgets import QScrollArea
+
+    graph = _twenty_lane_graph(600)
+    assert not graph.findChildren(QScrollArea)
+    assert len(graph._order) == 20
+    canvas = graph.canvas.mapToScene(graph.canvas.viewport().rect()).boundingRect()
+    heights = []
+    for view in graph._order:
+        rect = view.plot.vb.sceneBoundingRect()
+        assert rect.height() > 0
+        assert canvas.top() - 0.5 <= rect.top() and rect.bottom() <= canvas.bottom() + 0.5
+        heights.append(rect.height())
+    assert max(heights) - min(heights) <= 3  # the lanes share the height evenly
+    graph.deleteLater()
+
+
+def test_low_lanes_keep_their_axis_labels_apart_and_inside_the_lane(app):
+    from PySide6.QtGui import QImage, QPainter
+
+    graph = _twenty_lane_graph(600)
+    image = QImage(10, 10, QImage.Format.Format_ARGB32)
+    painter = QPainter(image)
+    try:
+        rects = []
+        for view in graph._order:
+            axis = view.plot.getAxis("left")
+            specs = axis.generateDrawSpecs(painter)
+            bounds = axis.mapRectToScene(axis.mapRectFromParent(axis.geometry()))
+            for rect, _flags, _text in specs[2]:
+                scene = axis.mapRectToScene(rect)
+                assert bounds.top() - 0.5 <= scene.top() and scene.bottom() <= bounds.bottom() + 0.5
+                rects.append(scene)
+    finally:
+        painter.end()
+    for index, first in enumerate(rects):
+        for second in rects[index + 1:]:
+            assert not first.intersects(second)
+    graph.deleteLater()

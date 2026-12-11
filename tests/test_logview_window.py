@@ -2258,6 +2258,27 @@ def test_a_signal_stored_on_two_channels_is_restored_once_and_follows(window, lo
     assert "was stored for several channels" in window.info.toPlainText()
 
 
+def test_a_workspace_page_with_more_than_twenty_signals_loads_the_first_twenty(window, log_files):
+    from dataclasses import replace
+
+    from can_toolbox.canlog.refs import SignalRef
+    from can_toolbox.canlog.workspace import GraphicsPage, PlottedSignal, SignalGroup
+    from can_toolbox.ui.logview.signal_set import MAX_SIGNALS
+
+    _load(window, log_files[0])
+    loose = tuple(PlottedSignal(SignalRef(1, 0x100, "Engine", f"S{number}")) for number in range(3))
+    grouped = tuple(PlottedSignal(SignalRef(1, 0x100, "Engine", f"G{number}")) for number in range(22))
+    late = SignalGroup("Late", (PlottedSignal(SignalRef(1, 0x100, "Engine", "Late")),))
+    page = GraphicsPage(groups=(SignalGroup("First", grouped), late), signals=loose)
+    workspace = replace(window.current_workspace(), graphics=(page,))
+    window.workspace_control.restore_view_settings(workspace)
+    names = [entry.ref.signal for entry in window.signals.entries()]
+    assert len(names) == MAX_SIGNALS
+    assert names == [f"G{number}" for number in range(MAX_SIGNALS)]
+    assert [group.name for group in window.signals.groups] == ["First"]  # nothing left for "Late"
+    assert "was stored for several channels" not in window.info.toPlainText()
+
+
 def test_export_asks_before_replacing_a_file(window, log_files, tmp_path, monkeypatch):
     from can_toolbox.ui.logview.export_dialog import ExportDialog
 
