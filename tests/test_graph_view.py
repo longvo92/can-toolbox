@@ -428,7 +428,7 @@ def test_the_toolbar_reads_t1_t2_and_delta_for_the_cursors_that_are_shown(window
     assert graph.cursor_mode() == "second" and graph.delta_label.text() == f"t2 = {graph.cursor_time[1]:.6f} s"
 
 
-# -- P1.3 hover value ---------------------------------------------------------------------
+# -- cursor value label ---------------------------------------------------------------------
 
 
 def _tr(key, **parameters):
@@ -439,81 +439,163 @@ def _series(times, values, **fields):
     return SignalSeries(RPM, np.array(times, dtype=float), np.array(values, dtype=float), **fields)
 
 
-def test_hover_text_holds_the_value_of_the_last_sample_at_or_before_the_time():
-    from can_toolbox.ui.graphics import hover_text
+def test_cursor_value_text_holds_the_value_of_the_last_sample_at_or_before_the_time():
+    from can_toolbox.ui.graphics import cursor_value_text
 
     series = _series([1.0, 2.0, 3.0], [10, 20, 30], unit="rpm")
     title = "Rpm (Engine, CAN 1) [rpm]"
-    assert hover_text(series, 2.5, _tr) == f"{title}\nt = 2.500000 s\n20 rpm"  # between two samples
-    assert hover_text(series, 3.0, _tr) == f"{title}\nt = 3.000000 s\n30 rpm"  # exactly on one
-    assert hover_text(series, 99.0, _tr).endswith("30 rpm")  # held past the last sample
-    assert hover_text(series, 0.5, _tr) == f"{title}\nt = 0.500000 s\nno sample"  # before the first
-    assert hover_text(_series([], []), 1.0, _tr).endswith("no sample")  # an empty lane
-    assert hover_text(_series([1.0], [5]), 1.0, _tr).startswith("Rpm (Engine, CAN 1)\n")  # no unit, no brackets
+    assert cursor_value_text([series], 2.5, _tr) == f"{title}\n20 rpm"  # between two samples
+    assert cursor_value_text([series], 3.0, _tr) == f"{title}\n30 rpm"  # exactly on one
+    assert cursor_value_text([series], 99.0, _tr).endswith("30 rpm")  # held past the last sample
+    assert cursor_value_text([series], 0.5, _tr) == f"{title}\nno sample"  # before the first
+    assert cursor_value_text([_series([], [])], 1.0, _tr).endswith("no sample")  # an empty lane
+    assert cursor_value_text([_series([1.0], [5])], 1.0, _tr).startswith("Rpm (Engine, CAN 1)\n")  # no unit
 
 
-def test_hover_text_names_a_value_table_entry_and_adds_the_number_behind_it():
-    from can_toolbox.ui.graphics import hover_text
+def test_cursor_value_text_names_a_value_table_entry_and_adds_the_number_behind_it():
+    from can_toolbox.ui.graphics import cursor_value_text
 
     series = _series([1.0, 2.0], [0, 1], choices={0: "Park", 1: "Drive"})
-    assert hover_text(series, 1.5, _tr).splitlines()[2:] == ["Park", "y = 0"]
-    assert hover_text(series, 2.0, _tr).splitlines()[2:] == ["Drive", "y = 1"]
-    assert hover_text(series, 0.0, _tr).splitlines()[2:] == ["no sample"]
+    assert cursor_value_text([series], 1.5, _tr).splitlines()[1:] == ["Park", "y = 0"]
+    assert cursor_value_text([series], 2.0, _tr).splitlines()[1:] == ["Drive", "y = 1"]
+    assert cursor_value_text([series], 0.0, _tr).splitlines()[1:] == ["no sample"]
     scaled = _series([1.0], [10.0], choices={20: "Twenty"}, scale=0.5)  # the table is keyed by the raw value
-    assert hover_text(scaled, 1.0, _tr).splitlines()[2:] == ["Twenty", "y = 10"]
+    assert cursor_value_text([scaled], 1.0, _tr).splitlines()[1:] == ["Twenty", "y = 10"]
 
 
-def _scene_pos(lane_view, seconds):
+def test_cursor_value_text_of_a_lane_of_several_signals_has_one_line_each():
+    from can_toolbox.ui.graphics import cursor_value_text
+
+    rpm = _series([1.0], [10], unit="rpm")
+    gear = SignalSeries(GEAR, np.array([1.0]), np.array([1.0]), choices={0: "Park", 1: "Drive"})
+    assert cursor_value_text([rpm, gear], 2.0, _tr).splitlines() == [
+        "Rpm (Engine, CAN 1) [rpm]: 10 rpm", "Gear (Engine, CAN 1): Drive"]
+    assert cursor_value_text([rpm, gear], 0.0, _tr).splitlines()[1] == "Gear (Engine, CAN 1): no sample"
+
+
+def _cursor_pos(lane_view, seconds, dx=0.0):
+    """The scene point ``dx`` pixels right of ``seconds`` in the middle of a lane."""
     vb = lane_view.plot.vb
     low, high = vb.viewRange()[1]
-    return vb.mapViewToScene(QPointF(seconds, (low + high) / 2))
+    point = vb.mapViewToScene(QPointF(seconds, (low + high) / 2))
+    return QPointF(point.x() + dx, point.y())
 
 
-def test_hovering_a_lane_shows_its_value_at_the_mouse_time(window, monkeypatch):
-    from can_toolbox.ui import graphics
+def _rest(graph, position):
+    """The mouse moves to ``position`` and rests there until the label's delay ran out."""
+    graph._hover_moved((position,))
+    if graph._cursor_label_timer.isActive():
+        graph._cursor_label_timer.stop()
+        graph._cursor_label_timer.timeout.emit()
+
+
+def test_resting_near_cursor_1_shows_the_lane_value_at_the_cursor_time(window):
+    from can_toolbox.ui.graphics import CURSOR_LABEL_DELAY_MS
 
     _plot(window, RPM, GEAR)
     graph = window.graph
-    QApplication.processEvents()
     low, high = graph.x_range()
     seconds = int((low + high) / 2) + 0.7  # frames come every 0.5 s: the sample held is at x.5 (odd index)
-    shown, hidden = [], []
-    monkeypatch.setattr(graphics.QToolTip, "showText", lambda point, text, widget=None: shown.append(text))
-    monkeypatch.setattr(graphics.QToolTip, "hideText", lambda: hidden.append(True))
-
+    graph.set_cursor(seconds)
     rpm_view, gear_view = graph._order
-    position = _scene_pos(rpm_view, seconds)
-    assert rpm_view.plot.vb.sceneBoundingRect().contains(position)
-    graph._hover_moved((position,))
+    label = graph.cursor_label
+    assert not label.isVisible() and label.acceptedMouseButtons() == Qt.MouseButton.NoButton
+
+    # Near the line: nothing yet, the delay runs first.
+    graph._hover_moved((_cursor_pos(rpm_view, seconds, 4),))
+    timer = graph._cursor_label_timer
+    assert timer.isActive() and timer.isSingleShot() and timer.interval() == CURSOR_LABEL_DELAY_MS
+    assert not label.isVisible()
+    timer.stop()
+    timer.timeout.emit()
     index = int(round((seconds - 0.2) / 0.5))
-    lines = shown[-1].splitlines()
-    assert lines[0] == "Rpm (Engine, CAN 1) [rpm]" and lines[1] == f"t = {seconds:.6f} s"
-    assert lines[2] == f"{1984 + (index % 256) / 4:g} rpm"
+    assert label.isVisible()
+    assert graph.cursor_label_text().splitlines() == ["Rpm (Engine, CAN 1) [rpm]", f"{1984 + (index % 256) / 4:g} rpm"]
+    assert "t =" not in graph.cursor_label_text()
+    line_x, rect = _cursor_pos(rpm_view, seconds).x(), label.sceneBoundingRect()
+    assert rect.left() >= line_x - 1 or rect.right() <= line_x + 1  # beside the line, never across it
+    area = rpm_view.plot.vb.sceneBoundingRect()
+    assert area.top() <= rect.center().y() <= area.bottom()
 
-    graph._hover_moved((_scene_pos(gear_view, seconds),))
-    lines = shown[-1].splitlines()
-    assert lines[0] == "Gear (Engine, CAN 1)"
-    assert lines[2:] == [["Park", "Drive"][index % 2], f"y = {index % 2}"]
+    # The gear lane names the gear, still at the cursor's time.
+    _rest(graph, _cursor_pos(gear_view, seconds, -3))
+    assert graph.cursor_label_text().splitlines() == ["Gear (Engine, CAN 1)", ["Park", "Drive"][index % 2],
+                                                      f"y = {index % 2}"]
 
-    # Outside every lane the tooltip goes.
-    hidden.clear()
-    graph._hover_moved((QPointF(-20.0, -20.0),))
-    assert hidden == [True] and len(shown) == 2
-    assert graph.hover_at(QPointF(-20.0, -20.0)) is None
+    # Away from the line it goes, and stays gone.
+    graph._hover_moved((_cursor_pos(rpm_view, seconds, 60),))
+    assert not label.isVisible() and not timer.isActive()
+    timer.timeout.emit()
+    assert not label.isVisible()
 
 
-def test_the_hover_tooltip_stays_away_while_a_mouse_button_is_down(window, monkeypatch):
-    from can_toolbox.ui import graphics
-
+def test_the_cursor_label_goes_when_the_cursor_moves_the_view_moves_or_the_mouse_leaves(window):
     _plot(window, RPM)
     graph = window.graph
-    QApplication.processEvents()
-    shown, hidden = [], []
-    monkeypatch.setattr(graphics.QToolTip, "showText", lambda point, text, widget=None: shown.append(text))
-    monkeypatch.setattr(graphics.QToolTip, "hideText", lambda: hidden.append(True))
+    low, high = graph.x_range()
+    seconds = (low + high) / 2
+    graph.set_cursor(seconds)
+    view = graph._order[0]
+    label = graph.cursor_label
+    _rest(graph, _cursor_pos(view, seconds, 2))
+    assert label.isVisible()
+    graph.set_cursor(seconds + 1.0)
+    assert not label.isVisible()
+
+    graph.set_cursor(seconds)
+    _rest(graph, _cursor_pos(view, seconds, 2))
+    assert label.isVisible()
+    graph.set_x_range(low - 1.0, high - 1.0)
+    assert not label.isVisible()
+
+    _rest(graph, _cursor_pos(graph._order[0], seconds, 2))
+    assert label.isVisible()
+    graph.canvas.left.emit()
+    assert not label.isVisible() and not graph._cursor_label_timer.isActive()
+
+
+def test_far_from_every_cursor_or_with_a_button_down_no_label_shows(window, monkeypatch):
+    _plot(window, RPM)
+    graph = window.graph
+    low, high = graph.x_range()
+    graph.set_cursor((low + high) / 2)
+    view = graph._order[0]
+    _rest(graph, _cursor_pos(view, low + (high - low) / 4))
+    assert not graph.cursor_label.isVisible()
+    _rest(graph, QPointF(-20.0, -20.0))
+    assert not graph.cursor_label.isVisible()
+    # A pressed button means a drag (a cursor, the view): the label would only trail it.
     monkeypatch.setattr(QApplication, "mouseButtons", staticmethod(lambda: Qt.MouseButton.LeftButton))
-    graph._hover_moved((_scene_pos(graph._order[0], 1480.2),))  # dragging a cursor, say
-    assert not shown and hidden == [True]
+    _rest(graph, _cursor_pos(view, graph.cursor_time[0], 1))
+    assert not graph.cursor_label.isVisible()
+
+
+def test_resting_near_cursor_2_shows_its_value_and_a_hidden_cursor_shows_none(window):
+    _plot(window, RPM)
+    graph = window.graph
+    low, high = graph.x_range()
+    first = int(low) + 5.0
+    second = int(low) + 40.8  # held sample at x.5 below it: an odd index
+    graph.set_cursor(first)
+    graph.set_measuring(True)
+    graph._cursors[1][0].setValue(second)
+    view = graph._order[0]
+    _rest(graph, _cursor_pos(view, second, 3))
+    index = int(round((second - 0.2) / 0.5))
+    assert graph.cursor_label.isVisible()
+    assert graph.cursor_label_text().splitlines()[1] == f"{1984 + (index % 256) / 4:g} rpm"
+    # Near the right edge the label flips to the left of the line, so it stays on screen.
+    graph.set_measuring(False)
+    graph.set_measuring(True)
+    edge = view.plot.vb.mapSceneToView(QPointF(view.plot.vb.sceneBoundingRect().right() - 10, 0)).x()
+    graph._cursors[1][0].setValue(edge)
+    _rest(graph, _cursor_pos(view, edge, -3))
+    rect, line_x = graph.cursor_label.sceneBoundingRect(), _cursor_pos(view, edge).x()
+    assert graph.cursor_label.isVisible() and rect.right() <= line_x + 1
+
+    graph.set_measuring(False)
+    _rest(graph, _cursor_pos(view, second, 3))
+    assert not graph.cursor_label.isVisible()
 
 
 # -- P1.4 Go to time ----------------------------------------------------------------------
@@ -622,19 +704,15 @@ def test_a_lane_with_different_units_says_so_in_its_axis_tooltip(window):
     assert graph._plots[0].getAxis("left").toolTip().splitlines()[-1] == "Different units in one lane: rpm, km/h"
 
 
-def test_hovering_a_one_lane_group_lists_every_signal(window, monkeypatch):
-    from can_toolbox.ui import graphics
-
+def test_the_cursor_label_of_a_one_lane_group_lists_every_signal(window):
     _one_lane_group(window, RPM, GEAR)
     graph = window.graph
     low, high = graph.x_range()
     seconds = int((low + high) / 2) + 0.7
-    shown = []
-    monkeypatch.setattr(graphics.QToolTip, "showText", lambda point, text, widget=None: shown.append(text))
-    graph._hover_moved((_scene_pos(graph._order[0], seconds),))
+    graph.set_cursor(seconds)
+    _rest(graph, _cursor_pos(graph._order[0], seconds, 2))
     index = int(round((seconds - 0.2) / 0.5))
-    assert shown[-1].splitlines() == [
-        f"t = {seconds:.6f} s",
+    assert graph.cursor_label_text().splitlines() == [
         f"Rpm (Engine, CAN 1) [rpm]: {1984 + (index % 256) / 4:g} rpm",
         f"Gear (Engine, CAN 1): {['Park', 'Drive'][index % 2]}",
     ]
