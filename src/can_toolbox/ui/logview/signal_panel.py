@@ -7,6 +7,7 @@ from collections.abc import Callable
 
 from PySide6.QtCore import (
     QAbstractItemModel,
+    QEvent,
     QItemSelection,
     QItemSelectionModel,
     QMimeData,
@@ -15,9 +16,10 @@ from PySide6.QtCore import (
     Qt,
     Signal,
 )
-from PySide6.QtGui import QBrush, QColor, QFont
+from PySide6.QtGui import QBrush, QColor, QFont, QKeySequence
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QApplication,
     QDialog,
     QHeaderView,
     QInputDialog,
@@ -383,6 +385,8 @@ class SignalPanel(QWidget):
         self.view.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.view.customContextMenuRequested.connect(self._show_menu)
         self.view.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        # Ctrl+C copies the selected names; the view's own copy would take only the current cell.
+        self.view.installEventFilter(self)
 
         header = self.view.header()
         # Values take what they need; the name column is the one the user drags.
@@ -514,6 +518,49 @@ class SignalPanel(QWidget):
         items = [self.model.item(index) for index in self.view.selectedIndexes() if index.column() == 0]
         return [item for item in items if isinstance(item, Group)]
 
+    def _selected_in_order(self) -> list[Entry | Group]:
+        """The selected rows as the list shows them: each group, then its signals, then the loose signals."""
+        chosen = {id(self.model.item(index)) for index in self.view.selectedIndexes() if index.column() == 0}
+        rows: list[Entry | Group] = []
+        for group in self.signals.groups:
+            rows.extend(item for item in (group, *group.entries) if id(item) in chosen)
+        rows.extend(entry for entry in self.signals.root if id(entry) in chosen)
+        return rows
+
+    def selected_names(self) -> list[str]:
+        """The names of the selected rows: a signal's name, a group's name."""
+        return [item.name if isinstance(item, Group) else item.ref.signal for item in self._selected_in_order()]
+
+    def selected_rows(self) -> list[list[str]]:
+        """The visible columns of every selected row as shown, in the order the header shows them."""
+        header = self.view.header()
+        columns = [header.logicalIndex(visual) for visual in range(header.count())]
+        columns = [column for column in columns if not self.view.isColumnHidden(column)]
+        rows = []
+        for item in self._selected_in_order():
+            index = self.model.index_of(item)
+            rows.append([str(self.model.data(index.siblingAtColumn(column)) or "") for column in columns])
+        return rows
+
+    def copy_names(self) -> None:
+        """The selected names to the clipboard, one per line; nothing selected leaves the clipboard alone."""
+        names = self.selected_names()
+        if names:
+            QApplication.clipboard().setText("\n".join(names))
+
+    def copy_rows(self) -> None:
+        """The selected rows to the clipboard, tab-separated, one per line (pastes into a spreadsheet)."""
+        rows = self.selected_rows()
+        if rows:
+            QApplication.clipboard().setText("\n".join("\t".join(row) for row in rows))
+
+    def eventFilter(self, watched, event) -> bool:
+        if watched is self.view and event.type() == QEvent.Type.KeyPress \
+                and event.matches(QKeySequence.StandardKey.Copy):
+            self.copy_names()
+            return True
+        return super().eventFilter(watched, event)
+
     def current_group(self) -> Group | None:
         """Where Add Signals… puts what it adds."""
         groups = self.selected_groups()
@@ -581,6 +628,13 @@ class SignalPanel(QWidget):
         entries = self.selected_entries()
         groups = self.selected_groups()
         menu = QMenu(self)
+        copy_names_action = menu.addAction(tr("Copy Name"))
+        copy_names_action.setShortcut(QKeySequence(QKeySequence.StandardKey.Copy))  # shown only: the view takes it
+        copy_names_action.setShortcutContext(Qt.ShortcutContext.WidgetShortcut)
+        copy_rows_action = menu.addAction(tr("Copy"))
+        for action in (copy_names_action, copy_rows_action):
+            action.setEnabled(bool(entries or groups))
+        menu.addSeparator()
         add_action = menu.addAction(tr("Add Signals…"))
         new_group_action = menu.addAction(tr("New Group"))
         rename_action = menu.addAction(tr("Rename"))
@@ -635,7 +689,11 @@ class SignalPanel(QWidget):
         chosen = self._exec_menu(menu, self.view.viewport().mapToGlobal(point))
         if chosen is None:
             return
-        if chosen is add_action:
+        if chosen is copy_names_action:
+            self.copy_names()
+        elif chosen is copy_rows_action:
+            self.copy_rows()
+        elif chosen is add_action:
             self.add_requested.emit()
         elif chosen is new_group_action:
             self._new_group(entries)
