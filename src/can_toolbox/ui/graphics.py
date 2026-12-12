@@ -14,11 +14,11 @@ from PySide6.QtGui import QAction, QColor, QImage, QKeySequence
 from PySide6.QtWidgets import (
     QApplication,
     QFileDialog,
+    QGridLayout,
     QLabel,
     QMenu,
     QPushButton,
     QScrollBar,
-    QSizePolicy,
     QToolBar,
     QToolButton,
     QToolTip,
@@ -512,7 +512,8 @@ class GraphPanel(QWidget):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
-        layout.addWidget(self.toolbar)
+        self._toolbar_row = self._build_toolbar_row()
+        layout.addLayout(self._toolbar_row)
         # The hint and its button sit together in the middle of the empty panel.
         self.empty_area = QWidget()
         empty_layout = QVBoxLayout(self.empty_area)
@@ -594,11 +595,40 @@ class GraphPanel(QWidget):
         self.image_button.setMenu(image_menu)
         toolbar.addWidget(self.image_button)
 
-        spacer = QWidget(toolbar)
-        spacer.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
-        toolbar.addWidget(spacer)
-        toolbar.addWidget(self.delta_label)
         return toolbar
+
+    def _mark_overflow(self) -> None:
+        """The style's own arrow on the toolbar's overflow button is a faint dot: draw ours."""
+        more = self.toolbar.findChild(QToolButton, "qt_toolbar_ext_button")
+        if more is not None:
+            more.setIcon(app_theme.icon("overflow"))
+
+    def _build_toolbar_row(self) -> QGridLayout:
+        """The buttons with the cursor times beside them, or under them when the panel is too narrow for both."""
+        row = QGridLayout()
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(0)
+        row.setColumnStretch(0, 1)
+        row.addWidget(self.toolbar, 0, 0)
+        self.delta_label.setContentsMargins(8, 2, 8, 2)
+        self.delta_label.setWordWrap(True)  # narrower than all three times: two lines, never cut
+        self.delta_label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        self._readout_below = False
+        row.addWidget(self.delta_label, 0, 1)
+        return row
+
+    def _place_readout(self) -> None:
+        text = self.delta_label.fontMetrics().horizontalAdvance(self.delta_label.text()) + 16  # and its margins
+        below = self.toolbar.sizeHint().width() + text > self.width()
+        if below != self._readout_below:
+            self._readout_below = below
+            self._toolbar_row.removeWidget(self.delta_label)
+            self._toolbar_row.addWidget(self.delta_label, *((1, 0, 1, 2) if below else (0, 1)))
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        self._place_readout()
+        self._mark_overflow()
 
     def _update_icons(self) -> None:
         for action in self.findChildren(QAction):
@@ -1723,6 +1753,7 @@ class GraphPanel(QWidget):
         self.hide_cursor_label()
         self._notice_timer.stop()
         self.delta_label.setText(self._delta_text)
+        self._place_readout()
         cursors = (first, second, shown_first, shown_second)
         if cursors != self._reported_cursors:  # new lanes are no news about the cursors
             self._reported_cursors = cursors

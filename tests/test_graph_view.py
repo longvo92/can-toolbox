@@ -8,9 +8,9 @@ import pytest
 
 pytest.importorskip("PySide6.QtCore")
 import can  # noqa: E402
-from PySide6.QtCore import QPoint, QPointF, Qt  # noqa: E402
+from PySide6.QtCore import QPoint, QPointF, QRect, Qt  # noqa: E402
 from PySide6.QtGui import QColor, QWheelEvent  # noqa: E402
-from PySide6.QtWidgets import QApplication  # noqa: E402
+from PySide6.QtWidgets import QApplication, QToolButton  # noqa: E402
 
 from can_toolbox.canlog.refs import SignalRef  # noqa: E402
 from can_toolbox.canlog.signals import SignalSeries  # noqa: E402
@@ -1052,3 +1052,39 @@ def test_the_wheel_over_an_axis_still_zooms_its_lane(window, app):
     QApplication.sendEvent(canvas.viewport(), event)
     app.processEvents()
     assert view.plot.vb.viewRange()[1] != pytest.approx(before)
+
+
+# -- a narrow window ------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("name", ["light", "dark"])
+def test_a_narrow_graph_keeps_the_cursor_times_and_shows_what_its_toolbar_hides(window, app, name):
+    from can_toolbox.ui import theme as app_theme
+
+    app_theme.configure_appearance(app, name)
+    try:
+        graph = window.graph
+        window.statistics_dock.show()
+        window.resize(1280, 720)
+        _plot(window, RPM)
+        graph.set_cursor_visible(1, True)
+        graph.setMaximumWidth(300)  # as narrow as the docks leave it on a small screen
+        app.processEvents()
+        label = graph.delta_label
+        assert label.isVisible() and label.height() >= label.heightForWidth(label.width())  # nothing cut off
+        assert graph.rect().contains(QRect(label.mapTo(graph, QPoint(0, 0)), label.size()))
+        more = graph.toolbar.findChild(QToolButton, "qt_toolbar_ext_button")
+        assert more.isVisible(), "the panel is meant to be too narrow for every button here"
+        assert more.width() >= 24
+        image = more.grab().toImage()
+        ink = QColor(app_theme.current_theme().text)
+        assert any(_close(image.pixelColor(x, y), ink, 60)
+                   for x in range(image.width()) for y in range(image.height())), "no visible mark on the button"
+        graph.setMaximumWidth(16_777_215)
+        window.resize(2200, 800)
+        app.processEvents()
+        assert not more.isVisible()
+        assert label.mapTo(graph, QPoint(0, 0)).y() < graph.toolbar.height()  # back beside the buttons
+    finally:
+        app_theme.configure_appearance(app, "light")
+

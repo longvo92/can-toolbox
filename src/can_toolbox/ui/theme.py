@@ -499,6 +499,13 @@ QToolBar QToolButton:pressed, QToolBar QToolButton:checked {
 }
 QToolBar QToolButton:focus { border-color: $accent; }
 QToolBar QToolButton:disabled { background: transparent; }
+/* The button to what does not fit: wide enough to hit and outlined, so it is seen. */
+QToolBar QToolButton#qt_toolbar_ext_button {
+    width: 16px;
+    min-width: 16px;
+    border-color: $control_border;
+    background: $surface;
+}
 QToolBar QToolButton::menu-button {
     border: none;
     width: 12px;
