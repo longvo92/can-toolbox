@@ -11,6 +11,7 @@ pytest.importorskip("PySide6.QtWidgets")
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 import numpy as np  # noqa: E402
 from PySide6.QtCore import QModelIndex, QSettings, Qt  # noqa: E402
+from PySide6.QtGui import QFontMetrics  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from can_toolbox.canlog.refs import SignalRef  # noqa: E402
@@ -672,3 +673,76 @@ def test_long_values_leave_the_name_readable(app, panel, signals):
     header = panel.view.header()
     assert header.sectionSize(0) >= 90  # the indentation and the check box take a third of it
     assert header.length() <= panel.view.viewport().width()
+
+
+def _cut_numbers(panel) -> list[tuple[str, str]]:
+    """The shown value cells whose number does not fit its column."""
+    metrics = QFontMetrics(panel.model.mono)
+    header = panel.view.header()
+    cut = []
+    for values in panel.model.values.values():
+        for column in range(1, panel.model.columnCount()):
+            text = values[column - 1]
+            if text and not panel.view.isColumnHidden(column) \
+                    and header.sectionSize(column) < metrics.horizontalAdvance(text):
+                cut.append((panel.model.headers[column], text))
+    return cut
+
+
+@pytest.fixture
+def themed(app):
+    """The app's own fonts and style, which the widths are measured with."""
+    style, palette, sheet, font = app.style().objectName(), app.palette(), app.styleSheet(), app.font()
+    app_theme.configure_appearance(app, "light")
+    yield
+    app.setStyle(style)
+    app.setPalette(palette)
+    app.setStyleSheet(sheet)
+    app.setFont(font)
+
+
+@pytest.mark.parametrize("width", [260, 300, 340])
+def test_min_and_max_give_way_before_the_name_and_no_number_is_cut(app, themed, panel, signals, width):
+    ref = SignalRef(1, 0x100, "Engine", "BrakePressure")
+    signals.add(ref)
+    panel.resize(width, 300)
+    panel.show()
+    series = {ref: _series(ref, [0.0, 1.0], [876.75, 3427.25], "rpm")}
+    panel.set_view_state(series.get, None, (0.0, 1.0), False, (0.0, 1.0))
+    app.processEvents()
+    header = panel.view.header()
+    room = header.sectionSize(0) - panel.view.indentation() - 24  # the check box
+    wanted = QFontMetrics(panel.view.font()).horizontalAdvance("BrakePressur")
+    # The name has its twelve characters, or nothing is left that could give way to it.
+    assert room >= wanted or (panel.view.isColumnHidden(4) and panel.view.isColumnHidden(5))
+    assert not panel.view.isColumnHidden(1) and not _cut_numbers(panel)
+    assert header.length() <= panel.view.viewport().width()
+
+
+def test_a_column_that_gave_way_comes_back_and_the_saved_choice_is_untouched(app, themed, signals, tmp_path):
+    settings = QSettings(str(tmp_path / "squeeze.ini"), QSettings.Format.IniFormat)
+    ref = SignalRef(1, 0x100, "Engine", "BrakePressure")
+    signals.add(ref)
+    series = {ref: _series(ref, [0.0, 1.0], [876.75, 3427.25], "rpm")}
+    first = SignalPanel(signals, TextBinder("en"), settings)
+    first.resize(260, 300)
+    first.show()
+    first.set_view_state(series.get, None, (0.0, 1.0), False, (0.0, 1.0))
+    app.processEvents()
+    assert first.view.isColumnHidden(4) and first.view.isColumnHidden(5)
+    first.select_entries([signals.entry_for(ref)])
+    assert len(first.selected_rows()[0]) == 4  # copying still gives Signal, Value, Min and Max
+    first.view.header().moveSection(4, 5)  # any change of layout saves it, squeezed columns and all
+    second = SignalPanel(signals, TextBinder("en"), settings)
+    second.resize(700, 300)
+    second.show()
+    second.set_view_state(series.get, None, (0.0, 1.0), False, (0.0, 1.0))
+    app.processEvents()
+    assert not second.view.isColumnHidden(4) and not second.view.isColumnHidden(5)
+    first.resize(700, 300)
+    app.processEvents()
+    assert not first.view.isColumnHidden(4) and not first.view.isColumnHidden(5) and not _cut_numbers(first)
+    for widget in (first, second):
+        widget.deleteLater()
+    app.processEvents()
+
