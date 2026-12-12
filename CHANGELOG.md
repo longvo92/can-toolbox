@@ -10,6 +10,8 @@ for the procedure.
 
 ## [Unreleased]
 
+## [2.12.0] - 2026-12-12
+
 ### Changed
 
 - **The trace opens in its own window** (**View → Trace** shows or hides it), so the graph keeps the whole height of the main window. Panels dock only left, right or floating; Statistics, Log Info and Markers sit right of the graph. The saved window layout resets once.
