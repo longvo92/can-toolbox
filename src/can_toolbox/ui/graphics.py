@@ -1127,14 +1127,18 @@ class GraphPanel(QWidget):
             if row:
                 # A rule between lanes: stacked plots otherwise read as one grid.
                 top = plot.getAxis("top")
-                top.setPen(pg.mkPen(theme.grid_line, width=1))
+                top.setPen(pg.mkPen(theme.border, width=1))
+                top.setTickPen(pg.mkPen(theme.grid_line))
                 top.setStyle(showValues=False, tickLength=0)
                 plot.showAxis("top")
             else:
                 plot.hideAxis("top")
             bottom = plot.getAxis("bottom")
             bottom.setStyle(showValues=row == last)
+            # Between lanes one line is enough: the next lane's top one.
+            bottom.setPen(pg.mkPen(theme.border) if row == last else pg.mkPen(None))
             plot.setLabel("bottom", self._binder.tr("Time (s)") if row == last else None)
+            bottom.setTextPen(theme.plot_fg)  # setPen recolours the label with the quiet line's colour
 
     def _fit_rows(self) -> None:
         """Give every lane the same plot height: what the canvas has left after the marker strip and each lane's
@@ -1168,7 +1172,7 @@ class GraphPanel(QWidget):
         plot.getAxis("left").setWidth(AXIS_MIN_WIDTH)
         bottom = plot.getAxis("bottom")
         bottom.setTextPen(theme.plot_fg)
-        bottom.setPen(theme.plot_fg)
+        bottom.setTickPen(pg.mkPen(theme.grid_line))
         self._apply_limits(plot)
         curves = self._add_curves(plot, plan.members)
         lines = []
@@ -1367,16 +1371,16 @@ class GraphPanel(QWidget):
             entry, series = view.members[0]
             color = self._curve_color(entry)
             enum = (series.choices, series.scale, series.offset) if _table_covers(series) else None
-            shown = ([(series.ref.signal, color)], color, color, enum, self._theme.plot_fg, _extremes(series),
+            shown = ([(series.ref.signal, color)], color, color, enum, self._theme.grid_line, _extremes(series),
                      series.unit)
         else:
             parts = [(series.ref.signal, self._curve_color(entry)) for entry, series in view.members]
             extremes = [value for _entry, series in view.members for value in _extremes(series)]
-            shown = (parts, self._theme.plot_fg, self._theme.plot_fg, None, None, extremes, "")
+            shown = (parts, self._theme.plot_fg, self._theme.plot_fg, None, self._theme.grid_line, extremes, "")
         if view.label != (tip, shown):
             view.label = (tip, shown)
             axis.setToolTip(tip)
-            axis.configure(*shown)
+            axis.configure(*shown, backdrop=self._theme.plot_bg)
 
     def _equalize_axes(self) -> None:
         """Give every lane's axis the same width, the widest any needs: the lanes' time axes then line up."""

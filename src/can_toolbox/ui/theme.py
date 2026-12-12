@@ -146,7 +146,7 @@ LIGHT = Theme(
     marker="#8e24aa",
     marker_row="#efdcf5",
     diff_bg="#ffe08a",
-    grid_alpha=0.18,
+    grid_alpha=1.0,
     curves=("#1d4ed8", "#dc2626", "#16a34a", "#9333ea", "#ea580c", "#0891b2", "#be185d", "#4d7c0f",
             "#7c3aed", "#b45309", "#0f766e", "#e11d48", "#2563eb", "#65a30d", "#c026d3", "#475569"),
 )
@@ -204,7 +204,7 @@ DARK = Theme(
     marker="#d28cf0",
     marker_row="#42264e",
     diff_bg="#5e4700",
-    grid_alpha=0.28,
+    grid_alpha=1.0,
     curves=("#60a5fa", "#f87171", "#4ade80", "#c084fc", "#fb923c", "#22d3ee", "#f472b6", "#a3e635",
             "#a78bfa", "#fbbf24", "#2dd4bf", "#fb7185", "#38bdf8", "#bef264", "#e879f9", "#aab6cc"),
 )

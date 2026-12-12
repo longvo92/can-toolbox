@@ -934,3 +934,52 @@ def test_low_lanes_keep_their_axis_labels_apart_and_inside_the_lane(app):
         for second in rects[index + 1:]:
             assert not first.intersects(second)
     graph.deleteLater()
+
+
+# -- quiet lines and low lanes --------------------------------------------------------
+
+
+def test_lane_separators_and_grid_are_quiet(window):
+    from can_toolbox.ui import theme as app_theme
+
+    _plot(window, RPM)
+    _plot(window, GEAR)
+    theme = app_theme.current_theme()
+    first, second = (view.plot for view in window.graph._order)
+    assert second.getAxis("top").pen().color().name() == theme.border
+    assert first.getAxis("bottom").pen().style() == Qt.PenStyle.NoPen  # one line between lanes, not two
+    for plot in (first, second):
+        for name in ("left", "bottom"):
+            assert plot.getAxis(name).tickPen().color().name() == theme.grid_line, name
+
+
+def test_a_low_lane_shows_its_name_across_the_top_instead_of_cut_off(window, app):
+    _plot(window, RPM)
+    view = window.graph._order[0]
+    axis = view.plot.getAxis("left")
+    assert axis.name_shown == "Rpm" and axis.horizontal_name == ""
+    axis.configure([("Engine_speed_demand", "#ff0000")], "#ff0000", "#ff0000", None, unit="rpm")
+    view.plot.setMinimumHeight(60)
+    view.plot.setMaximumHeight(60)
+    app.processEvents()
+    assert axis.name_shown == "" and axis.unit_shown == ""
+    assert axis.horizontal_name.startswith("Engine_speed_demand")
+    label = axis.name_item
+    box = view.plot.vb
+    inside = box.mapRectToScene(box.boundingRect())
+    shown = label.sceneBoundingRect()
+    assert label.isVisible() and inside.contains(shown.adjusted(0.5, 0.5, -0.5, -0.5))
+    strip = axis.parentItem().mapRectToScene(axis.geometry())  # the numbers stay free
+    assert shown.left() >= strip.right() - 1
+    view.plot.setMaximumHeight(600)
+    view.plot.setMinimumHeight(600)
+    app.processEvents()
+    assert axis.horizontal_name == "" and not label.isVisible()
+
+
+def test_the_time_label_keeps_the_text_colour(window):
+    from can_toolbox.ui import theme as app_theme
+
+    _plot(window, RPM)
+    bottom = window.graph._order[0].plot.getAxis("bottom")
+    assert bottom.label.toHtml().count(app_theme.current_theme().plot_fg) >= 1

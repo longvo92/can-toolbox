@@ -6,9 +6,9 @@ from __future__ import annotations
 from collections.abc import Sequence
 
 import pyqtgraph as pg
-from PySide6.QtCore import QPointF, Qt
+from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QFontMetrics, QPen
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QGraphicsItem
 
 from can_toolbox.ui.axis_ticks import enum_ticks, label_stride, minor_ticks, number_ticks
 
@@ -17,6 +17,49 @@ from can_toolbox.ui.axis_ticks import enum_ticks, label_stride, minor_ticks, num
 NAME_PAD_PX = 6
 TICK_ROOM_PX = 14
 MINOR_LENGTH_PX = 3
+# A lane whose vertical name would be cut and has less than this much room for it names itself across the top.
+LOW_ROOM_PX = 96
+LABEL_MARGIN_PX = 4
+
+
+class LaneName(QGraphicsItem):
+    """The name of a low lane, written across the top left of its plot, never over the axis or another lane."""
+
+    def __init__(self, parent: QGraphicsItem) -> None:
+        super().__init__(parent)
+        self._runs: list[tuple[str, QColor]] = []
+        self._font = None
+        self._backdrop = QColor()
+        self._size = (0.0, 0.0)
+        self.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
+        self.setZValue(1e6)
+        self.setPos(LABEL_MARGIN_PX, 0)
+
+    @property
+    def text(self) -> str:
+        return "".join(text for text, _color in self._runs)
+
+    def show_runs(self, runs: list[tuple[str, QColor]], font, backdrop: QColor) -> None:
+        self.prepareGeometryChange()
+        self._runs, self._font, self._backdrop = runs, font, backdrop
+        metrics = QFontMetrics(font)
+        self._size = (sum(metrics.horizontalAdvance(text) for text, _color in runs), float(metrics.height()))
+        self.update()
+
+    def boundingRect(self) -> QRectF:
+        return QRectF(0, 0, *self._size)
+
+    def paint(self, painter, option, widget=None) -> None:
+        if not self._runs:
+            return
+        painter.fillRect(self.boundingRect(), self._backdrop)
+        painter.setFont(self._font)
+        metrics = QFontMetrics(self._font)
+        x = 0.0
+        for text, color in self._runs:
+            painter.setPen(color)
+            painter.drawText(QPointF(x, metrics.ascent()), text)
+            x += metrics.horizontalAdvance(text)
 
 
 class SignalAxis(pg.AxisItem):
@@ -33,6 +76,8 @@ class SignalAxis(pg.AxisItem):
         self._numbers: tuple[str, ...] = ()
         self._unit = ""
         self._major_step = 0.0
+        self._backdrop = QColor()
+        self.name_item: LaneName | None = None
         # Lanes are stacked edge to edge: a label never hangs into the lane above or below.
         self.setStyle(tickTextOffset=4, hideOverlappingLabels=True)
 
@@ -40,11 +85,13 @@ class SignalAxis(pg.AxisItem):
 
     def configure(self, parts: Sequence[tuple[str, str]], text_color: str, line_color: str,
                   enum: tuple[dict[int, str], float, float] | None, grid_color: str | None = None,
-                  extremes: Sequence[float] = (), unit: str = "") -> None:
+                  extremes: Sequence[float] = (), unit: str = "", backdrop: str | None = None) -> None:
         """``parts``: (name, colour) of every signal of the lane; the numbers use ``text_color``, the axis line and
         the minor ticks ``line_color``; ``enum`` = (value table, scale, offset) when texts replace the numbers.
         ``grid_color`` colours the horizontal grid lines (else they follow the axis line); ``extremes`` are values
-        the lane's numbers can reach, so the axis is wide enough for them."""
+        the lane's numbers can reach, so the axis is wide enough for them; ``backdrop`` is the plot's background,
+        painted behind the name of a low lane."""
+        self._backdrop = QColor(backdrop) if backdrop else QColor()
         self._unit = f"[{unit}]" if unit else ""
         self._numbers = tuple(f"{value:g}" for value in extremes)
         self._parts = tuple((text, QColor(color)) for text, color in parts)
@@ -60,6 +107,7 @@ class SignalAxis(pg.AxisItem):
             self.setTickPen(QPen(QColor(grid_color)))
         else:
             self.setTickPen()
+        self._place_name()
         self.update()
 
     @property
@@ -68,14 +116,64 @@ class SignalAxis(pg.AxisItem):
         return ", ".join(text for text, _color in self._parts)
 
     @property
+    def is_low(self) -> bool:
+        """The vertical name would be cut and there is little room for it: it goes across the top instead."""
+        room = self._room()
+        return bool(self._parts) and room < LOW_ROOM_PX and self._elided(self.name_text) != self.name_text
+
+    @property
     def name_shown(self) -> str:
-        """The name line elided to the lane's height."""
-        return self._elided(self.name_text)
+        """The vertical name line elided to the lane's height; empty when the name goes across the top."""
+        return "" if self.is_low else self._elided(self.name_text)
 
     @property
     def unit_shown(self) -> str:
         """The second line, ``[unit]``, of a one-signal lane; empty without a unit."""
-        return self._elided(self._unit)
+        return "" if self.is_low else self._elided(self._unit)
+
+    @property
+    def horizontal_name(self) -> str:
+        """What a low lane writes across the top left of its plot; empty otherwise."""
+        item = self.name_item
+        return item.text if item is not None and item.isVisible() else ""
+
+    def linkToView(self, view) -> None:
+        super().linkToView(view)
+        view.sigResized.connect(self._place_name)
+
+    def resizeEvent(self, ev=None) -> None:
+        super().resizeEvent(ev)
+        self._place_name()
+
+    def _place_name(self, *_args) -> None:
+        # The base class resizes itself while it is still being built.
+        view = self.linkedView() if hasattr(self, "name_item") and hasattr(self, "_linkedView") else None
+        if view is None:
+            return
+        if not self.is_low:
+            if self.name_item is not None:
+                self.name_item.hide()
+            return
+        if self.name_item is None:
+            self.name_item = LaneName(view)
+        font = self._font()
+        metrics = QFontMetrics(font)
+        room = max(int(view.width()) - 2 * LABEL_MARGIN_PX, 0)
+        runs: list[tuple[str, QColor]] = []
+        for number, (text, color) in enumerate(self._parts):
+            runs.append((text if not number else ", " + text, color))
+        if self._unit:
+            runs.append((" " + self._unit, self._parts[0][1]))
+        fitted: list[tuple[str, QColor]] = []
+        for text, color in runs:
+            if metrics.horizontalAdvance(text) > room:
+                text = metrics.elidedText(text, Qt.TextElideMode.ElideRight, room)
+                fitted.append((text, color))
+                break
+            fitted.append((text, color))
+            room -= metrics.horizontalAdvance(text)
+        self.name_item.show_runs(fitted, font, self._backdrop)
+        self.name_item.show()
 
     def _elided(self, text: str) -> str:
         return QFontMetrics(self._font()).elidedText(text, Qt.TextElideMode.ElideRight, self._room())
@@ -180,7 +278,7 @@ class SignalAxis(pg.AxisItem):
 
     def paint(self, painter, option, widget=None) -> None:
         super().paint(painter, option, widget)
-        text = self.name_shown
+        text = self.name_shown  # empty for a low lane: LaneName draws it
         if not text:
             return
         painter.save()
