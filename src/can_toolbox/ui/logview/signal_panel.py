@@ -439,6 +439,8 @@ class SignalPanel(QWidget):
         self.set_cursors(*cursors, measuring)
 
     def set_range(self, low: float, high: float) -> None:
+        if (low, high) == self._range:  # already worked out for this range (set_view_state)
+            return
         self._range = (low, high)
         self.refresh_values()
 

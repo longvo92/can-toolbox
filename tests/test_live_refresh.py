@@ -193,3 +193,46 @@ def test_the_channel_table_is_updated_in_place(run, monkeypatch):
     _advance(run)
     run.online._statistics()
     assert made == [] and table.item(0, 1).data(Qt.ItemDataRole.DisplayRole) == before + 500
+
+
+def test_a_graph_tick_works_out_the_signal_values_once(run, monkeypatch):
+    panel = run.window.signal_panel
+    worked = _spy(monkeypatch, panel, "refresh_values")
+    for _ in range(3):
+        _advance(run)
+        worked.clear()
+        run.online._graph()
+        run.app.processEvents()  # the range change is reported after the tick
+        assert len(worked) == 1
+    run.window.graph.set_cursor(run.window.view.order_times[-1] / 1e9 - 1.0)
+    run.window.graph.cursors_changed.emit()
+    assert len(worked) > 1  # moving a cursor still updates the values
+
+
+def test_sample_markers_that_stay_hidden_are_not_filled_again(run, monkeypatch):
+    graph = run.window.graph
+    filled = []
+    for lane in graph._order:
+        for curve in lane.curves:
+            filled.append(_spy(monkeypatch, curve.markers, "setData"))
+    _advance(run)
+    run.online._graph()
+    assert not any(filled)  # hundreds of samples in a lane: no room for markers
+    run.online.follow = False
+    low, high = graph.x_range()
+    graph.set_x_range(high - 0.1, high)
+    assert all(filled)  # zoomed in, they appear
+    assert all(len(curve.markers.getData()[0]) for lane in graph._order for curve in lane.curves)
+    graph.set_x_range(low, high)
+    assert all(not _points(curve.markers) for lane in graph._order for curve in lane.curves)
+
+
+def _points(item) -> int:
+    x = item.getData()[0]
+    return 0 if x is None else len(x)
+
+
+def test_statistics_of_new_frames_are_added_without_a_pass_per_message(run, monkeypatch):
+    passes = _spy(monkeypatch, np, "diff")
+    _advance(run)  # 500 new frames of 30 messages
+    assert len(passes) <= 5, len(passes)

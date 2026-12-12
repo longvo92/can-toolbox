@@ -365,6 +365,7 @@ class _Curve:
     curve: pg.PlotDataItem
     dashed: pg.PlotDataItem | None
     markers: pg.PlotDataItem
+    marked: bool = False  # the markers item holds points
 
 
 @dataclass(eq=False)
@@ -445,6 +446,7 @@ class GraphPanel(QWidget):
         self._fit_limit = DEFAULT_FIT_LIMIT_S
         self._range_pending = False
         self._scroll_syncing = False
+        self._reported_cursors: tuple | None = None  # what cursors_changed last told
         # While refreshes are deferred (see deferred_refresh), whether one was asked for.
         self._deferred = 0
         self._refresh_wanted = False
@@ -710,7 +712,7 @@ class GraphPanel(QWidget):
         for view in self._order:
             self._apply_limits(view.plot)
         low, high = self._x
-        if high > low:
+        if high > low and self._clamped(low, high) != (low, high):  # setting the same range still costs every lane
             self.set_x_range(low, high)
         self._update_scrollbar()
 
@@ -1343,8 +1345,10 @@ class GraphPanel(QWidget):
                 stop = int(np.searchsorted(times, high, side="right"))
                 if self._show_samples and samples_fit(times, start, stop, low, high, width, self._symbol_size()):
                     lane.markers.setData(times[start:stop], values[start:stop])
-                else:
+                    lane.marked = True
+                elif lane.marked:  # filling an empty scatter item again still costs its whole set-up
                     lane.markers.setData([], [])
+                    lane.marked = False
 
     def _label_lane(self, view: _LaneView) -> None:
         """Name the lane on its axis, as CANoe does: the signal name and unit run up the left edge in the signal's
@@ -1711,7 +1715,10 @@ class GraphPanel(QWidget):
         self.hide_cursor_label()
         self._notice_timer.stop()
         self.delta_label.setText(self._delta_text)
-        self.cursors_changed.emit()
+        cursors = (first, second, shown_first, shown_second)
+        if cursors != self._reported_cursors:  # new lanes are no news about the cursors
+            self._reported_cursors = cursors
+            self.cursors_changed.emit()
 
     def _show_notice(self, key: str) -> None:
         """Say why a step did nothing: in place of the t1/t2 text for a few seconds, never a dialog."""
