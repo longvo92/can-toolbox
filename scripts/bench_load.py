@@ -13,6 +13,9 @@ that describes the synthetic IDs, a tenth of them multiplexed.
 With ``--mf4`` it also writes the first ``--frames`` frames as an MF4 bus logging file with python-can and times
 ``read_mf4`` against python-can's ``MF4Reader`` for the same file (keep ``--frames`` small, e.g. 200000).
 With ``--busload`` it also times ``frame_bits``, ``channel_statistics`` and ``bus_load_series``.
+With ``--live`` it times only the online measurement instead: the window (graph with 20 signals, Trace window,
+Statistics) on a fake capture of 400 messages, 500 new frames per 66 ms tick. It prints, per kind of tick, the time
+inside the call and the paint time, and the UI work per second of measurement. No hardware is involved.
 The synthetic BLF lives in a temporary directory that is deleted afterwards.
 """
 
@@ -252,6 +255,24 @@ def bench_mf4(table, folder: Path) -> None:
           f"({reference_s / max(columnar_s, 1e-9):.0f}x)   identical: {same}", flush=True)
 
 
+def bench_live() -> None:
+    """Time the online measurement's ticks in a real window (the platform is ``QT_QPA_PLATFORM``)."""
+    if str(_SRC.parent) not in sys.path:
+        sys.path.insert(0, str(_SRC.parent))  # for the fake capture the tests use
+    from tests.live_fake import STEP, live_run, measure_round, summarize
+
+    with live_run() as run:
+        samples = [sample for _ in range(3) for sample in measure_round(run)]
+        run.check_visible()
+        platform = run.app.platformName()
+    print(f"live measurement on the {platform} platform: 45 ticks of {STEP} new frames", flush=True)
+    print(f"{'tick':<12} {'ticks':>5} {'call':>10} {'paint':>10}", flush=True)
+    for kind, (count, call, paint) in summarize(samples).items():
+        print(f"{kind:<12} {count:>5} {call * 1000:>7.1f} ms {paint * 1000:>7.1f} ms", flush=True)
+    work = sum(sample.call + sample.paint for sample in samples) / (len(samples) * 0.066)
+    print(f"UI work per second of measurement: {work:.2f} s", flush=True)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--frames", type=int, default=3_000_000, help="frames in the synthetic log")
@@ -260,7 +281,11 @@ def main() -> int:
     parser.add_argument("--expand", action="store_true", help="also time the signal count Expand All runs")
     parser.add_argument("--mf4", action="store_true", help="also time the MF4 reader against python-can")
     parser.add_argument("--busload", action="store_true", help="also time bits per frame, channel statistics, load")
+    parser.add_argument("--live", action="store_true", help="time the online measurement instead of the load path")
     args = parser.parse_args()
+    if args.live:
+        bench_live()
+        return 0
     if args.frames < 1:
         parser.error("--frames must be positive")
 
