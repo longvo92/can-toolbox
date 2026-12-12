@@ -36,7 +36,8 @@ While the graph is empty, the button in the middle of it takes you to the next s
 
 ## The trace
 
-The trace lists every frame: time, channel, ID (extended IDs end in `x`, as in CANoe), message
+The trace opens in a window of its own beside the graph; **View → Trace** shows or hides it. It
+lists every frame: time, channel, ID (extended IDs end in `x`, as in CANoe), message
 name, direction, type, DLC and data. Error frames are red.
 
 - **Mode** chooses how frames are listed. **Fixed position** (the default) shows one row per
@@ -99,11 +100,14 @@ cursor in the field.
 ## Plotting signals
 
 Open **View → Signal Browser**, which has a search box and **Channel** and **Message** filters.
-Double-click a signal, drag a selection onto the graph, or click **Add to Graph**. In the trace,
+Double-click a signal, drag a selection onto the graph, or click **Add to Graph**. Ctrl+C (or
+right-click → **Copy Name**) copies the names of the selected signals and messages; **Copy** copies
+the rows. In the trace,
 double-click a signal row (or right-click it → **Plot this signal**) to plot just that signal. You can also
 drag a message row from the trace onto the graph or the signal list to plot all its signals in a
 group named after the message. Each signal gets its own plot on a shared time axis and holds its
-value until the next frame.
+value until the next frame. A Graphics tab holds up to 20 signals, and its plots share the height of
+the graph.
 
 A plotted signal belongs to its message, not to a channel: open a log where that bus was logged on
 another channel and the signal is drawn from there, with the channel in its tooltip. When the
@@ -119,10 +123,10 @@ keep the signal without drawing it. A signal that the log on screen does not car
 and not drawn. Right-click the list header to show or hide columns, such as **y** (the plain
 number).
 
-Right-click the list for **Add Signals…**, **New Group**, **Rename**, **Delete**, **Move to
-Group**, **Expand/Collapse All** and **Ctrl+click plot mode** (the selected rows are exactly
-what the graph draws). Drag rows to reorder them or move them between groups; Delete removes
-them. Up to sixteen lanes are drawn at a time.
+Right-click the list for **Copy Name** (also Ctrl+C), **Copy**, **Add Signals…**, **New Group**,
+**Rename**, **Delete**, **Move to Group**, **Expand/Collapse All** and **Ctrl+click plot mode** (the
+selected rows are exactly what the graph draws). Drag rows to reorder them or move them between
+groups; Delete removes them.
 
 ### Layout and Y axis
 
@@ -161,6 +165,7 @@ them. Up to sixteen lanes are drawn at a time.
 - **View → Go to Time…** (Ctrl+G) puts cursor 1 on a time you type: seconds from the first
   frame (`12.5`), a time of day (`12:34:56.789`) or a date and time (`2024-05-01 12:34:56.789`).
   The last two need a log with a start time.
+- Rest the mouse on a cursor line in a plot to read the plot's signal and its value at that cursor.
 - With **Cursor 2** on, the readout lists the value at each cursor, their difference and Δt.
 - A dashed stretch of curve means samples went missing: the value was held for more than 1.5
   send periods. Signals sent on event are never dashed.
@@ -176,8 +181,8 @@ chronological trace, markers appear as rows at their time.
 
 ## Statistics and bitrates
 
-**Statistics**, **Log Info** and **Markers** share one tabbed area right of the trace. **View →
-Trace** hides the trace to give the graph its room. A narrow window folds away the side panels and
+**Statistics**, **Log Info** and **Markers** share one tabbed area right of the graph; drag a panel
+to the left side or out of the window to float it. A narrow window folds away the side panels and
 brings them back when it is widened.
 
 **View → Statistics** has two tabs. **Messages** lists counts and cycle times per message.

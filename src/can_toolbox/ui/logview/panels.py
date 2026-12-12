@@ -1042,6 +1042,8 @@ class SignalBrowser(QWidget):
         self.channel_input.currentIndexChanged.connect(lambda _index: self._apply_filters())
         self.message_input.currentIndexChanged.connect(lambda _index: self._apply_filters())
         self.tree.signal_activated.connect(self.plot_requested)
+        self.tree.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.tree.customContextMenuRequested.connect(self._show_menu)
         self.add_button.clicked.connect(self.add_selected)
         self._fill_filter_choices()
 
@@ -1103,6 +1105,26 @@ class SignalBrowser(QWidget):
 
     def update_language(self) -> None:
         self._fill_filter_choices()
+
+    def _show_menu(self, point) -> None:
+        tr = self._binder.tr
+        menu = QMenu(self)
+        names_action = menu.addAction(tr("Copy Name"))
+        names_action.setShortcut(QKeySequence(QKeySequence.StandardKey.Copy))  # shown only: the tree takes the key
+        names_action.setShortcutContext(Qt.ShortcutContext.WidgetShortcut)
+        rows_action = menu.addAction(tr("Copy"))
+        selected = bool(self.tree.selectedItems())
+        names_action.setEnabled(selected)
+        rows_action.setEnabled(selected)
+        chosen = self._exec_menu(menu, self.tree.viewport().mapToGlobal(point))
+        if chosen is names_action:
+            self.tree.copy_names()
+        elif chosen is rows_action:
+            self.tree.copy_rows()
+
+    def _exec_menu(self, menu: QMenu, position):
+        """Run the context menu and return the chosen action; the tests replace this."""
+        return menu.exec(position)
 
     def selected_refs(self):
         return self.tree.selected_refs()

@@ -168,7 +168,7 @@ def stage_gui(_workdir: Path) -> None:
     configure_appearance(app)
     window = MainWindow()
     try:
-        docks = [window.trace_dock, window.logs_dock, *window.panel_docks]
+        docks = [window.logs_dock, window.dbc_dock, *window.panel_docks]
         titles = [dock.windowTitle() for dock in docks]
         if not all(titles):
             raise AssertionError(f"log viewer dock without a title: {titles}")
@@ -178,17 +178,22 @@ def stage_gui(_workdir: Path) -> None:
             raise AssertionError("the signal panel is not beside the graph")
         if not window.browser_window.windowTitle():
             raise AssertionError("the signal browser window has no title")
+        if window.trace_window.widget is not window.trace_panel or not window.trace_window.windowTitle():
+            raise AssertionError("the trace is not in its own titled window")
         if any(action.icon().isNull() for action in window.graph_actions):
             raise AssertionError("a toolbar action lost its icon")
         window.show()
         app.processEvents()
+        if not window.trace_window.isVisible():
+            raise AssertionError("the trace window did not open with the viewer")
         tools = []
         for key in (COMPARE_TOOL,):
             tool = window.open_tool(key)
             tools.append(tool.windowTitle())
             tool.close()
         app.processEvents()
-        print(f"gui: docks {titles}, browser '{window.browser_window.windowTitle()}', tools {tools}")
+        print(f"gui: docks {titles}, browser '{window.browser_window.windowTitle()}', "
+              f"trace '{window.trace_window.windowTitle()}', tools {tools}")
     finally:
         window.close()
         window.deleteLater()

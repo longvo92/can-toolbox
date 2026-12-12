@@ -545,3 +545,47 @@ def test_the_layout_menu_switches_the_selected_groups_and_a_one_lane_group_is_ma
     assert group.layout == LAYOUT_ONE_LANE
     index = panel.model.index_of(group)
     assert panel.model.data(index).endswith("≡") and panel.model.data(index, Qt.ItemDataRole.ToolTipRole)
+
+
+# -- copy --------------------------------------------------------------------------------
+
+
+def _select(panel, *items):
+    from PySide6.QtCore import QItemSelectionModel
+
+    flags = QItemSelectionModel.SelectionFlag.Select | QItemSelectionModel.SelectionFlag.Rows
+    for item in items:
+        panel.view.selectionModel().select(panel.model.index_of(item), flags)
+
+
+def _engine_and_code(signals):
+    group = signals.new_group("Engine")
+    rpm, gear = signals.add(RPM, group), signals.add(GEAR, group)
+    code = signals.add(CODE)
+    return group, rpm, gear, code
+
+
+def test_ctrl_c_copies_the_selected_signal_and_group_names_in_list_order(panel, signals):
+    from PySide6.QtTest import QTest
+
+    group, _rpm, gear, code = _engine_and_code(signals)
+    _select(panel, code, gear, group)
+    QApplication.clipboard().clear()
+    QTest.keyClick(panel.view, Qt.Key.Key_C, Qt.KeyboardModifier.ControlModifier)
+    assert QApplication.clipboard().text() == "Engine\nGear\nCode"
+
+
+def test_the_panel_menu_copies_names_or_whole_rows(panel, signals):
+    group, rpm, _gear, code = _engine_and_code(signals)
+    _select(panel, rpm, code)
+    panel._exec_menu = lambda menu, _point: next(action for action in menu.actions() if action.text() == "Copy Name")
+    panel._show_menu(panel.view.rect().center())
+    assert QApplication.clipboard().text() == "Rpm\nCode"
+
+    panel._exec_menu = lambda menu, _point: next(action for action in menu.actions() if action.text() == "Copy")
+    panel._show_menu(panel.view.rect().center())
+    shown = [column for column in range(panel.model.columnCount()) if not panel.view.isColumnHidden(column)]
+    rows = [line.split("\t") for line in QApplication.clipboard().text().splitlines()]
+    assert [row[0] for row in rows] == ["Rpm", "Code"] and all(len(row) == len(shown) for row in rows)
+    assert rows[0][1:] == [panel.model.data(panel.model.index_of(rpm).siblingAtColumn(column)) or ""
+                           for column in shown[1:]]

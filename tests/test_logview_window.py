@@ -246,7 +246,7 @@ def test_bad_file_reports_error_and_vietnamese_labels(window, tmp_path):
     window._set_languages("vi", "gui")
     assert window.open_action.text() == "Mở log…"
     assert window.file_menu.title() == "File" and window.view_menu.title() == "Hiển thị"
-    assert window.trace_dock.windowTitle() == "Trace"
+    assert window.trace_window.windowTitle() == "Trace"
     assert "Không mở được log" in window.status_label.text()
     assert window.model.headerData(3, Qt.Orientation.Horizontal) == "Tên"
 
@@ -493,14 +493,24 @@ def test_default_screen_is_graphics_and_trace(window):
     assert window.graph_splitter.widget(0) is window.signal_panel
     assert window.graph_splitter.widget(1) is window.graph
     assert not window.browser_window.isVisible()
-    assert not window.trace_dock.isHidden() and not window.graph.toolbar.isHidden()
-    # The filter bar belongs to the trace dock, not to the window
+    assert window.trace_window.isVisible() and not window.graph.toolbar.isHidden()
+    # The trace is a window of its own, with its filter bar, not a dock of the main window
+    assert window.trace_window.isWindow() and window.trace_window.widget is window.trace_panel
     assert window.filters.isAncestorOf(window.filters.search_input)
     assert window.trace_panel.isAncestorOf(window.filters)
-    assert window.trace_dock.widget() is window.trace_panel
+    assert window.trace_window.isAncestorOf(window.trace)
     hidden = {"Statistics": window.statistics_dock, "Log Info": window.info_dock}
     menu = {action.text(): action for action in window.view_menu.actions() if action.text()}
     assert {"Trace", *hidden} <= set(menu)
+    assert menu["Trace"].isCheckable() and menu["Trace"].isChecked()
+    menu["Trace"].trigger()
+    assert not window.trace_window.isVisible() and not menu["Trace"].isChecked()
+    menu["Trace"].trigger()
+    assert window.trace_window.isVisible() and menu["Trace"].isChecked()
+    window.trace_window.close()  # its own close button: the View action follows
+    assert not menu["Trace"].isChecked()
+    window.find_action.trigger()  # Find in Trace brings the trace back
+    assert window.trace_window.isVisible() and menu["Trace"].isChecked()
     for title, dock in hidden.items():
         assert dock.isHidden(), f"{title} should start hidden"
         menu[title].trigger()
@@ -2256,6 +2266,27 @@ def test_a_signal_stored_on_two_channels_is_restored_once_and_follows(window, lo
     window.workspace_control.restore_view_settings(workspace)
     assert [entry.ref for entry in window.signals.entries()] == [SignalRef(1, 0x100, "Engine", "Rpm").follow()]
     assert "was stored for several channels" in window.info.toPlainText()
+
+
+def test_a_workspace_page_with_more_than_twenty_signals_loads_the_first_twenty(window, log_files):
+    from dataclasses import replace
+
+    from can_toolbox.canlog.refs import SignalRef
+    from can_toolbox.canlog.workspace import GraphicsPage, PlottedSignal, SignalGroup
+    from can_toolbox.ui.logview.signal_set import MAX_SIGNALS
+
+    _load(window, log_files[0])
+    loose = tuple(PlottedSignal(SignalRef(1, 0x100, "Engine", f"S{number}")) for number in range(3))
+    grouped = tuple(PlottedSignal(SignalRef(1, 0x100, "Engine", f"G{number}")) for number in range(22))
+    late = SignalGroup("Late", (PlottedSignal(SignalRef(1, 0x100, "Engine", "Late")),))
+    page = GraphicsPage(groups=(SignalGroup("First", grouped), late), signals=loose)
+    workspace = replace(window.current_workspace(), graphics=(page,))
+    window.workspace_control.restore_view_settings(workspace)
+    names = [entry.ref.signal for entry in window.signals.entries()]
+    assert len(names) == MAX_SIGNALS
+    assert names == [f"G{number}" for number in range(MAX_SIGNALS)]
+    assert [group.name for group in window.signals.groups] == ["First"]  # nothing left for "Late"
+    assert "was stored for several channels" not in window.info.toPlainText()
 
 
 def test_export_asks_before_replacing_a_file(window, log_files, tmp_path, monkeypatch):

@@ -10,7 +10,7 @@ from PySide6.QtCore import QPointF, Qt
 from PySide6.QtGui import QColor, QFontMetrics, QPen
 from PySide6.QtWidgets import QApplication
 
-from can_toolbox.ui.axis_ticks import enum_ticks, minor_ticks
+from can_toolbox.ui.axis_ticks import enum_ticks, label_stride, minor_ticks, number_ticks
 
 # Width of the strip the vertical name runs in (text height plus a margin) and the room the tick marks and the
 # gap before the labels take; the numbers or texts get the rest of the axis.
@@ -33,7 +33,8 @@ class SignalAxis(pg.AxisItem):
         self._numbers: tuple[str, ...] = ()
         self._unit = ""
         self._major_step = 0.0
-        self.setStyle(tickTextOffset=4)
+        # Lanes are stacked edge to edge: a label never hangs into the lane above or below.
+        self.setStyle(tickTextOffset=4, hideOverlappingLabels=True)
 
     # -- what the axis shows ----------------------------------------------------------
 
@@ -124,18 +125,25 @@ class SignalAxis(pg.AxisItem):
         """Only the labelled (major) levels; the minor ticks are drawn by ``generateDrawSpecs``.
 
         A value-table lane puts its ticks on the table's values that are in view (thinned to the text height);
-        with none in view the lane falls back to numbers.
+        with none in view the lane falls back to numbers. Numbers are thinned to the text height too, and a label
+        that would stick out of the lane is left out: a low lane keeps few numbers, or none.
         """
         levels = super().tickValues(minVal, maxVal, size)[:1]
         self._major_step = float(levels[0][0] or 0.0) if levels else 0.0
+        height = QFontMetrics(self._font()).height()
         if self._enum is not None and maxVal > minVal and size > 0:
             choices, scale, offset = self._enum
-            height = QFontMetrics(self._font()).height()
             shown = enum_ticks(choices, scale, offset, minVal, maxVal, size / (maxVal - minVal), height + 2)
             if shown:
                 self._major_step = 0.0
                 return [(1.0, [value for value, _text in shown])]
-        return levels
+        if not levels or self._major_step <= 0 or maxVal <= minVal or size <= 0:
+            return levels
+        step, values = levels[0]
+        stride = label_stride(step * size / (maxVal - minVal), height + 2)
+        # The minor ticks split the labelled step, so they never land where a number was left out.
+        self._major_step = step * stride
+        return [(step * stride, number_ticks(values, step, minVal, maxVal, size, height + 2))]
 
     def tickStrings(self, values, scale, spacing):
         if self._texts:

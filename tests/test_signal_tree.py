@@ -243,3 +243,50 @@ def test_trace_tooltips_show_the_dbc_comments(app, view):
     gear_tip = model.index(2, DATA_COLUMN)  # a signal without a comment keeps its one-line tooltip
     assert model.index(2, NAME_COLUMN).data(Qt.ItemDataRole.DisplayRole) == "Gear"
     assert "\n" not in (gear_tip.data(tip) or "")
+
+
+# -- Signal Browser: copy ----------------------------------------------------------------
+
+
+def _select_brake_rpm_gear(tree):
+    brake, engine = tree.topLevelItem(0), tree.topLevelItem(1)
+    engine.setExpanded(True)
+    for item in (engine.child(1), brake, engine.child(0)):  # selected out of order
+        item.setSelected(True)
+
+
+def test_ctrl_c_copies_the_selected_signal_and_message_names_in_list_order(browser):
+    from PySide6.QtTest import QTest
+
+    tree = browser.tree
+    _select_brake_rpm_gear(tree)
+    QApplication.clipboard().clear()
+    QTest.keyClick(tree, Qt.Key.Key_C, Qt.KeyboardModifier.ControlModifier)
+    assert QApplication.clipboard().text() == "Brake\nRpm\nGear"
+
+
+def test_the_browser_menu_copies_names_or_whole_rows(browser):
+    tree = browser.tree
+    _select_brake_rpm_gear(tree)
+    texts = []
+    browser._exec_menu = lambda menu, _point: texts.append([a.text() for a in menu.actions()]) or next(
+        action for action in menu.actions() if action.text() == "Copy Name")
+    browser._show_menu(tree.visualItemRect(tree.topLevelItem(0)).center())
+    assert texts[0][:2] == ["Copy Name", "Copy"]
+    assert QApplication.clipboard().text() == "Brake\nRpm\nGear"
+
+    browser._exec_menu = lambda menu, _point: next(action for action in menu.actions() if action.text() == "Copy")
+    browser._show_menu(tree.visualItemRect(tree.topLevelItem(0)).center())
+    rows = [line.split("\t") for line in QApplication.clipboard().text().splitlines()]
+    assert rows[0][0].startswith("Brake  [") and rows[1] == ["Rpm", "Crankshaft speed, filtered"]
+    assert rows[2] == ["Gear", ""]
+    tree.set_description_visible(False)  # a hidden column is not copied
+    browser._show_menu(tree.visualItemRect(tree.topLevelItem(0)).center())
+    assert QApplication.clipboard().text().splitlines()[1:] == ["Rpm", "Gear"]
+
+
+def test_the_browser_menu_copies_nothing_without_a_selection(browser):
+    browser._exec_menu = lambda menu, _point: next(action for action in menu.actions() if action.text() == "Copy")
+    QApplication.clipboard().setText("before")
+    browser._show_menu(browser.tree.rect().center())
+    assert QApplication.clipboard().text() == "before"

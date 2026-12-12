@@ -5,7 +5,16 @@ from __future__ import annotations
 import re
 
 from PySide6.QtCore import QMimeData, Qt, Signal
-from PySide6.QtWidgets import QAbstractItemView, QHeaderView, QMenu, QTreeWidget, QTreeWidgetItem
+from PySide6.QtGui import QKeySequence
+from PySide6.QtWidgets import (
+    QAbstractItemView,
+    QApplication,
+    QHeaderView,
+    QMenu,
+    QTreeWidget,
+    QTreeWidgetItem,
+    QTreeWidgetItemIterator,
+)
 
 from can_toolbox.canlog.refs import SignalRef
 from can_toolbox.canlog.text import one_line
@@ -118,6 +127,52 @@ class SignalTree(QTreeWidget):
 
     def selected_refs(self) -> list[SignalRef]:
         return [ref for item in self.selectedItems() if (ref := item.data(0, Qt.ItemDataRole.UserRole))]
+
+    # -- copy ----------------------------------------------------------------------------
+
+    def _selected_in_order(self) -> list[QTreeWidgetItem]:
+        """The selected rows as the list shows them, top to bottom."""
+        found = []
+        iterator = QTreeWidgetItemIterator(self)
+        while (item := iterator.value()) is not None:
+            if item.isSelected():
+                found.append(item)
+            iterator += 1
+        return found
+
+    def selected_names(self) -> list[str]:
+        """The name of every selected row: a signal's name, a message's name (without its ID and channel)."""
+        names = []
+        for item in self._selected_in_order():
+            owner = item.data(0, OWNER_ROLE)
+            names.append(str(owner[1]) if owner else item.text(SIGNAL_COLUMN))
+        return names
+
+    def selected_rows(self) -> list[list[str]]:
+        """The visible columns of every selected row, in the order the header shows them."""
+        header = self.header()
+        columns = [header.logicalIndex(visual) for visual in range(header.count())]
+        columns = [column for column in columns if not self.isColumnHidden(column)]
+        return [[item.text(column) for column in columns] for item in self._selected_in_order()]
+
+    def copy_names(self) -> None:
+        """The selected names to the clipboard, one per line; nothing selected leaves the clipboard alone."""
+        names = self.selected_names()
+        if names:
+            QApplication.clipboard().setText("\n".join(names))
+
+    def copy_rows(self) -> None:
+        """The selected rows to the clipboard, tab-separated, one per line (pastes into a spreadsheet)."""
+        rows = self.selected_rows()
+        if rows:
+            QApplication.clipboard().setText("\n".join("\t".join(row) for row in rows))
+
+    def keyPressEvent(self, event) -> None:
+        if event.matches(QKeySequence.StandardKey.Copy):
+            self.copy_names()
+            event.accept()
+            return
+        super().keyPressEvent(event)
 
     def mimeData(self, items):
         refs = [item.data(0, Qt.ItemDataRole.UserRole) for item in items]

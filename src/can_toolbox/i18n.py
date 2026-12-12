@@ -345,6 +345,7 @@ SHELL_VI = {
     "Search signals": "Tìm signal",
     "Description": "Mô tả",
     "Copy": "Sao chép",
+    "Copy Name": "Sao chép tên",
     "Export Selection…": "Xuất phần đã chọn…",
     "{count} selected frames": "{count} frame đã chọn",
     "Select rows in the trace first.": "Hãy chọn các dòng trong Trace trước.",

@@ -35,7 +35,8 @@ Khi đồ thị còn trống, nút ở giữa đồ thị dẫn bạn tới bư�
 
 ## Trace
 
-Trace liệt kê từng frame: thời gian, channel, ID (ID extended kết thúc bằng `x` như CANoe), tên
+Trace mở trong một cửa sổ riêng cạnh đồ thị; **Hiển thị → Trace** hiện hoặc ẩn nó. Trace liệt kê
+từng frame: thời gian, channel, ID (ID extended kết thúc bằng `x` như CANoe), tên
 message, hướng, loại, DLC và dữ liệu. Error frame màu đỏ.
 
 - **Chế độ** chọn cách liệt kê frame. **Vị trí cố định** (mặc định) có một dòng cho mỗi channel
@@ -96,11 +97,12 @@ kế tiếp, **◀** (Shift+F3) tới frame khớp trước đó. Ctrl+F đưa c
 ## Vẽ signal
 
 Mở **Hiển thị → Danh sách signal**, có ô tìm kiếm và bộ lọc **Channel**, **Message**. Nhấp đúp
-một signal, kéo phần đã chọn vào đồ thị, hoặc bấm **Thêm vào đồ thị**. Trong trace, nhấp đúp một dòng signal (hoặc chuột phải →
+một signal, kéo phần đã chọn vào đồ thị, hoặc bấm **Thêm vào đồ thị**. Ctrl+C (hoặc chuột phải →
+**Sao chép tên**) chép tên các signal và message đang chọn; **Sao chép** chép cả dòng. Trong trace, nhấp đúp một dòng signal (hoặc chuột phải →
 **Vẽ signal này**) để vẽ riêng signal đó. Cũng có thể kéo một dòng
 message từ trace vào đồ thị hoặc danh sách signal để vẽ mọi signal của nó trong một nhóm mang tên
 message. Mỗi signal có một plot riêng trên cùng trục thời gian và giữ giá trị cho tới frame kế
-tiếp.
+tiếp. Một tab đồ thị chứa tối đa 20 signal, và các plot chia nhau chiều cao của đồ thị.
 
 Signal đã vẽ thuộc về message của nó, không gắn với một channel: mở log mà bus đó được ghi trên
 channel khác thì signal được vẽ từ channel đó, tooltip ghi rõ channel. Khi message có trên nhiều
@@ -114,10 +116,10 @@ Bảng bên cạnh đồ thị là những gì đang vẽ. Mỗi dòng hiện t�
 giữa hai cursor khi đang đo, còn lại tính trên khoảng thời gian đang hiển thị. Bỏ tick một dòng
 để giữ signal mà không vẽ. Signal không có trong log hiện tại hiện màu xám và không được vẽ. Chuột phải tiêu đề danh sách để hiện hoặc ẩn cột, ví dụ **y** (số thô).
 
-Chuột phải danh sách để dùng **Thêm signal…**, **Nhóm mới**, **Đổi tên**, **Xóa**, **Chuyển sang
-nhóm**, **Mở/Thu hết** và **Chế độ vẽ theo lựa chọn** (các dòng đang chọn chính là những gì đồ
-thị vẽ). Kéo dòng để sắp xếp lại hoặc chuyển giữa các nhóm; phím Delete xóa. Tối đa mười sáu lane
-được vẽ cùng lúc.
+Chuột phải danh sách để dùng **Sao chép tên** (cũng là Ctrl+C), **Sao chép**, **Thêm signal…**,
+**Nhóm mới**, **Đổi tên**, **Xóa**, **Chuyển sang nhóm**, **Mở/Thu hết** và **Chế độ vẽ theo lựa
+chọn** (các dòng đang chọn chính là những gì đồ thị vẽ). Kéo dòng để sắp xếp lại hoặc chuyển giữa
+các nhóm; phím Delete xóa.
 
 ### Bố cục và trục Y
 
@@ -154,6 +156,8 @@ thị vẽ). Kéo dòng để sắp xếp lại hoặc chuyển giữa các nhó
 - **Hiển thị → Đi tới thời điểm…** (Ctrl+G) đưa cursor 1 tới thời điểm bạn gõ: giây tính từ frame
   đầu (`12.5`), giờ trong ngày (`12:34:56.789`) hoặc ngày giờ (`2024-05-01 12:34:56.789`). Hai
   dạng sau cần log có mốc bắt đầu.
+- Để chuột yên trên một đường cursor trong plot để đọc signal của plot và giá trị của nó tại cursor
+  đó.
 - Khi bật **Cursor 2**, phần đọc số liệt kê giá trị tại mỗi cursor, hiệu của chúng và Δt.
 - Đoạn đường nét đứt nghĩa là mất sample: giá trị bị giữ quá 1,5 chu kỳ gửi. Signal gửi theo
   sự kiện không bao giờ bị nét đứt.
@@ -169,8 +173,9 @@ marker là các dòng tại thời điểm của chúng.
 
 ## Thống kê và bitrate
 
-**Thống kê**, **Thông tin log** và **Marker** dùng chung một vùng tab bên phải trace. **Hiển thị →
-Trace** ẩn trace để đồ thị rộng ra. Cửa sổ hẹp tự thu các panel hai bên và mở lại khi rộng ra.
+**Thống kê**, **Thông tin log** và **Marker** dùng chung một vùng tab bên phải đồ thị; kéo một
+panel sang bên trái hoặc ra ngoài cửa sổ để nó nổi riêng. Cửa sổ hẹp tự thu các panel hai bên và mở
+lại khi rộng ra.
 
 **Hiển thị → Thống kê** có hai tab. **Messages** liệt kê số lượng và chu kỳ theo message.
 **Channels** liệt kê số frame, frame mỗi giây (trung bình và giây bận nhất), error, remote, CAN FD,
