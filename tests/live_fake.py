@@ -99,6 +99,7 @@ class LiveRun:
         self.now = time.monotonic()  # the measurement started on the real clock
         self._kinds: list[str] = []
         self.online._clock = lambda: self.now  # read by the pacing, if the code has it
+        self.online._graphed = self.online._counted = self.now  # every third tick draws the graph, as at 15 Hz
         for name in ("graph", "statistics"):
             self._record(name)
 
@@ -206,3 +207,41 @@ def summarize(samples: list[TickSample]) -> dict[str, tuple[int, float, float]]:
             result[kind] = (len(chosen), statistics.median(s.call for s in chosen),
                             statistics.median(s.paint for s in chosen))
     return result
+
+
+@dataclass
+class LiveCost:
+    """Time inside ``_tick()`` (painting is not in it), in milliseconds."""
+
+    second_ms: float  # 15 ticks, one second of a measurement; the best round
+    ticks_ms: dict[str, float]  # per kind of tick, its median in the best round
+
+    @property
+    def worst_kind(self) -> str:
+        return max(self.ticks_ms, key=self.ticks_ms.__getitem__)
+
+
+def measure_cost(run: LiveRun, rounds: int = 3, limit_tick_ms: float | None = None) -> LiveCost:
+    """``rounds`` times 15 ticks; a tick over ten times ``limit_tick_ms`` stops at once."""
+    taken = []
+    for _ in range(rounds):
+        samples = []
+        for _ in range(15):
+            sample = run.tick()
+            if limit_tick_ms is not None and sample.call * 1000 > 10 * limit_tick_ms:
+                raise AssertionError(f"a {sample.kind} tick took {sample.call * 1000:.0f} ms, over 10x the budget "
+                                     f"of {limit_tick_ms:.0f} ms")
+            samples.append(sample)
+        taken.append(samples)
+    return cost_of(taken)
+
+
+def cost_of(rounds: list[list[TickSample]]) -> LiveCost:
+    """The cost of rounds of 15 ticks, each holding every kind of tick."""
+    seconds, medians = [], []
+    for samples in rounds:
+        found = summarize(samples)
+        assert set(found) == set(KINDS), f"a round must hold every kind of tick, it held {sorted(found)}"
+        seconds.append(sum(sample.call for sample in samples) * 1000)
+        medians.append({kind: call * 1000 for kind, (_count, call, _paint) in found.items()})
+    return LiveCost(min(seconds), {kind: min(round_[kind] for round_ in medians) for kind in KINDS})

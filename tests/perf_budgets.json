@@ -1,0 +1,16 @@
+{
+  "live_second_ms": 300,
+  "live_second_ms_ci": 600,
+  "live_tick_max_ms": 100,
+  "live_tick_max_ms_ci": 200,
+  "LogView_ms": 150,
+  "LogView_ms_ci": 300,
+  "fixed_index_ms": 200,
+  "fixed_index_ms_ci": 400,
+  "position_at_time_ms": 1,
+  "position_at_time_ms_ci": 2,
+  "signal_counts_ms": 2000,
+  "signal_counts_ms_ci": 4000,
+  "frame_bits_ms": 500,
+  "frame_bits_ms_ci": 1000
+}

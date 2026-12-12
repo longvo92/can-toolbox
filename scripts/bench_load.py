@@ -1,8 +1,8 @@
-"""Time the log load path on a synthetic BLF (developer tool, not run in CI).
+"""Time the log load path on a synthetic BLF (developer tool; CI runs it with ``--check``).
 
 Usage (from the repository root, with ``PYTHONPATH=src``)::
 
-    python scripts/bench_load.py --frames 3000000 [--gui] [--sources 6] [--expand]
+    python scripts/bench_load.py --frames 3000000 [--gui] [--sources 6] [--expand] [--check]
 
 Prints open_log, LogView, fixed_index and position_at_time timings. With
 ``--gui`` it also times the trace model and table view offscreen in both modes.
@@ -17,6 +17,10 @@ With ``--live`` it times only the online measurement instead: the window (graph 
 Statistics) on a fake capture of 400 messages, 500 new frames per 66 ms tick. It prints, per kind of tick, the time
 inside the call and the paint time, and the UI work per second of measurement. No hardware is involved.
 The synthetic BLF lives in a temporary directory that is deleted afterwards.
+
+Targets are the budgets of ``tests/perf_budgets.json`` (only the owner changes them; ``CI`` set uses the CI values).
+With ``--check`` the exit code is 1 when a target is missed and 2 when something could not be measured; a number
+without a target is no failure.
 """
 
 from __future__ import annotations
@@ -28,6 +32,7 @@ import statistics
 import sys
 import tempfile
 import time
+import traceback
 from collections.abc import Callable
 from pathlib import Path
 
@@ -36,10 +41,15 @@ import numpy as np
 _SRC = Path(__file__).resolve().parents[1] / "src"
 if str(_SRC) not in sys.path:
     sys.path.insert(0, str(_SRC))
+if str(_SRC.parent) not in sys.path:
+    sys.path.append(str(_SRC.parent))  # the budgets and the fake capture the tests use
 
-# (label, target in seconds) for the numbers the engine is expected to reach.
-_TARGETS = {"LogView": 0.15, "fixed_index": 0.2, "position_at_time": 0.001, "signal_counts": 2.0,
-            "frame_bits": 0.5}
+from tests.budgets import budget  # noqa: E402
+
+# The numbers the engine is expected to reach: each has a budget "<label>_ms".
+_TARGETED = ("LogView", "fixed_index", "position_at_time", "signal_counts", "frame_bits")
+_measured: set[str] = set()
+_missed: list[str] = []
 
 
 def synthetic_table(frames: int, channels: int = 6, ids: int = 400, seconds: float = 1500.0, seed: int = 0):
@@ -81,11 +91,27 @@ def median_time(function: Callable[[], object], repeats: int) -> tuple[float, ob
 
 
 def report(label: str, seconds: float) -> None:
-    target = _TARGETS.get(label)
     note = ""
-    if target is not None:
-        note = f"  (target <= {target * 1000:g} ms: {'ok' if seconds <= target else 'MISSED'})"
+    if label in _TARGETED:
+        target = budget(f"{label}_ms")
+        _measured.add(label)
+        ok = seconds * 1000 <= target
+        if not ok:
+            _missed.append(label)
+        note = f"  (target <= {target:g} ms: {'ok' if ok else 'MISSED'})"
     print(f"{label:<18} {seconds * 1000:10.2f} ms{note}", flush=True)
+
+
+def verdict(expected: set[str]) -> int:
+    """The ``--check`` exit code after measuring: 2 when an ``expected`` number is lacking, 1 on a miss, else 0."""
+    lacking = sorted(expected - _measured)
+    if lacking:
+        print(f"could not measure: {', '.join(lacking)}", file=sys.stderr)
+        return 2
+    if _missed:
+        print(f"missed: {', '.join(_missed)}", file=sys.stderr)
+        return 1
+    return 0
 
 
 def bench_engine(path: Path):
@@ -257,20 +283,27 @@ def bench_mf4(table, folder: Path) -> None:
 
 def bench_live() -> None:
     """Time the online measurement's ticks in a real window (the platform is ``QT_QPA_PLATFORM``)."""
-    if str(_SRC.parent) not in sys.path:
-        sys.path.insert(0, str(_SRC.parent))  # for the fake capture the tests use
-    from tests.live_fake import STEP, live_run, measure_round, summarize
+    from tests.live_fake import STEP, cost_of, live_run, measure_round, summarize
 
     with live_run() as run:
-        samples = [sample for _ in range(3) for sample in measure_round(run)]
+        rounds = [measure_round(run) for _ in range(3)]
         run.check_visible()
         platform = run.app.platformName()
+    samples = [sample for round_ in rounds for sample in round_]
     print(f"live measurement on the {platform} platform: 45 ticks of {STEP} new frames", flush=True)
     print(f"{'tick':<12} {'ticks':>5} {'call':>10} {'paint':>10}", flush=True)
     for kind, (count, call, paint) in summarize(samples).items():
         print(f"{kind:<12} {count:>5} {call * 1000:>7.1f} ms {paint * 1000:>7.1f} ms", flush=True)
     work = sum(sample.call + sample.paint for sample in samples) / (len(samples) * 0.066)
     print(f"UI work per second of measurement: {work:.2f} s", flush=True)
+    cost = cost_of(rounds)
+    for label, value in (("live_second", cost.second_ms), ("live_tick_max", cost.ticks_ms[cost.worst_kind])):
+        target = budget(f"{label}_ms")
+        _measured.add(label)
+        if value > target:
+            _missed.append(label)
+        print(f"{label:<18} {value:10.2f} ms  (target <= {target:g} ms: {'ok' if value <= target else 'MISSED'})",
+              flush=True)
 
 
 def main() -> int:
@@ -282,13 +315,34 @@ def main() -> int:
     parser.add_argument("--mf4", action="store_true", help="also time the MF4 reader against python-can")
     parser.add_argument("--busload", action="store_true", help="also time bits per frame, channel statistics, load")
     parser.add_argument("--live", action="store_true", help="time the online measurement instead of the load path")
+    parser.add_argument("--check", action="store_true", help="exit 1 on a missed target, 2 without a measurement")
     args = parser.parse_args()
-    if args.live:
-        bench_live()
-        return 0
-    if args.frames < 1:
+    if args.frames < 1 and not args.live:
         parser.error("--frames must be positive")
+    _measured.clear()
+    _missed.clear()
+    if args.live:
+        expected = {"live_second", "live_tick_max"}
+        run = bench_live
+    else:
+        expected = {"LogView", "fixed_index", "position_at_time"}
+        expected |= ({"signal_counts"} if args.expand else set()) | ({"frame_bits"} if args.busload else set())
 
+        def run() -> None:
+            bench_load_path(args)
+
+    if not args.check:
+        run()
+        return 0
+    try:
+        run()
+    except Exception:
+        traceback.print_exc()
+        return 2
+    return verdict(expected)
+
+
+def bench_load_path(args: argparse.Namespace) -> None:
     from can_toolbox.canlog.blf_writer import write_blf
 
     folder = Path(tempfile.mkdtemp(prefix="can_toolbox_bench_"))
@@ -312,7 +366,6 @@ def main() -> int:
             bench_mf4(table, folder)
     finally:
         shutil.rmtree(folder, ignore_errors=True)
-    return 0
 
 
 if __name__ == "__main__":

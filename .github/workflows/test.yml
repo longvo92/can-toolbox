@@ -57,6 +57,17 @@ jobs:
       - name: Lint
         run: python -m ruff check .
       - name: Run all tests, including the Qt tabs
-        run: python -m pytest -q
+        run: python -m pytest -q --ignore=tests/test_perf.py
+      # A skipped performance test is a check that did not run: it fails this step.
+      - name: Speed budgets of the online measurement
+        shell: bash
+        run: |
+          set -o pipefail
+          python -m pytest tests/test_perf.py -q -s -rs | tee perf.log
+          grep -q " passed" perf.log
+          if grep -q "skipped" perf.log; then echo "a performance test was skipped"; exit 1; fi
+      - name: Speed targets of the log load path
+        if: matrix.python-version == '3.13'
+        run: python scripts/bench_load.py --frames 1000000 --expand --busload --check
       - name: Run the engine and window smoke test
         run: python scripts/smoke.py --gui
