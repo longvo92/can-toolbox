@@ -1,25 +1,40 @@
 """Measurement → Start / Stop: an online measurement of CAN interfaces shown in the log viewer window.
 
 While it runs the window shows the capture's :class:`LiveView` instead of the open logs, which stay listed and
-untouched. A timer takes the capture's newest snapshot (15 Hz), grows the view by the new frames and appends them to
-the trace; the graph, the statistics and the status line follow at lower rates. Stop finalizes the capture's BLF and
-opens it like any log, so everything afterwards is the offline behaviour.
+untouched. A timer takes the capture's newest snapshot (about 15 Hz), grows the view by the new frames and appends
+them to the trace; the status line follows with it, the graph about 5 times and the statistics about once a second.
+The next tick is planned only after the last one and its paint have finished, at least as long after as they took, so
+a screen that is slow to draw leaves half of the time to the user: it shows fewer steps and loses no frame. Stop
+finalizes the capture's BLF and opens it like any log, so everything afterwards is the offline behaviour.
 """
 
 from __future__ import annotations
 
+import math
+import time
 from pathlib import Path
 
 import numpy as np
-from PySide6.QtCore import QObject, Qt, QTimer, Signal
+from PySide6.QtCore import QCoreApplication, QEvent, QObject, Qt, QTimer, Signal
 from PySide6.QtWidgets import QMessageBox
 
 from can_toolbox.ui.logview.log_entries import ViewState
 
 TRACE_INTERVAL_MS = 66  # about 15 Hz
-GRAPH_EVERY = 3  # every third tick: about 5 Hz
-STATISTICS_EVERY = 15  # about 1 Hz
+GRAPH_INTERVAL_S = 0.19  # about 5 Hz: every third tick while ticks are quick
+STATISTICS_INTERVAL_S = 0.95  # about 1 Hz
 MAX_REFRESH_ERRORS = 5  # failed refreshes in a row before the measurement is stopped
+
+
+class _Painted(QEvent):
+    """Queued behind the repaints a tick asked for: once it arrives, the tick is on screen."""
+
+    TYPE = QEvent.Type(QEvent.registerEventType())
+
+    def __init__(self, capture, started: float) -> None:
+        super().__init__(self.TYPE)
+        self.capture = capture
+        self.started = started
 
 
 class LiveState(ViewState):
@@ -63,7 +78,8 @@ class OnlineMeasurement(QObject):
         self.config = None
         self.bitrates: dict = {}
         self.follow = True
-        self._ticks = 0
+        self._clock = time.monotonic
+        self._graphed = self._counted = 0.0  # when the graph and the statistics were last brought up to date
         self._loads: dict[int, float] = {}
         self._peaks: dict[int, float] = {}
         self._channels: tuple[int, ...] = ()
@@ -71,8 +87,8 @@ class OnlineMeasurement(QObject):
         self._errors = 0  # consecutive ticks whose screen refresh failed
         self._messages = 0
         self._timer = QTimer(self)
-        self._timer.setInterval(TRACE_INTERVAL_MS)
-        self._timer.timeout.connect(self._tick)
+        self._timer.setSingleShot(True)  # the next tick is planned once this one is on screen
+        self._timer.timeout.connect(self._run)
         self._finishing = False
 
     @property
@@ -121,7 +137,7 @@ class OnlineMeasurement(QObject):
         view = LiveView(LogDatabase.load(window._assignments()), capture.start_time)
         self.state = LiveState(view=view)
         self.follow = True
-        self._ticks = 0
+        self._graphed = self._counted = self._clock()
         self._loads, self._peaks = {}, {}
         self._messages = self._errors = 0
         self._finishing = False
@@ -134,7 +150,7 @@ class OnlineMeasurement(QObject):
             window._online_stopped()
             self._start_failed(f"{type(error).__name__}: {error}")
             return False
-        self._timer.start()
+        self._timer.start(TRACE_INTERVAL_MS)
         self.running_changed.emit(True)
         self._note(capture.poll().warnings)
         return True
@@ -191,6 +207,26 @@ class OnlineMeasurement(QObject):
 
     # -- ticks ---------------------------------------------------------------------
 
+    def _run(self) -> None:
+        """A timer tick. What it changed is painted before :meth:`customEvent` measures what the tick cost."""
+        capture, started = self.capture, self._clock()
+        if capture is None:
+            return
+        self._tick()
+        # Two hops: the plots ask for their repaint from an event of their own, and a repaint is a low priority event.
+        QTimer.singleShot(0, self, lambda: QCoreApplication.postEvent(
+            self, _Painted(capture, started), Qt.EventPriority.LowEventPriority.value))
+
+    def customEvent(self, event) -> None:
+        if event.type() == _Painted.TYPE:
+            self._plan(event.capture, event.started)
+
+    def _plan(self, capture, started: float) -> None:
+        if self.capture is not capture or self._finishing:
+            return  # stopped meanwhile (and maybe started again: that run plans its own ticks)
+        cost_ms = math.ceil((self._clock() - started) * 1000 - 1e-6)
+        self._timer.start(max(TRACE_INTERVAL_MS, cost_ms))
+
     def _tick(self) -> None:
         capture, state = self.capture, self.state
         if capture is None or self._finishing:
@@ -199,12 +235,14 @@ class OnlineMeasurement(QObject):
         window = self.window
         try:
             added = state.view.extend(capture.snapshot())
-            self._ticks += 1
             if len(added):
                 self._append(added)
-            if self._ticks % GRAPH_EVERY == 0:
+            now = self._clock()
+            if now - self._graphed >= GRAPH_INTERVAL_S:
+                self._graphed = now
                 self._graph()
-            if self._ticks % STATISTICS_EVERY == 0:
+            if now - self._counted >= STATISTICS_INTERVAL_S:
+                self._counted = now
                 self._statistics()
             self._errors = 0
         except Exception as error:  # a failing refresh must neither freeze the screen unseen nor stop the file

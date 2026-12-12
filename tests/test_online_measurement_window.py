@@ -229,3 +229,106 @@ def test_a_configuration_that_cannot_start_says_so_and_changes_nothing(online, m
     monkeypatch.setattr(window, "edit_hardware", lambda: called.append(True))
     window.start_measurement()
     assert called and not window.is_online() and window.view is None
+
+
+class _Clock:
+    def __init__(self) -> None:
+        self.now = 1000.0
+
+    def __call__(self) -> float:
+        return self.now
+
+
+def _paced(window, clock):
+    """A running measurement whose ticks are run by hand, on ``clock``."""
+    window.start_measurement()
+    online = window._online
+    online._timer.stop()
+    online._clock = clock
+    online._graphed = online._counted = clock()
+    return online
+
+
+def _run(online, clock, cost: float = 0.0, monkeypatch=None) -> int:
+    """One timer tick that takes ``cost`` seconds; the delay planned for the next one, in ms."""
+    real = type(online)._tick
+
+    def tick(self):
+        clock.now += cost
+        real(self)
+
+    monkeypatch.setattr(type(online), "_tick", tick)
+    online._timer.stop()
+    online._run()
+    assert not online._timer.isActive()  # planned after the screen has been painted, not before
+    for _ in range(3):
+        QApplication.processEvents()
+    monkeypatch.undo()
+    return online._timer.interval() if online._timer.isActive() else 0
+
+
+def test_the_next_tick_waits_as_long_as_the_last_one_took(online, monkeypatch):
+    window, _, _ = online
+    clock = _Clock()
+    measurement = _paced(window, clock)
+    assert _run(measurement, clock, 0.005, monkeypatch) == 66  # a cheap tick keeps about 15 Hz
+    assert _run(measurement, clock, 0.2, monkeypatch) == 200
+    assert _run(measurement, clock, 0.005, monkeypatch) == 66  # and it recovers
+    window.stop_measurement()
+
+
+def test_the_paint_of_a_tick_counts_as_its_cost(online, monkeypatch):
+    from PySide6.QtWidgets import QWidget
+
+    window, _, _ = online
+    clock = _Clock()
+    measurement = _paced(window, clock)
+
+    class Slow(QWidget):
+        def paintEvent(self, event) -> None:
+            clock.now += 0.3
+
+    slow = Slow()
+    slow.show()
+    QApplication.processEvents()
+    real = type(measurement)._tick
+    monkeypatch.setattr(type(measurement), "_tick", lambda self: (slow.update(), real(self)))
+    measurement._run()
+    for _ in range(3):
+        QApplication.processEvents()
+    assert measurement._timer.interval() >= 300
+    slow.deleteLater()
+    window.stop_measurement()
+
+
+def test_the_graph_and_statistics_follow_elapsed_time(online, monkeypatch):
+    window, _, _ = online
+    clock = _Clock()
+    measurement = _paced(window, clock)
+    ran = []
+    monkeypatch.setattr(measurement, "_graph", lambda: ran.append("graph"))
+    monkeypatch.setattr(measurement, "_statistics", lambda: ran.append("statistics"))
+    for _ in range(15):  # about one second of quick ticks
+        clock.now += 0.066
+        measurement._tick()
+    assert ran.count("graph") == 5 and ran.count("statistics") == 1
+    ran.clear()
+    for _ in range(5):  # slow ticks: the graph is drawn by the time passed, not every third tick
+        clock.now += 0.5
+        measurement._tick()
+    assert ran.count("graph") == 5 and ran.count("statistics") == 2
+    window.stop_measurement()
+
+
+def test_no_tick_is_planned_after_stop(online, monkeypatch):
+    window, _, _ = online
+    measurement = _paced(window, _Clock())
+    measurement._run()
+    window.stop_measurement()  # before the planning after the paint has run
+    for _ in range(3):
+        QApplication.processEvents()
+    assert not measurement._timer.isActive()
+    measurement._run()
+    for _ in range(3):
+        QApplication.processEvents()
+    assert not measurement._timer.isActive()

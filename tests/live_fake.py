@@ -96,7 +96,7 @@ class LiveRun:
         self.capture = capture
         self.messages, self.signals = messages, signals
         self.online = window._online
-        self.now = 0.0
+        self.now = time.monotonic()  # the measurement started on the real clock
         self._kinds: list[str] = []
         self.online._clock = lambda: self.now  # read by the pacing, if the code has it
         for name in ("graph", "statistics"):
