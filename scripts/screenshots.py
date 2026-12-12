@@ -164,7 +164,7 @@ def main() -> int:
                 viewer.plot_signal(SignalRef(1, key, message, signal), quiet=True)
                 settle(app, viewer)
             splitter = viewer.pages.current.splitter
-            panel_width = round(splitter.width() * 0.34)  # wide enough for values with units
+            panel_width = round(splitter.width() * 0.4)  # wide enough for names and values with units
             splitter.setSizes([panel_width, splitter.width() - panel_width])
             settle(app, viewer)
             picture = window.grab()
