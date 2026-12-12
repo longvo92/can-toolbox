@@ -16,6 +16,9 @@ chủ đề (theo Windows, Sáng hoặc Tối), độ dày đường đồ thị
 
 Khi đồ thị còn trống, nút ở giữa đồ thị dẫn bạn tới bước tiếp theo.
 
+**Ctrl+K** (**Hiển thị → Bảng lệnh…**) mở ô tìm kiếm: gõ vài từ của một lệnh, một log gần đây hoặc một signal,
+rồi nhấn Enter để chạy, mở hoặc vẽ nó. Esc đóng ô.
+
 ## Mở log và file DBC
 
 - Có thể mở hoặc kéo thả nhiều file một lần. Các file được đọc lần lượt ở luồng nền; **Hủy** dừng
@@ -227,9 +230,10 @@ Với một nguồn được tick thì không khác gì mở riêng log đó.
 
 ## Đo trực tiếp
 
-Sau khi thiết lập phần cứng, **Measurement → Bắt đầu measurement** (F9) mở các interface; trace, graph và
-statistics được điền dần khi frame đến. **Dừng measurement** (Esc hoặc Shift+F9) kết thúc và mở capture đã
-hoàn tất như một log bình thường, nên mọi thao tác ở trên đều dùng được. File là BLF tên
+Sau khi thiết lập phần cứng, nút **Bắt đầu** ở cuối bên phải thanh công cụ (hoặc **Measurement → Bắt đầu
+measurement**, F9) mở các interface; trace, graph và statistics được điền dần khi frame đến. Nút đó khi đó
+thành **Dừng**; nhấn nó (hoặc **Dừng measurement**, Esc hay Shift+F9) sẽ kết thúc và mở capture đã hoàn
+tất như một log bình thường, nên mọi thao tác ở trên đều dùng được. File là BLF tên
 `capture_<ngày>_<giờ>.blf` trong **Thư mục capture** của hộp thoại phần cứng (mặc định
 `Documents\CAN Toolbox\Captures`); đóng cửa sổ khi đang đo cũng kết thúc capture.
 
@@ -367,6 +371,7 @@ Message chuyển sang DBC khác hoặc signal chuyển sang message khác hiện
 
 | Phím | Tác dụng |
 |---|---|
+| Ctrl+K | Bảng lệnh: chạy lệnh, mở log gần đây hoặc vẽ signal |
 | Ctrl+O / F5 | Mở log / tải lại |
 | Ctrl+N / Ctrl+S | Workspace mới / lưu workspace |
 | Ctrl+E | Export |

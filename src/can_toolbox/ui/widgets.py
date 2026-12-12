@@ -179,6 +179,7 @@ def add_menu_heading(menu, text: str = ""):
         menu.addSeparator()
     action = menu.addAction(text)
     action.setEnabled(False)
+    action.setProperty("heading", True)  # the command palette puts it in the path instead of listing it
     return action
 
 

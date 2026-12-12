@@ -607,6 +607,13 @@ QSplitter::handle {
     background: $border_soft;
 }
 QSplitter::handle:hover { background: $accent; }
+QDialog#commandPalette {
+    background: $surface;
+    border: 1px solid $control_border;
+}
+QListWidget#paletteResults {
+    border: none;
+}
 QToolTip {
     background: $surface;
     color: $text;
