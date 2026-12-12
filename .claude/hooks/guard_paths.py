@@ -5,9 +5,10 @@
 - The vendored DBC comparison files come from the dbc-compare-tool repository; edit them
   there, then copy them over (``scripts/check_vendored.py`` lists drift).
 - ``build/``, ``dist/`` and ``.venv/`` are generated or installed, never hand-edited.
+- ``tests/perf_budgets.json`` holds the speed limits: only the owner changes them.
 
 The first two ask for confirmation (a deliberate sync or behaviour change is legitimate),
-the last one is denied. Fails open: anything unexpected exits 0 and the edit proceeds.
+the others are denied. Fails open: anything unexpected exits 0 and the edit proceeds.
 
 Limits: only the Edit/Write tools are checked, so shell writes (``sed -i``, redirects,
 scripts) and edits in a worktree outside ``$CLAUDE_PROJECT_DIR`` are not.
@@ -26,6 +27,7 @@ VENDORED = (
     "src/can_toolbox/ui/ecu_focus.py",
 )
 GENERATED = ("build/", "dist/", ".venv/")
+BUDGETS = "tests/perf_budgets.json"
 
 
 def relative(path: str, root: Path) -> str | None:
@@ -39,6 +41,8 @@ def relative(path: str, root: Path) -> str | None:
 
 def decide(rel: str) -> tuple[str, str] | None:
     """Return (decision, reason) for a project-relative path, or None to let it through."""
+    if rel.casefold() == BUDGETS:  # Windows paths: any spelling of the name is the same file
+        return "deny", f"{rel}: only the owner changes budgets; fix the cause of the slowness instead."
     if rel.startswith(GENERATED):
         return "deny", f"{rel} is generated or installed (build/, dist/, .venv/); change the source or the build script instead."
     if rel.startswith(GOLDEN):

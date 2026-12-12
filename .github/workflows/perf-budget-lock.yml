@@ -1,0 +1,48 @@
+name: Perf budget lock
+
+# A workflow of its own, so adding or removing the label re-runs this job only, not the test matrix.
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  perf-budget-lock:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Budgets change only with the owner's label
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          APPROVED: ${{ contains(github.event.pull_request.labels.*.name, 'perf-budget-approved') }}
+        run: |
+          file=tests/perf_budgets.json
+          git rev-parse --verify --quiet "$BASE_SHA^{commit}" >/dev/null || { echo "base commit missing"; exit 1; }
+          if ! git cat-file -e "$BASE_SHA:$file" 2>/dev/null; then
+            echo "$file is new on this pull request: nothing to protect yet."
+            exit 0
+          fi
+          status=0
+          git diff --quiet "$BASE_SHA...$HEAD_SHA" -- "$file" || status=$?
+          if [ "$status" -eq 0 ]; then
+            echo "$file is unchanged."
+          elif [ "$status" -ne 1 ]; then
+            echo "git diff failed with status $status"
+            exit 1
+          elif [ "$APPROVED" = "true" ]; then
+            echo "$file changed; approved with the perf-budget-approved label."
+          else
+            echo "$file changed: only the owner may do that (label perf-budget-approved)."
+            exit 1
+          fi
