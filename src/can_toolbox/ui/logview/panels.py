@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections import OrderedDict
 from dataclasses import dataclass
 from functools import partial
 
@@ -17,7 +18,6 @@ from PySide6.QtGui import (
     QKeySequence,
     QMouseEvent,
     QPainter,
-    QPalette,
     QPolygonF,
 )
 from PySide6.QtWidgets import (
@@ -32,9 +32,6 @@ from PySide6.QtWidgets import (
     QPlainTextEdit,
     QPushButton,
     QScrollArea,
-    QStyle,
-    QStyledItemDelegate,
-    QStyleOptionViewItem,
     QTableView,
     QTableWidget,
     QTableWidgetItem,
@@ -47,11 +44,11 @@ from can_toolbox.ui import theme as app_theme
 from can_toolbox.ui.logview.signal_tree import SignalTree
 from can_toolbox.ui.logview.trace import (
     DATA_COLUMN,
-    DIFF_ROLE,
     EXPAND_ROLE,
     NAME_COLUMN,
-    REFERENCE_ROLE,
     SOURCE_COLUMN,
+    RowRecord,
+    column_alignment,
 )
 from can_toolbox.ui.widgets import (
     NoWheelComboBox,
@@ -88,6 +85,8 @@ CHANNEL_NOTES = ("no bitrate", "no data bitrate for CAN FD BRS frames")
 # Width of the arrow zone at the left of the Time column, and the indent of a signal row's name.
 ARROW_WIDTH = 20
 CHILD_INDENT = 16
+# The gap between a trace cell's text and its column's edges (the header pads its text the same).
+CELL_MARGIN = 8
 
 
 class _ChoiceButton(QPushButton):
@@ -95,92 +94,6 @@ class _ChoiceButton(QPushButton):
 
     def nextCheckState(self) -> None:
         self.setChecked(True)
-
-
-class TraceDelegate(QStyledItemDelegate):
-    """Draws the expand arrow of a frame row and indents the name of a signal row.
-
-    Colours come from the active theme, so the trace follows a theme change at the next paint.
-    """
-
-    def paint(self, painter, option, index) -> None:
-        model = index.model()
-        if index.column() == NAME_COLUMN and model.locate(index)[1] >= 0:
-            self._paint_signal_name(painter, option, index)
-            return
-        if index.column() == DATA_COLUMN and index.data(DIFF_ROLE):
-            self._paint_changed_bytes(painter, option, index, index.data(DIFF_ROLE))
-            return
-        super().paint(painter, option, index)
-        if index.column() == 0:
-            expanded = index.data(EXPAND_ROLE)
-            if expanded is not None:
-                self._paint_arrow(painter, option.rect, bool(expanded))
-            if index.data(REFERENCE_ROLE):
-                size = max(option.rect.height() - 6, 8)
-                top = option.rect.top() + (option.rect.height() - size) // 2
-                app_theme.icon("reference").paint(painter, QRect(option.rect.left() + ARROW_WIDTH, top, size, size))
-
-    def _paint_changed_bytes(self, painter, option, index, changed) -> None:
-        """The row as usual, then the data byte by byte, the ones that differ from the reference on a highlight."""
-        options = QStyleOptionViewItem(option)
-        self.initStyleOption(options, index)
-        text, options.text = options.text, ""
-        style = options.widget.style() if options.widget is not None else QApplication.style()
-        style.drawControl(QStyle.ControlElement.CE_ItemViewItem, options, painter, options.widget)
-        theme = app_theme.current_theme()
-        metrics = options.fontMetrics
-        rect = options.rect.adjusted(4, 0, -4, 0)
-        gap = metrics.horizontalAdvance(" ")
-        x = rect.left()
-        painter.save()
-        painter.setFont(options.font)
-        painter.setClipRect(options.rect)
-        # The row's own text colour (Tx, error and selected rows differ); a highlighted byte is read on the highlight.
-        selected = bool(options.state & QStyle.StateFlag.State_Selected)
-        row_text = options.palette.color(QPalette.ColorRole.HighlightedText if selected else QPalette.ColorRole.Text)
-        changed = set(changed)
-        for number, token in enumerate(text.split(" ")):
-            width = metrics.horizontalAdvance(token)
-            painter.setPen(QColor(theme.text) if number in changed else row_text)
-            if number in changed:
-                painter.fillRect(QRect(x - 1, rect.top() + 1, width + 2, rect.height() - 2), QColor(theme.diff_bg))
-            painter.drawText(QRect(x, rect.top(), width + 2, rect.height()),
-                             int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter), token)
-            x += width + gap
-        painter.restore()
-
-    def _paint_arrow(self, painter, rect, expanded: bool) -> None:
-        centre_x = rect.left() + ARROW_WIDTH / 2
-        centre_y = rect.center().y() + 0.5
-        if expanded:
-            points = ((-4, -2), (4, -2), (0, 3))
-        else:
-            points = ((-2, -4), (3, 0), (-2, 4))
-        polygon = QPolygonF([QPointF(centre_x + x, centre_y + y) for x, y in points])
-        painter.save()
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(QColor(app_theme.current_theme().chevron))
-        painter.drawPolygon(polygon)
-        painter.restore()
-
-    def _paint_signal_name(self, painter, option, index) -> None:
-        """Row background and selection as usual, then the name pushed right under its frame."""
-        options = QStyleOptionViewItem(option)
-        self.initStyleOption(options, index)
-        text, options.text = options.text, ""
-        style = options.widget.style() if options.widget is not None else QApplication.style()
-        style.drawControl(QStyle.ControlElement.CE_ItemViewItem, options, painter, options.widget)
-        rect = options.rect.adjusted(CHILD_INDENT + 4, 0, -4, 0)
-        theme = app_theme.current_theme()
-        selected = bool(options.state & QStyle.StateFlag.State_Selected)
-        painter.save()
-        painter.setPen(QColor(theme.text if selected else theme.muted_strong))
-        painter.setFont(options.font)
-        painter.drawText(rect, int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter),
-                         options.fontMetrics.elidedText(text, Qt.TextElideMode.ElideRight, rect.width()))
-        painter.restore()
 
 
 class TraceView(QTableView):
@@ -197,6 +110,12 @@ class TraceView(QTableView):
     reference_clear_requested = Signal()
     # The press that may turn into a drag of the selection (see mousePressEvent).
     _drag_press = None
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        # The records of the rows drawn lately, at most two screens of them (row_record builds one).
+        self._records: OrderedDict[int, RowRecord] = OrderedDict()
+        app_theme.manager.changed.connect(self._drop_records)
 
     def selected_rows(self) -> np.ndarray:
         """Table rows of the selection, sorted, without building an index per row."""
@@ -215,8 +134,171 @@ class TraceView(QTableView):
         previous = self.model()
         if previous is not None:
             previous.children_removing.disconnect(self._select_frame_before_removal)
+            for signal in self._change_signals(previous):
+                signal.disconnect(self._drop_records)
         super().setModel(model)
+        self._records.clear()
         model.children_removing.connect(self._select_frame_before_removal)
+        for signal in self._change_signals(model):
+            signal.connect(self._drop_records)
+
+    @staticmethod
+    def _change_signals(model) -> tuple:
+        """The signals after which a row may say something else."""
+        return (model.modelReset, model.layoutChanged, model.dataChanged, model.rowsInserted, model.rowsRemoved,
+                model.rowsMoved)
+
+    # -- painting ------------------------------------------------------------------
+
+    def _drop_records(self, *_args) -> None:
+        self._records.clear()
+        self.viewport().update()
+
+    def changeEvent(self, event) -> None:
+        if event.type() in (QEvent.Type.FontChange, QEvent.Type.StyleChange, QEvent.Type.PaletteChange):
+            self._records.clear()
+        super().changeEvent(event)
+
+    def _record(self, row: int) -> RowRecord:
+        record = self._records.get(row)
+        if record is None:
+            record = self._records[row] = self.model().row_record(row)
+            screen = self.viewport().height() // max(self.verticalHeader().defaultSectionSize(), 1) + 2
+            while len(self._records) > 2 * screen:
+                self._records.popitem(last=False)
+        else:
+            self._records.move_to_end(row)
+        return record
+
+    def paintEvent(self, event) -> None:
+        """Draw the rows on screen from their records: asking the model cell by cell, as QTableView does, took three
+        times as long. Selection, hit testing, keyboard and the header stay QTableView's."""
+        model = self.model()
+        if model is None or not model.rowCount():
+            return
+        area = event.rect()
+        first = self.rowAt(area.top())
+        if first < 0:
+            return
+        last = self.rowAt(area.bottom())
+        last = model.rowCount() - 1 if last < 0 else last
+        header = self.horizontalHeader()
+        columns = []  # (logical column, x, width)
+        for visual in range(header.count()):
+            column = header.logicalIndex(visual)
+            if not self.isColumnHidden(column):
+                columns.append((column, self.columnViewportPosition(column), self.columnWidth(column)))
+        columns = [(column, x, width) for column, x, width in columns if x <= area.right() and x + width > area.left()]
+        theme = app_theme.current_theme()
+        plain, muted = QColor(theme.text), QColor(theme.muted_strong)
+        selected_back, alternate = QColor(theme.accent_soft), QColor(theme.alternate)
+        font, mono = self.font(), model.mono_font()
+        metrics, mono_metrics = QFontMetrics(font), QFontMetrics(mono)
+        selection = self.selectionModel()
+        left, total = -self.horizontalOffset(), header.length()
+        alternating = self.alternatingRowColors()
+        painter = QPainter(self.viewport())
+        for row in range(first, last + 1):
+            top, height = self.rowViewportPosition(row), self.rowHeight(row)
+            record = self._record(row)
+            selected = selection.isRowSelected(row, QModelIndex())
+            back = selected_back if selected else record.background
+            if back is None and alternating and row & 1:
+                back = alternate
+            if back is not None:
+                painter.fillRect(left, top, total, height, back)
+            # One baseline for both fonts, so a mono number sits level with the names beside it.
+            baseline = top + (height + metrics.ascent() - metrics.descent()) // 2
+            color = plain if selected or record.color is None else record.color
+            for column, x, width in columns:
+                text = record.texts[column]
+                if column == NAME_COLUMN and record.signal:
+                    painter.setFont(font)
+                    painter.setPen(plain if selected else muted)
+                    room = width - CHILD_INDENT - 2 * CELL_MARGIN
+                    painter.drawText(x + CHILD_INDENT + CELL_MARGIN, baseline,
+                                     metrics.elidedText(text, Qt.TextElideMode.ElideRight, room))
+                elif text:
+                    fixed = column in record.mono
+                    painter.setFont(mono if fixed else font)
+                    painter.setPen(color)
+                    if column == DATA_COLUMN and record.changed:
+                        self._paint_changed_bytes(painter, record, x, top, width, height, baseline, mono_metrics
+                                                  if fixed else metrics, theme)
+                    else:
+                        self._paint_text(painter, column, text, x, width, baseline,
+                                         mono_metrics if fixed else metrics)
+                if column == 0:
+                    if record.expanded is not None:
+                        self._paint_arrow(painter, x, top, height, record.expanded, theme)
+                    if record.reference:
+                        size = max(height - 6, 8)
+                        app_theme.icon("reference").paint(
+                            painter, QRect(x + ARROW_WIDTH, top + (height - size) // 2, size, size))
+        current = self.currentIndex()
+        if self.hasFocus() and current.isValid() and first <= current.row() <= last:
+            painter.setPen(QColor(theme.accent))
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.drawRect(left, self.rowViewportPosition(current.row()), total - 1,
+                             self.rowHeight(current.row()) - 1)
+        painter.end()
+
+    def focusInEvent(self, event) -> None:
+        super().focusInEvent(event)
+        self.viewport().update()
+
+    def focusOutEvent(self, event) -> None:
+        super().focusOutEvent(event)
+        self.viewport().update()
+
+    @staticmethod
+    def _paint_text(painter, column: int, text: str, x: int, width: int, baseline: int, metrics) -> None:
+        room = width - 2 * CELL_MARGIN
+        advance = metrics.horizontalAdvance(text)
+        alignment = column_alignment(column)
+        if advance > room:
+            text = metrics.elidedText(text, Qt.TextElideMode.ElideRight, room)
+            left = x + CELL_MARGIN
+        elif alignment & int(Qt.AlignmentFlag.AlignRight):
+            left = x + width - CELL_MARGIN - advance
+        elif alignment & int(Qt.AlignmentFlag.AlignHCenter):
+            left = x + (width - advance) // 2
+        else:
+            left = x + CELL_MARGIN
+        painter.drawText(left, baseline, text)
+
+    @staticmethod
+    def _paint_changed_bytes(painter, record: RowRecord, x: int, top: int, width: int, height: int,
+                             baseline: int, metrics, theme) -> None:
+        """The data byte by byte, the ones that differ from the reference frame's on a highlight."""
+        gap = metrics.horizontalAdvance(" ")
+        position = x + CELL_MARGIN
+        pen = painter.pen()
+        painter.save()
+        painter.setClipRect(x, top, width, height)
+        changed = set(record.changed)
+        for number, token in enumerate(record.texts[DATA_COLUMN].split(" ")):
+            advance = metrics.horizontalAdvance(token)
+            if number in changed:
+                painter.fillRect(position - 1, top + 2, advance + 2, height - 4, QColor(theme.diff_bg))
+                painter.setPen(QColor(theme.text))  # a highlighted byte is read on the highlight
+            else:
+                painter.setPen(pen)
+            painter.drawText(position, baseline, token)
+            position += advance + gap
+        painter.restore()
+
+    @staticmethod
+    def _paint_arrow(painter, x: int, top: int, height: int, expanded: bool, theme) -> None:
+        centre_x, centre_y = x + ARROW_WIDTH / 2, top + height / 2
+        points = ((-4, -2), (4, -2), (0, 3)) if expanded else ((-2, -4), (3, 0), (-2, 4))
+        painter.save()
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor(theme.chevron))
+        painter.drawPolygon(QPolygonF([QPointF(centre_x + dx, centre_y + dy) for dx, dy in points]))
+        painter.restore()
+
 
     def _arrow_hit(self, event) -> bool:
         index = self.indexAt(event.position().toPoint())
@@ -365,9 +447,6 @@ def build_trace_view(model) -> TraceView:
     trace.setWordWrap(False)
     trace.setShowGrid(False)
     trace.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
-    trace.setItemDelegateForColumn(0, TraceDelegate(trace))
-    trace.setItemDelegateForColumn(NAME_COLUMN, TraceDelegate(trace))
-    trace.setItemDelegateForColumn(DATA_COLUMN, TraceDelegate(trace))
     vertical = trace.verticalHeader()
     vertical.hide()
     vertical.setSectionResizeMode(QHeaderView.ResizeMode.Fixed)  # millions of rows: never measure them

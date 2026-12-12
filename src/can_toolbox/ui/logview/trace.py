@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import datetime
 from collections import OrderedDict
+from dataclasses import dataclass
 
 import numpy as np
 from PySide6.QtCore import QAbstractTableModel, QModelIndex, Qt, Signal
@@ -35,6 +36,52 @@ DIFF_ROLE = Qt.ItemDataRole.UserRole + 3
 COPY_LIMIT = 1_000_000
 # Frames whose decoded signals the model keeps; the rows on screen are decoded again when they scroll back.
 DECODE_CACHE = 4096
+# The columns written in the mono font: by kind of row.
+FRAME_MONO = frozenset((0, 2, DATA_COLUMN))
+SIGNAL_MONO = frozenset((DATA_COLUMN,))
+MARKER_MONO = frozenset((0, DATA_COLUMN))
+
+
+@dataclass(frozen=True)
+class RowRecord:
+    """Everything the view draws of one row; built from the same functions :meth:`TraceModel.data` answers with."""
+
+    texts: tuple[str, ...]  # one per column
+    color: QColor | None  # of the whole row's text; None: the theme's text colour
+    mono: frozenset[int]
+    background: QColor | None = None
+    signal: bool = False  # a signal row: its name is indented
+    expanded: bool | None = None  # None: a row without an arrow
+    reference: bool = False
+    changed: tuple[int, ...] | None = None  # data bytes that differ from the reference frame's
+
+
+class _Engine:
+    """The canlog names a cell is formatted with, imported once and only when a view is set: opening the window must
+    not load the engine, and an ``import`` in ``data()`` runs for every cell drawn."""
+
+    def __init__(self) -> None:
+        from can_toolbox.canlog.database import decode_frame
+        from can_toolbox.canlog.decode import frame_keys
+        from can_toolbox.canlog.table import FLAG_ERROR, FLAG_EXTENDED, FLAG_REMOTE, FLAG_RX
+        from can_toolbox.canlog.text import clean_comment
+        from can_toolbox.canlog.view import format_data, format_id, frame_type
+
+        self.FLAG_ERROR, self.FLAG_EXTENDED = FLAG_ERROR, FLAG_EXTENDED
+        self.FLAG_REMOTE, self.FLAG_RX = FLAG_REMOTE, FLAG_RX
+        self.decode_frame, self.frame_keys, self.clean_comment = decode_frame, frame_keys, clean_comment
+        self.format_data, self.format_id, self.frame_type = format_data, format_id, frame_type
+
+
+_engine_names: _Engine | None = None
+
+
+def _engine() -> _Engine:
+    global _engine_names
+    if _engine_names is None:
+        _engine_names = _Engine()
+    return _engine_names
+
 
 
 def column_alignment(column: int) -> int:
@@ -84,8 +131,8 @@ class TraceModel(QAbstractTableModel):
         self.time_digits = 6
         self.display = TraceDisplay()
         self.headers = list(COLUMNS)
-        # Names of the measurement sources, indexed like ``LogView.source_of``.
-        self.source_names: list[str] = []
+        self._source_names: list[str] = []
+        self._engine: _Engine | None = None
         self._mono = app_theme.mono_font()
         self._layout = TraceLayout()
         # Decoded signals of the rows shown lately (least recently used first), at most DECODE_CACHE.
@@ -99,6 +146,17 @@ class TraceModel(QAbstractTableModel):
         self._markers: list = []
 
     # -- display ---------------------------------------------------------------------
+
+    @property
+    def source_names(self) -> list[str]:
+        """Names of the measurement sources, indexed like ``LogView.source_of``."""
+        return self._source_names
+
+    @source_names.setter
+    def source_names(self, names: list[str]) -> None:
+        if names != self._source_names:
+            self._source_names = names
+            self._repaint_all()
 
     def set_display(self, display: TraceDisplay) -> None:
         """Write IDs, data bytes and signal values the new way."""
@@ -133,16 +191,12 @@ class TraceModel(QAbstractTableModel):
             self.dataChanged.emit(self.index(0, 0), self.index(self.rowCount() - 1, len(COLUMNS) - 1))
 
     def _id_text(self, arbitration_id: int, extended: bool) -> str:
-        from can_toolbox.canlog.view import format_id
-
         if self.display.id_hex:
-            return format_id(arbitration_id, extended)
+            return self._engine.format_id(arbitration_id, extended)
         return f"{arbitration_id}x" if extended else str(arbitration_id)
 
     def _data_text(self, data: bytes) -> str:
-        from can_toolbox.canlog.view import format_data
-
-        return format_data(data) if self.display.data_hex else " ".join(str(byte) for byte in data)
+        return self._engine.format_data(data) if self.display.data_hex else " ".join(str(byte) for byte in data)
 
     # -- selection -------------------------------------------------------------------
 
@@ -253,6 +307,8 @@ class TraceModel(QAbstractTableModel):
     def set_rows(self, view, rows, present=None, markers=()) -> None:
         """Show ``rows`` of ``view``; everything is collapsed. ``markers`` (time order) become marker rows."""
         self.beginResetModel()
+        if view is not None:
+            self._engine = _engine()
         self.view = view
         self.rows = rows
         self.present = present
@@ -517,34 +573,26 @@ class TraceModel(QAbstractTableModel):
 
     def _codec(self, row: int):
         """The DBC message that describes the frame in ``row``, or ``None``."""
-        from can_toolbox.canlog.decode import frame_keys
-
         frames = self.view.frames
-        key = int(frame_keys(frames.take([row]))[0])
+        key = int(self._engine.frame_keys(frames.take([row]))[0])
         return self.view.database.codec(key, int(frames.channel[row])) if key >= 0 else None
 
     def _decode(self, row: int) -> list:
-        from can_toolbox.canlog.database import decode_frame
-
         codec = self._codec(row)
-        return decode_frame(codec, self.view.frames.data(row)) if codec is not None else []
+        return self._engine.decode_frame(codec, self.view.frames.data(row)) if codec is not None else []
 
     def message_comment(self, position: int) -> str:
         """The DBC comment of the message at ``position``; empty when it has none."""
-        from can_toolbox.canlog.text import clean_comment
-
         codec = self._codec(self.frame_row(position)) if self.is_present(position) else None
-        return clean_comment(codec.message.comment) if codec is not None else ""
+        return self._engine.clean_comment(codec.message.comment) if codec is not None else ""
 
     def signal_comment(self, position: int, name: str) -> str:
         """The DBC comment of signal ``name`` of the message at ``position``; empty when it has none."""
-        from can_toolbox.canlog.text import clean_comment
-
         codec = self._codec(self.frame_row(position)) if self.is_present(position) else None
         if codec is None:
             return ""
         try:
-            return clean_comment(codec.message.get_signal_by_name(name).comment)
+            return self._engine.clean_comment(codec.message.get_signal_by_name(name).comment)
         except KeyError:
             return ""
 
@@ -586,60 +634,91 @@ class TraceModel(QAbstractTableModel):
             return self._marker_data(self._markers[self._layout.marker_index(index.row())], index.column(), role)
         if child >= 0:
             return self._signal_data(position, child, index.column(), role)
-        from can_toolbox.canlog.table import FLAG_ERROR, FLAG_EXTENDED, FLAG_REMOTE, FLAG_RX
-        from can_toolbox.canlog.view import frame_type
-
         frames = self.view.frames
         row = int(self.rows[position])
         flags = int(frames.flags[row])
         column = index.column()
         present = self.is_present(position)
         if role == EXPAND_ROLE:
-            if column or not self.has_signals(position):
-                return None
-            return self._layout.is_expanded(position)
+            return self._expand_state(position) if not column else None
         if role == REFERENCE_ROLE:
             return column == 0 and row == self.reference_row
         if role == DIFF_ROLE:
             return self._changed_bytes(row) if column == DATA_COLUMN else None
-        if not present and role == Qt.ItemDataRole.DisplayRole and column in (0, 4, 5, 6, 7, SOURCE_COLUMN):
-            return ""  # the message has not appeared yet at the cursor
-        if not present and role == Qt.ItemDataRole.ForegroundRole:
-            return QColor(app_theme.current_theme().disabled_text)
         if role == Qt.ItemDataRole.DisplayRole:
-            if column == 0:
-                return self._time_text(int(frames.time_ns[row]))
-            if column == 1:
-                channel = int(frames.channel[row])
-                return str(channel) if channel else "-"
-            if column == 2:
-                return "" if flags & FLAG_ERROR else self._id_text(int(frames.arbitration_id[row]),
-                                                                   bool(flags & FLAG_EXTENDED))
-            if column == NAME_COLUMN:
-                return "Error Frame" if flags & FLAG_ERROR else self.view.message_name(row)
-            if column == 4:
-                return "Rx" if flags & FLAG_RX else "Tx"
-            if column == 5:
-                return frame_type(flags)
-            if column == 6:
-                return str(int(frames.dlc[row]))
-            if column == DATA_COLUMN:
-                return self._data_text(frames.data(row))
-            if column == SOURCE_COLUMN:
-                return self._source_text(row)
-        elif role == Qt.ItemDataRole.FontRole and column in (0, 2, DATA_COLUMN):
+            return self._frame_text(column, row, flags, present)
+        if role == Qt.ItemDataRole.ForegroundRole:
+            return self._frame_color(flags, present)
+        if role == Qt.ItemDataRole.FontRole and column in FRAME_MONO:
             return self._mono
-        elif role == Qt.ItemDataRole.ForegroundRole:
-            theme = app_theme.current_theme()
-            if flags & FLAG_ERROR:
-                return QColor(theme.error)
-            if flags & FLAG_REMOTE:
-                return QColor(theme.disabled_soft)
-        elif role == Qt.ItemDataRole.TextAlignmentRole:
+        if role == Qt.ItemDataRole.TextAlignmentRole:
             return column_alignment(column)
-        elif role == Qt.ItemDataRole.ToolTipRole and column == NAME_COLUMN and not flags & FLAG_ERROR:
+        if role == Qt.ItemDataRole.ToolTipRole and column == NAME_COLUMN and not flags & self._engine.FLAG_ERROR:
             return self.message_comment(position) or None
         return None
+
+    # -- what a cell says: data() and row_record() both ask these -------------------
+
+    def _expand_state(self, position: int) -> bool | None:
+        return self._layout.is_expanded(position) if self.has_signals(position) else None
+
+    def _frame_text(self, column: int, row: int, flags: int, present: bool) -> str | None:
+        if not present and column in (0, 4, 5, 6, 7, SOURCE_COLUMN):
+            return ""  # the message has not appeared yet at the cursor
+        engine, frames = self._engine, self.view.frames
+        if column == 0:
+            return self._time_text(int(frames.time_ns[row]))
+        if column == 1:
+            channel = int(frames.channel[row])
+            return str(channel) if channel else "-"
+        if column == 2:
+            return "" if flags & engine.FLAG_ERROR else self._id_text(int(frames.arbitration_id[row]),
+                                                                      bool(flags & engine.FLAG_EXTENDED))
+        if column == NAME_COLUMN:
+            return "Error Frame" if flags & engine.FLAG_ERROR else self.view.message_name(row)
+        if column == 4:
+            return "Rx" if flags & engine.FLAG_RX else "Tx"
+        if column == 5:
+            return engine.frame_type(flags)
+        if column == 6:
+            return str(int(frames.dlc[row]))
+        if column == DATA_COLUMN:
+            return self._data_text(frames.data(row))
+        if column == SOURCE_COLUMN:
+            return self._source_text(row)
+        return None
+
+    def _frame_color(self, flags: int, present: bool) -> QColor | None:
+        theme = app_theme.current_theme()
+        if not present:
+            return QColor(theme.disabled_text)
+        if flags & self._engine.FLAG_ERROR:
+            return QColor(theme.error)
+        if flags & self._engine.FLAG_REMOTE:
+            return QColor(theme.disabled_soft)
+        return None
+
+    def row_record(self, row: int) -> RowRecord:
+        """What the view draws of table row ``row``."""
+        position, child = self._position_of(row)
+        columns = range(len(COLUMNS))
+        if child == MARKER_ROW:
+            marker = self._markers[self._layout.marker_index(row)]
+            return RowRecord(tuple(self._marker_text(marker, column) for column in columns), None, MARKER_MONO,
+                             background=QColor(app_theme.current_theme().marker_row))
+        if child >= 0:
+            signals = self.signals_at(position)
+            if child >= len(signals):
+                return RowRecord(("",) * len(COLUMNS), None, frozenset(), signal=True)
+            value = signals[child]
+            return RowRecord(tuple(self._signal_text(value, column) for column in columns),
+                             QColor(app_theme.current_theme().muted_strong), SIGNAL_MONO, signal=True)
+        frame = int(self.rows[position])
+        flags = int(self.view.frames.flags[frame])
+        present = self.is_present(position)
+        return RowRecord(tuple(self._frame_text(column, frame, flags, present) or "" for column in columns),
+                         self._frame_color(flags, present), FRAME_MONO, expanded=self._expand_state(position),
+                         reference=frame == self.reference_row, changed=self._changed_bytes(frame))
 
     def _changed_bytes(self, row: int) -> tuple[int, ...] | None:
         """Indexes of the data bytes of frame ``row`` that differ from the reference's; ``None`` when none do.
@@ -650,12 +729,10 @@ class TraceModel(QAbstractTableModel):
         reference = self.reference_row
         if reference is None or row == reference or not 0 <= reference < len(self.view.frames):
             return None
-        from can_toolbox.canlog.table import FLAG_EXTENDED
-
         frames = self.view.frames
         if (frames.channel[row] != frames.channel[reference]
                 or frames.arbitration_id[row] != frames.arbitration_id[reference]
-                or (int(frames.flags[row]) ^ int(frames.flags[reference])) & FLAG_EXTENDED):
+                or (int(frames.flags[row]) ^ int(frames.flags[reference])) & self._engine.FLAG_EXTENDED):
             return None
         mine, theirs = frames.data(row), frames.data(reference)
         differing = tuple(index for index in range(max(len(mine), len(theirs)))
@@ -667,18 +744,7 @@ class TraceModel(QAbstractTableModel):
         if role == Qt.ItemDataRole.BackgroundRole:
             return QColor(app_theme.current_theme().marker_row)
         if role == Qt.ItemDataRole.DisplayRole:
-            if column == 0:
-                return self._time_text(marker.time_ns)
-            if column == NAME_COLUMN:
-                return marker.name
-            if column == 5:
-                return "Marker"
-            if column == DATA_COLUMN:
-                return " ".join(marker.comment.split())
-            if column == SOURCE_COLUMN:
-                return self.source_names[marker.source] if (
-                    marker.source is not None and 0 <= marker.source < len(self.source_names)) else ""
-            return ""
+            return self._marker_text(marker, column)
         if role == Qt.ItemDataRole.FontRole and column in (0, DATA_COLUMN):
             return self._mono
         if role == Qt.ItemDataRole.TextAlignmentRole and column == 0:
@@ -687,6 +753,29 @@ class TraceModel(QAbstractTableModel):
             lines = [marker.name] + ([marker.group] if marker.group else []) + ([marker.comment] if marker.comment else [])
             return "\n".join(lines)
         return None
+
+    def _marker_text(self, marker, column: int) -> str:
+        if column == 0:
+            return self._time_text(marker.time_ns)
+        if column == NAME_COLUMN:
+            return marker.name
+        if column == 5:
+            return "Marker"
+        if column == DATA_COLUMN:
+            return " ".join(marker.comment.split())
+        if column == SOURCE_COLUMN:
+            return self.source_names[marker.source] if (
+                marker.source is not None and 0 <= marker.source < len(self.source_names)) else ""
+        return ""
+
+    def _signal_text(self, value, column: int) -> str:
+        if column == NAME_COLUMN:
+            return value.name
+        if column == DATA_COLUMN:
+            if value.label is not None and self.display.symbolic:
+                return f"{value.label} ({number_text(value.physical)})"
+            return f"{number_text(value.physical)} {value.unit}".strip()
+        return ""
 
     def _source_text(self, row: int) -> str:
         index = self.view.source_of(row)
@@ -699,13 +788,7 @@ class TraceModel(QAbstractTableModel):
             return None
         value = signals[child]
         if role == Qt.ItemDataRole.DisplayRole:
-            if column == NAME_COLUMN:
-                return value.name
-            if column == DATA_COLUMN:
-                if value.label is not None and self.display.symbolic:
-                    return f"{value.label} ({number_text(value.physical)})"
-                return f"{number_text(value.physical)} {value.unit}".strip()
-            return ""
+            return self._signal_text(value, column)
         if role == Qt.ItemDataRole.FontRole and column == DATA_COLUMN:
             return self._mono
         if role == Qt.ItemDataRole.ForegroundRole:
