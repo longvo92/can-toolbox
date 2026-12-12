@@ -1384,7 +1384,7 @@ class GraphPanel(QWidget):
         if view.label != (tip, shown):
             view.label = (tip, shown)
             axis.setToolTip(tip)
-            axis.configure(*shown, backdrop=self._theme.plot_bg)
+            axis.configure(*shown)
 
     def _equalize_axes(self) -> None:
         """Give every lane's axis the same width, the widest any needs: the lanes' time axes then line up."""

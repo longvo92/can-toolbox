@@ -8,8 +8,8 @@ import pytest
 
 pytest.importorskip("PySide6.QtCore")
 import can  # noqa: E402
-from PySide6.QtCore import QPointF, Qt  # noqa: E402
-from PySide6.QtGui import QColor  # noqa: E402
+from PySide6.QtCore import QPoint, QPointF, Qt  # noqa: E402
+from PySide6.QtGui import QColor, QWheelEvent  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from can_toolbox.canlog.refs import SignalRef  # noqa: E402
@@ -953,28 +953,31 @@ def test_lane_separators_and_grid_are_quiet(window):
             assert plot.getAxis(name).tickPen().color().name() == theme.grid_line, name
 
 
-def test_a_low_lane_shows_its_name_across_the_top_instead_of_cut_off(window, app):
+def test_a_low_lane_names_itself_beside_the_axis_and_never_over_the_plot(window, app):
     _plot(window, RPM)
     view = window.graph._order[0]
     axis = view.plot.getAxis("left")
     assert axis.name_shown == "Rpm" and axis.horizontal_name == ""
-    axis.configure([("Engine_speed_demand", "#ff0000")], "#ff0000", "#ff0000", None, unit="rpm")
+    axis.configure([("Engine_speed_demand_from_the_gateway", "#ff0000")], "#ff0000", "#ff0000", None, unit="rpm")
     view.plot.setMinimumHeight(60)
     view.plot.setMaximumHeight(60)
     app.processEvents()
+    window.graph.canvas.grab()  # the numbers are laid out when the axis is painted
     assert axis.name_shown == "" and axis.unit_shown == ""
-    assert axis.horizontal_name.startswith("Engine_speed_demand")
-    label = axis.name_item
-    box = view.plot.vb
-    inside = box.mapRectToScene(box.boundingRect())
-    shown = label.sceneBoundingRect()
-    assert label.isVisible() and inside.contains(shown.adjusted(0.5, 0.5, -0.5, -0.5))
-    strip = axis.parentItem().mapRectToScene(axis.geometry())  # the numbers stay free
-    assert shown.left() >= strip.right() - 1
+    assert axis.horizontal_name.startswith("Eng")
+    assert "Rpm" in axis.toolTip()  # the lane's tooltip keeps the whole names
+    name = axis.name_rect
+    strip = axis.mapRectFromParent(axis.geometry())
+    assert strip.left() <= name.left() and name.right() <= strip.right()  # beside the axis, not on the plot
+    assert not axis.mapRectToScene(name).intersects(view.plot.vb.sceneBoundingRect().adjusted(1, 0, 0, 0))
+    assert axis.number_rects, "this lane still shows numbers"
+    for number in axis.number_rects:
+        assert not name.intersects(number)
     view.plot.setMaximumHeight(600)
     view.plot.setMinimumHeight(600)
     app.processEvents()
-    assert axis.horizontal_name == "" and not label.isVisible()
+    window.graph.canvas.grab()
+    assert axis.horizontal_name == "" and axis.name_rect is None
 
 
 def test_the_time_label_keeps_the_text_colour(window):
@@ -1034,3 +1037,18 @@ def test_the_grid_is_painted_behind_the_curves(window, app, name):
             assert not covered, f"the grid hides the edge at y={covered[:5]}"
     finally:
         app_theme.configure_appearance(app, "light")
+
+
+def test_the_wheel_over_an_axis_still_zooms_its_lane(window, app):
+    """The axes sit behind the view box for the grid's sake; the mouse must still reach them."""
+    _plot(window, RPM)
+    view = window.graph._order[0]
+    axis = view.plot.getAxis("left")
+    canvas = window.graph.canvas
+    before = view.plot.vb.viewRange()[1]
+    at = canvas.mapFromScene(axis.mapRectToScene(axis.mapRectFromParent(axis.geometry())).center())
+    event = QWheelEvent(QPointF(at), QPointF(canvas.viewport().mapToGlobal(at)), QPoint(0, 0), QPoint(0, 120),
+                        Qt.MouseButton.NoButton, Qt.KeyboardModifier.NoModifier, Qt.ScrollPhase.NoScrollPhase, False)
+    QApplication.sendEvent(canvas.viewport(), event)
+    app.processEvents()
+    assert view.plot.vb.viewRange()[1] != pytest.approx(before)
