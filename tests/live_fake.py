@@ -88,12 +88,13 @@ class TickSample:
 class LiveRun:
     """A window showing a measurement of ``signals`` plotted signals; :meth:`tick` is one timer tick."""
 
-    def __init__(self, window, capture: FakeCapture) -> None:
+    def __init__(self, window, capture: FakeCapture, messages: int, signals: int) -> None:
         from PySide6.QtWidgets import QApplication
 
         self.app = QApplication.instance()
         self.window = window
         self.capture = capture
+        self.messages, self.signals = messages, signals
         self.online = window._online
         self.now = 0.0
         self._kinds: list[str] = []
@@ -126,9 +127,9 @@ class LiveRun:
     def check_visible(self) -> None:
         """What is timed is really on screen; without this a measurement could silently stop measuring."""
         window = self.window
-        assert window.graph.isVisible() and len(window.graph.series) == SIGNALS, "the graph is not showing its signals"
+        assert window.graph.isVisible() and len(window.graph.series) == self.signals, "the graph is not showing its signals"
         assert window.trace.isVisible(), "the trace is not visible"
-        assert window.statistics.isVisible() and window.statistics.rowCount() == MESSAGES, "Statistics is not filled"
+        assert window.statistics.isVisible() and window.statistics.rowCount() == self.messages, "Statistics is not filled"
 
 
 @contextmanager
@@ -169,7 +170,7 @@ def live_run(*, frames: int = FRAMES, messages: int = MESSAGES, signals: int = S
             window.start_measurement()
             assert window.is_online(), "the fake measurement did not start"
             window._online._timer.stop()  # the ticks are driven by hand
-            run = LiveRun(window, capture)
+            run = LiveRun(window, capture, messages, signals)
             run.tick()
             for number in range(signals):
                 window.plot_signal(SignalRef(1, FIRST_ID + number, f"Msg{number}", f"Sig{number}"), quiet=True)

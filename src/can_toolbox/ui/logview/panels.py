@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+from dataclasses import dataclass
 from functools import partial
 
 import numpy as np
@@ -426,26 +427,105 @@ def format_bitrate(bitrate) -> str:
     return f"{bitrate.nominal / 1000:g}{data} kbit/s"
 
 
-def fill_channel_statistics(table: QTableWidget, rows, tr) -> None:
+@dataclass
+class _Filled:
+    """What :func:`_fill_table` last wrote into a table, kept on the table itself."""
+
+    keys: list  # one per row of data, in the order given (the table may be sorted differently)
+    cells: list[list[QTableWidgetItem]]
+    shown: list[list[tuple]]  # (type, value, tooltip) of each cell
+    widest: list[int]  # per column, the widest text the column was sized for
+
+
+def _shown(value, tip: str = "") -> tuple:
+    if isinstance(value, float):
+        value = round(value, 3)
+    elif not isinstance(value, int):
+        value = "" if value is None else str(value)
+    return type(value), value, tip
+
+
+def _write(cell: QTableWidgetItem, shown: tuple) -> None:
+    kind, value, tip = shown
+    if kind is str:
+        cell.setText(value)
+    else:
+        cell.setData(Qt.ItemDataRole.DisplayRole, value)
+    cell.setToolTip(tip)
+
+
+def _fill_table(table: QTableWidget, keys: list, rows: list[list[tuple]]) -> None:
+    """Show ``rows`` (of :func:`_shown` values, one list per key). The same keys as last time keep their cells and only
+    the values that changed are written, so the sort, the selection and the scroll position stay; other keys build the
+    table anew and size its columns."""
+    filled: _Filled | None = getattr(table, "_filled", None)
+    table._filled = None  # a fill that fails half way is done over
+    if filled is not None and filled.keys == keys and table.rowCount() == len(keys):
+        _update_table(table, filled, rows)
+    else:
+        filled = _build_table(table, keys, rows)
+    table._filled = filled
+
+
+def _text_width(metrics: QFontMetrics, shown: tuple) -> int:
+    return metrics.horizontalAdvance(str(shown[1]))
+
+
+def _build_table(table: QTableWidget, keys: list, rows: list[list[tuple]]) -> _Filled:
     table.setSortingEnabled(False)
     table.setRowCount(len(rows))
-    for row, item in enumerate(rows):
+    cells = []
+    for row, values in enumerate(rows):
+        cells.append([])
+        for column, shown in enumerate(values):
+            cell = QTableWidgetItem()
+            _write(cell, shown)
+            table.setItem(row, column, cell)
+            cells[row].append(cell)
+    table.setSortingEnabled(True)
+    table.resizeColumnsToContents()
+    metrics = table.fontMetrics()
+    widest = [max((_text_width(metrics, values[column]) for values in rows), default=0)
+              for column in range(table.columnCount())]
+    return _Filled(keys, cells, rows, widest)
+
+
+def _update_table(table: QTableWidget, filled: _Filled, rows: list[list[tuple]]) -> None:
+    changed = [(row, column) for row, values in enumerate(rows) for column, shown in enumerate(values)
+               if shown != filled.shown[row][column]]
+    if not changed:
+        return
+    metrics = table.fontMetrics()
+    outgrown = set()  # columns where a new value is wider than any the column was sized for
+    table.setSortingEnabled(False)
+    for row, column in changed:
+        _write(filled.cells[row][column], rows[row][column])
+        width = _text_width(metrics, rows[row][column])
+        if width > filled.widest[column]:
+            filled.widest[column] = width
+            outgrown.add(column)
+    table.setSortingEnabled(True)  # sorts again by the header's column
+    for column in sorted(outgrown):
+        table.resizeColumnToContents(column)
+    filled.shown = rows
+
+
+def fill_channel_statistics(table: QTableWidget, rows, tr) -> None:
+    cells = []
+    for item in rows:
         values = (item.channel, item.frames, item.rate_avg, item.rate_max, item.error_frames, item.remote_frames,
                   item.fd_frames, item.brs_frames, item.first_s, item.last_s, format_bitrate(item.bitrate),
                   item.load_avg, item.load_max)
+        row = []
         for column, value in enumerate(values):
-            cell = QTableWidgetItem()
-            if isinstance(value, (int, float)):
-                cell.setData(Qt.ItemDataRole.DisplayRole, round(value, 3) if isinstance(value, float) else value)
-            else:
-                cell.setText("" if value is None else str(value))
+            tip = ""
             if column in LOAD_COLUMNS and value is None and item.note:
-                cell.setToolTip(tr(item.note) if item.note in CHANNEL_NOTES else item.note)
+                tip = tr(item.note) if item.note in CHANNEL_NOTES else item.note
             if column == 10 and item.bitrate is not None:
-                cell.setToolTip(item.bitrate.origin)
-            table.setItem(row, column, cell)
-    table.setSortingEnabled(True)
-    table.resizeColumnsToContents()
+                tip = item.bitrate.origin
+            row.append(_shown(value, tip))
+        cells.append(row)
+    _fill_table(table, [item.channel for item in rows], cells)
 
 
 def build_info_view() -> QPlainTextEdit:
@@ -457,20 +537,9 @@ def build_info_view() -> QPlainTextEdit:
 def fill_statistics(table: QTableWidget, stats) -> None:
     from can_toolbox.canlog.view import format_key
 
-    table.setSortingEnabled(False)
-    table.setRowCount(len(stats))
-    for row, item in enumerate(stats):
-        values = (item.channel, format_key(item.key), item.name, item.count, item.first_s,
-                  item.cycle_min_ms, item.cycle_avg_ms, item.cycle_max_ms)
-        for column, value in enumerate(values):
-            cell = QTableWidgetItem()
-            if isinstance(value, (int, float)):
-                cell.setData(Qt.ItemDataRole.DisplayRole, round(value, 3) if isinstance(value, float) else value)
-            else:
-                cell.setText("" if value is None else str(value))
-            table.setItem(row, column, cell)
-    table.setSortingEnabled(True)
-    table.resizeColumnsToContents()
+    rows = [[_shown(value) for value in (item.channel, format_key(item.key), item.name, item.count, item.first_s,
+                                         item.cycle_min_ms, item.cycle_avg_ms, item.cycle_max_ms)] for item in stats]
+    _fill_table(table, [(item.channel, item.key) for item in stats], rows)
 
 
 def wrap_filter_bar(bar: QWidget) -> QScrollArea:

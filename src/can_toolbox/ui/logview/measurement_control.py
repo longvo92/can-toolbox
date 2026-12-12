@@ -237,15 +237,16 @@ class OnlineMeasurement(QObject):
 
         duration = state.duration
         graph = window.graph
-        graph.set_time_bounds(duration, fit_limit_s(window._settings))
-        if self.follow:
-            low, high = graph.x_range()
-            width = max(high - low, 1.0)
-            graph.set_x_range(max(duration - width, 0.0), max(duration, width))
-        refs = [item.ref for item in window.signals.entries()]
-        if refs:
-            state.series.update(state.signal_source(self.bitrates).series_for(refs))
-        window._refresh_graph()
+        with graph.deferred_refresh():  # the new range and the new samples are drawn once
+            graph.set_time_bounds(duration, fit_limit_s(window._settings))
+            if self.follow:
+                low, high = graph.x_range()
+                width = max(high - low, 1.0)
+                graph.set_x_range(max(duration - width, 0.0), max(duration, width))
+            refs = [item.ref for item in window.signals.entries()]
+            if refs:
+                state.series.update(state.signal_source(self.bitrates).series_for(refs))
+            window._refresh_graph()
 
     def decode_missing(self) -> bool:
         """Signals just added to the list get their curve now (the window asks); True when there were any."""

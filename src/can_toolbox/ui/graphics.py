@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass
 
 import numpy as np
@@ -379,6 +380,8 @@ class _LaneView:
     markers: MarkerLines | None = None
     # The Y range the lane was last given (Auto or Fixed); applied again only when it changes.
     y_range: YRange | None = None
+    # What the axis was last told to show; it is told again only when that changes.
+    label: tuple | None = None
 
     @property
     def entry(self):
@@ -442,6 +445,9 @@ class GraphPanel(QWidget):
         self._fit_limit = DEFAULT_FIT_LIMIT_S
         self._range_pending = False
         self._scroll_syncing = False
+        # While refreshes are deferred (see deferred_refresh), whether one was asked for.
+        self._deferred = 0
+        self._refresh_wanted = False
         self._theme = app_theme.current_theme()
         app_theme.manager.changed.connect(self.apply_theme)
         self._marks: tuple[MarkerMark, ...] = ()
@@ -960,7 +966,7 @@ class GraphPanel(QWidget):
         if shown == self._show_samples:
             return
         self._show_samples = shown
-        self._refresh_lanes()
+        self._request_refresh()
         self.samples_toggled.emit(shown)
 
     def image(self) -> QImage:
@@ -1051,7 +1057,8 @@ class GraphPanel(QWidget):
 
         A lane whose owner (a signal, or a one-lane group) is still planned keeps its plot and cursor
         lines; only new owners get a plot, dropped ones lose theirs, and a reorder moves plots between
-        rows. A lane whose signals or samples changed swaps its curves only. The time range never moves.
+        rows. A lane whose signals only got new samples gives its items the new data;
+        other signals swap the curves only. The time range never moves.
         """
         current = {id(view.owner): view for view in self._order}
         order: list[_LaneView] = []
@@ -1061,7 +1068,7 @@ class GraphPanel(QWidget):
                 view = self._create_lane(plan)
             elif [(id(entry), id(series)) for entry, series in view.members] != \
                     [(id(entry), id(series)) for entry, series in plan.members]:
-                self._replace_curves(view, plan)
+                self._update_curves(view, plan)
             if view.y_range != plan.y_range:
                 self._apply_y_range(view, plan.y_range)
             order.append(view)
@@ -1076,7 +1083,7 @@ class GraphPanel(QWidget):
         self._update_delta()
         self._show_canvas()
         self._fit_rows()
-        self._refresh_lanes()
+        self._request_refresh()
         self._update_scrollbar()
 
     def _lay_out(self, order: list[_LaneView]) -> None:
@@ -1181,8 +1188,28 @@ class GraphPanel(QWidget):
         self._label_lane(view)
         return view
 
+    def _update_curves(self, view: _LaneView, plan: LanePlan) -> None:
+        """Same lane, a new decode: the signals that already have items keep them; a first gap adds the dashed item.
+        Other signals (or first samples) swap the curves."""
+        drawn = [(entry, series) for entry, series in plan.members if len(series.time)]
+        if [id(curve.entry) for curve in view.curves] != [id(entry) for entry, _series in drawn]:
+            self._replace_curves(view, plan)
+            return
+        view.members = plan.members
+        for curve, (_entry, series) in zip(view.curves, drawn):
+            curve.series, curve.gaps = series, series.gaps()
+            if len(curve.gaps) and curve.dashed is None:
+                curve.dashed = self._dashed_item(view.plot, self._curve_color(curve.entry))
+                curve.dashed.stackBefore(curve.markers)  # where a lane drawn with the gap has it
+        self._label_lane(view)
+
+    def _dashed_item(self, plot, color: str) -> pg.PlotDataItem:
+        dashed = pg.PlotDataItem(pen=pg.mkPen(color, width=self._line_width, style=Qt.PenStyle.DashLine))
+        plot.addItem(dashed)
+        return dashed
+
     def _replace_curves(self, view: _LaneView, plan: LanePlan) -> None:
-        """Same lane, other signals or new samples (another log or a new decode): swap the curves only."""
+        """Same lane, other signals: swap the curves only."""
         for curve in view.curves:
             for item in (curve.curve, curve.dashed, curve.markers):
                 if item is not None:
@@ -1206,7 +1233,7 @@ class GraphPanel(QWidget):
         self._x = (float(bounds[0]), float(bounds[1]))
         self.hide_cursor_label()
         self._sync_bar()
-        self._refresh_lanes()
+        self._request_refresh()
         self._update_scrollbar()
         # Panning fires this for every mouse move; the signal panel recomputes once per batch.
         if not self._range_pending:
@@ -1263,10 +1290,7 @@ class GraphPanel(QWidget):
             gaps = series.gaps()
             curve = pg.PlotDataItem(stepMode="right", pen=pg.mkPen(color, width=self._line_width))
             plot.addItem(curve)
-            dashed = None
-            if len(gaps):
-                dashed = pg.PlotDataItem(pen=pg.mkPen(color, width=self._line_width, style=Qt.PenStyle.DashLine))
-                plot.addItem(dashed)
+            dashed = self._dashed_item(plot, color) if len(gaps) else None
             markers = pg.PlotDataItem(pen=None, symbol="s", symbolSize=self._symbol_size(),
                                       symbolPen=None, symbolBrush=color)
             plot.addItem(markers)
@@ -1276,7 +1300,25 @@ class GraphPanel(QWidget):
     def _symbol_size(self) -> int:
         return 3 + 2 * self._line_width
 
-    def _refresh_lanes(self, *_args) -> None:
+    @contextmanager
+    def deferred_refresh(self) -> Iterator[None]:
+        """Draw the lanes once, at the end, for changes that each ask for it (a new range, then new samples)."""
+        self._deferred += 1
+        try:
+            yield
+        finally:
+            self._deferred -= 1
+            if not self._deferred and self._refresh_wanted:
+                self._refresh_wanted = False
+                self._refresh_lanes()
+
+    def _request_refresh(self) -> None:
+        if self._deferred:
+            self._refresh_wanted = True
+        else:
+            self._refresh_lanes()
+
+    def _refresh_lanes(self) -> None:
         """Hand every lane the part of its series that is on screen.
 
         Markers come only while :func:`samples_fit` says they stay apart.
@@ -1317,17 +1359,20 @@ class GraphPanel(QWidget):
         units = list(dict.fromkeys(series.unit for series in series_list if series.unit))
         if len(units) > 1:
             tip += "\n" + self._binder.tr("Different units in one lane: {units}", units=", ".join(units))
-        axis.setToolTip(tip)
         if len(view.members) == 1:
             entry, series = view.members[0]
             color = self._curve_color(entry)
             enum = (series.choices, series.scale, series.offset) if _table_covers(series) else None
-            axis.configure([(series.ref.signal, color)], color, color, enum, self._theme.plot_fg,
-                           _extremes(series), unit=series.unit)
+            shown = ([(series.ref.signal, color)], color, color, enum, self._theme.plot_fg, _extremes(series),
+                     series.unit)
         else:
             parts = [(series.ref.signal, self._curve_color(entry)) for entry, series in view.members]
             extremes = [value for _entry, series in view.members for value in _extremes(series)]
-            axis.configure(parts, self._theme.plot_fg, self._theme.plot_fg, None, extremes=extremes)
+            shown = (parts, self._theme.plot_fg, self._theme.plot_fg, None, None, extremes, "")
+        if view.label != (tip, shown):
+            view.label = (tip, shown)
+            axis.setToolTip(tip)
+            axis.configure(*shown)
 
     def _equalize_axes(self) -> None:
         """Give every lane's axis the same width, the widest any needs: the lanes' time axes then line up."""
@@ -1390,7 +1435,7 @@ class GraphPanel(QWidget):
     def _resized(self) -> None:
         self.hide_cursor_label()
         self._sync_bar()
-        self._refresh_lanes()
+        self._request_refresh()
 
     def _sync_bar(self) -> None:
         """The strip shows the lanes' time range over the lanes' plot area (see :class:`MarkerBar`)."""
