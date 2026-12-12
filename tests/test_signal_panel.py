@@ -15,6 +15,7 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from can_toolbox.canlog.refs import SignalRef  # noqa: E402
 from can_toolbox.canlog.signals import SignalSeries  # noqa: E402
+from can_toolbox.ui import theme as app_theme  # noqa: E402
 from can_toolbox.ui.graphics import refs_from_mime, refs_to_mime  # noqa: E402
 from can_toolbox.ui.logview.signal_panel import SignalPanel  # noqa: E402
 from can_toolbox.ui.logview.signal_set import SignalSet  # noqa: E402
@@ -589,3 +590,85 @@ def test_the_panel_menu_copies_names_or_whole_rows(panel, signals):
     assert [row[0] for row in rows] == ["Rpm", "Code"] and all(len(row) == len(shown) for row in rows)
     assert rows[0][1:] == [panel.model.data(panel.model.index_of(rpm).siblingAtColumn(column)) or ""
                            for column in shown[1:]]
+
+
+# -- column widths -------------------------------------------------------------------
+
+
+def _shown_panel(app, panel, signals, width: int):
+    ref = SignalRef(1, 0x100, "Engine", "A_very_long_signal_name_that_never_fits_in_the_column")
+    signals.add(ref)
+    signals.add(RPM)
+    series = {ref: _series(ref, [0.0, 1.0], [123456.0, 654321.0]), RPM: _series(RPM, [0.0, 1.0], [800.0, 900.0])}
+    panel.resize(width, 300)
+    panel.show()
+    panel.set_view_state(series.get, None, (0.0, 1.0), True, (0.0, 1.0))
+    app.processEvents()
+    return ref
+
+
+def _right_edge(panel, column: int) -> int:
+    header = panel.view.header()
+    return header.sectionViewportPosition(column) + header.sectionSize(column)
+
+
+def test_value_columns_stay_in_view_at_the_minimum_width(app, panel, signals):
+    _shown_panel(app, panel, signals, 260)
+    viewport = panel.view.viewport().width()
+    assert not panel.view.horizontalScrollBar().isVisible()
+    assert panel.view.header().length() <= viewport
+    for column in (1, 3):  # Value and Value2
+        assert 0 < panel.view.header().sectionSize(column) and _right_edge(panel, column) <= viewport
+        assert panel.view.header().sectionSize(column) >= 40
+
+
+def test_the_name_takes_the_free_width(app, panel, signals):
+    _shown_panel(app, panel, signals, 700)
+    header = panel.view.header()
+    assert header.length() == panel.view.viewport().width()
+    assert header.sectionSize(0) > 200
+    panel.resize(500, 300)
+    app.processEvents()
+    assert header.length() == panel.view.viewport().width()
+
+
+def test_a_name_width_the_user_dragged_wins_and_is_saved(app, signals, tmp_path):
+    settings = QSettings(str(tmp_path / "widths.ini"), QSettings.Format.IniFormat)
+    first = SignalPanel(signals, TextBinder("en"), settings)
+    _shown_panel(app, first, signals, 600)
+    first.view.header().resizeSection(0, 150)  # as a drag does
+    first.resize(640, 300)
+    first.refresh_values()
+    app.processEvents()
+    assert first.view.header().sectionSize(0) == 150
+    second = SignalPanel(SignalSet(), TextBinder("en"), settings)
+    second.resize(700, 300)
+    second.show()
+    app.processEvents()
+    assert second.view.header().sectionSize(0) == 150
+    for widget in (first, second):
+        widget.deleteLater()
+    app.processEvents()
+
+
+def test_a_value_is_in_the_tooltip_and_numbers_sit_right_in_the_mono_font(app, panel, signals):
+    ref = _shown_panel(app, panel, signals, 260)
+    index = panel.model.index_of(signals.entry_for(ref)).siblingAtColumn(1)
+    tip = panel.model.data(index, Qt.ItemDataRole.ToolTipRole)
+    assert "123456" in tip and ref.signal in tip
+    name_tip = panel.model.data(index.siblingAtColumn(0), Qt.ItemDataRole.ToolTipRole)
+    assert ref.signal in name_tip
+    assert Qt.AlignmentFlag(panel.model.data(index, Qt.ItemDataRole.TextAlignmentRole)) & Qt.AlignmentFlag.AlignRight
+    assert panel.model.data(index, Qt.ItemDataRole.FontRole).family() == app_theme.mono_font().family()
+
+
+def test_long_values_leave_the_name_readable(app, panel, signals):
+    signals.add(RPM)
+    panel.resize(260, 300)
+    panel.show()
+    series = {RPM: _series(RPM, [0.0, 1.0], [876.75, 3427.5], "rpm")}
+    panel.set_view_state(series.get, None, (0.0, 1.0), False, (0.0, 1.0))
+    app.processEvents()
+    header = panel.view.header()
+    assert header.sectionSize(0) >= 90  # the indentation and the check box take a third of it
+    assert header.length() <= panel.view.viewport().width()
