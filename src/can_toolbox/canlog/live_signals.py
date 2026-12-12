@@ -2,35 +2,51 @@
 
 A finished log decodes a message once, over all its frames. A capture grows, so this source decodes only the
 newest part of it: ``window_ns`` back from the last frame, which is what the graph shows while it follows the
-capture. The cost of a decode is the width of the window, not the length of the capture. After Stop the capture's
-BLF is opened as a normal log and every signal is decoded over all of it.
+capture. What was decoded is kept per message and channel: a refresh decodes the frames that arrived since and drops
+those that left the window, so it costs what is new, not the width of the window. The result equals
+:func:`~can_toolbox.canlog.signals.decode_window` over the window. A changed DBC, or a window that moved back (a late
+frame as the newest one), decodes the window again. After Stop the capture's BLF is opened as a normal log and every
+signal is decoded over all of it.
 """
 
 from __future__ import annotations
 
 import math
+from dataclasses import dataclass, field
 
 import numpy as np
 
-from can_toolbox.canlog.decode import MessageCodec, message_key
+from can_toolbox.canlog.decode import MessageCodec, keys_of, message_key
 from can_toolbox.canlog.refs import BUS_KEY, SignalRef
 from can_toolbox.canlog.signals import (
     CatalogEntry,
     SignalSeries,
     SignalSource,
     _build_series,
-    decode_window,
     matching_channels,
 )
 from can_toolbox.canlog.text import clean_comment
 
 WINDOW_NS = 120 * 10**9  # decoded back from the newest frame
+_NOTHING = (np.zeros(0, np.int64), np.zeros(0))  # (rows, values) of a signal with no sample
+
+
+@dataclass
+class _Decoded:
+    """What one message on one channel decoded to: every frame of it before ``done`` that is inside the window."""
+
+    codec: MessageCodec
+    done: int  # frames of the capture looked at so far
+    floor_row: int  # the window's first row and time when last trimmed: nothing before them is kept
+    floor_low: int
+    signals: dict[str, tuple[np.ndarray, np.ndarray]] = field(default_factory=dict)
 
 
 class LiveSignalSource(SignalSource):
     def __init__(self, view, bitrates: dict | None = None, window_ns: int = WINDOW_NS) -> None:
         super().__init__(view, bitrates)
         self.window_ns = int(window_ns)
+        self._cache: dict[tuple[int, int], _Decoded] = {}  # (message key, channel)
 
     def catalog(self) -> list[CatalogEntry]:
         """The DBC messages seen on the bus so far, by channel and ID (no bus load: that needs the whole log)."""
@@ -87,14 +103,40 @@ class LiveSignalSource(SignalSource):
     def series_for(self, refs) -> dict[SignalRef, SignalSeries]:
         """A series (possibly empty) for each of ``refs`` that the DBC can decode, over the newest window."""
         refs = list(refs)
+        view = self.view
+        times = view.frames.time_ns
         end = self.newest_ns()
+        low = end - self.window_ns
+        # The same rows of the capture as decode_window takes (late frames keep the order not quite monotonic).
+        first = int(np.searchsorted(view.order_times, low, side="left"))
+        last = max(first, int(np.searchsorted(view.order_times, end, side="right")))
         seen = self._seen_channels() if any(ref.follows for ref in refs) else {}
         channels = {ref: self.channels_of(ref, seen) for ref in refs if ref.follows}
-        found = decode_window(self.view, refs, end - self.window_ns, end, channels)
+        wanted: dict[SignalRef, tuple[tuple[int, int], tuple[int, ...]]] = {}
+        codecs: dict[tuple[int, int], MessageCodec] = {}
+        for ref in refs:
+            if ref.key == BUS_KEY:
+                continue
+            on = channels[ref] if ref.follows else (ref.channel,)
+            if not on:
+                continue
+            codec = view.database.codec(ref.key, on[0])
+            if codec is None or codec.name != ref.message:
+                continue
+            if ref.signal not in {signal.name for signal in codec.message.signals}:
+                continue
+            wanted[ref] = ((ref.key, on[0]), on)
+            codecs[(ref.key, on[0])] = codec
+        self._update(codecs, first, low)
         result = {}
         for ref in refs:
-            if ref in found:
-                result[ref] = found[ref]
+            if ref in wanted:
+                cache_key, on = wanted[ref]
+                codec = codecs[cache_key]
+                rows, values = self._cache[cache_key].signals.get(ref.signal, _NOTHING)
+                stamps = times[rows]
+                shown = (rows < last) & (stamps <= end)
+                result[ref] = _build_series(ref, codec, (stamps[shown] - view.origin_ns) / 1e9, values[shown], on)
                 continue
             if ref.key == BUS_KEY or not self.has_signal(ref):
                 continue
@@ -102,7 +144,42 @@ class LiveSignalSource(SignalSource):
             codec = self._codec_of(ref, on)
             if codec is not None:
                 result[ref] = _build_series(ref, codec, np.zeros(0), np.zeros(0), on)
+        # A message nobody asks for any more is dropped once everything kept of it has left the window.
+        for cache_key in [key for key, entry in self._cache.items() if entry.done <= first and key not in codecs]:
+            del self._cache[cache_key]
         return result
+
+    def _update(self, codecs: dict[tuple[int, int], MessageCodec], first: int, low: int) -> None:
+        """Bring the kept decode of each (key, channel) up to the newest frame, for the window that starts at row
+        ``first`` and time ``low``."""
+        frames = self.view.frames
+        count = len(frames)
+        starts = {}
+        for cache_key, codec in codecs.items():
+            entry = self._cache.get(cache_key)
+            if entry is None or entry.codec is not codec or first < entry.floor_row or low < entry.floor_low:
+                entry = self._cache[cache_key] = _Decoded(codec, first, first, low)
+            starts[cache_key] = max(entry.done, first)
+        if not starts:
+            return
+        origin = min(starts.values())
+        keys = keys_of(frames.arbitration_id[origin:count], frames.flags[origin:count])
+        channels = frames.channel[origin:count]
+        recent = frames.time_ns[origin:count] >= low
+        for cache_key, start in starts.items():
+            key, channel = cache_key
+            entry = self._cache[cache_key]
+            skip = start - origin
+            rows = start + np.flatnonzero((keys[skip:] == key) & (channels[skip:] == channel) & recent[skip:])
+            added = entry.codec.decode(frames, rows) if len(rows) else {}
+            signals = {}
+            for name in entry.signals.keys() | added.keys():
+                old_rows, old_values = entry.signals.get(name, _NOTHING)
+                keep = (old_rows >= first) & (frames.time_ns[old_rows] >= low)
+                new_rows, new_values = added.get(name, _NOTHING)
+                signals[name] = (np.concatenate((old_rows[keep], new_rows)),
+                                 np.concatenate((old_values[keep], new_values)))
+            entry.signals, entry.done, entry.floor_row, entry.floor_low = signals, count, first, low
 
     def _codec_of(self, ref: SignalRef, channels: tuple[int, ...]):
         """The codec of ``ref`` on its first channel, or (a following ref not seen yet) from any DBC that has it."""
