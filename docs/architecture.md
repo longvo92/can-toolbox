@@ -14,7 +14,7 @@ CAN Toolbox is a GUI-only PySide6 app. The application window is the log viewer;
 | `canlog/signals.py` | `SignalSource`: catalog of decodable messages per channel and cached per-message decode into `SignalSeries` (time, values, unit, value table) |
 | `canlog/live_view.py` | `LiveView(LogView)`: `extend(snapshot)` works on the new frames only (pair codes, names, filter, per-message statistics, newest frame per message, bits per channel); `signals.decode_window` decodes only a time window while following |
 | `canlog/live.py` | Live capture (Qt-free, python-can imported inside functions): `HardwareConfig` (hardware channel to CAN n, Vector/PCAN/virtual, listen-only by default) with `bus_kwargs` and `detect_channels`, `LiveBuffer` (append-only `FrameTable` read through zero-copy snapshots) and `Capture` (one thread per bus, 50 ms reorder window, PCAN boot-time anchoring, frames to the buffer and to a streaming `BlfWriter`) |
-| `canlog/live_view.py`, `canlog/live_signals.py` | `LiveView` (a `LogView` grown in place by each snapshot: message statistics, newest frame per message and per-channel counters kept incrementally) and `LiveSignalSource` (decodes only the newest 120 s) with `live_channel_statistics`. `ui/logview/measurement_control.py` runs one online measurement: a 66 ms timer takes the capture snapshot, grows the view and appends to the trace; the graph, statistics and status line follow at 5 Hz, 1 Hz and per tick. Stop finalizes the BLF and opens it as a normal log |
+| `canlog/live_view.py`, `canlog/live_signals.py` | `LiveView` (a `LogView` grown in place by each snapshot: message statistics, newest frame per message and per-channel counters kept incrementally) and `LiveSignalSource` (keeps what it decoded of the newest 120 s and decodes only the frames that arrived since) with `live_channel_statistics`. `ui/logview/measurement_control.py` runs one online measurement: a single-shot timer takes the capture snapshot, grows the view and appends to the trace; the graph, statistics and status line follow at about 5 Hz, 1 Hz and per tick. The next tick is planned from a low priority event behind the repaints, `max(66 ms, cost of the last tick)` later, so at most half of the time goes into refreshing. Stop finalizes the BLF and opens it as a normal log |
 | `canlog/export.py`, `blf_writer.py` | `select_rows`/`cut_table` (time range, trace filter, time base), `export_table` per format and `run_export` for one `ExportJob`: BLF (own writer, `BlfWriter`, which also streams batches for a live capture), ASC/MF4 (python-can), CSV, MAT frames, and MAT signals / Simulink Dataset through `blf_mat`; `frame_fields` is the shared `Frames` MAT layout |
 | `canlog/workspace.py`, `refs.py` | Versioned JSON workspace (paths relative to the file) and the light `SignalRef` shared with the GUI; a ref with `AUTO_CHANNEL` follows its message and `signals.matching_channels` resolves its channel at decode time |
 | `canlog/database.py`, `view.py` | Per-channel DBC lookup and single-frame display decode; `LogView`: time order, filters, find, fixed-position rows and statistics |
@@ -90,6 +90,17 @@ python scripts/evaluate_pairing.py --benchmark
 ```
 
 `-m gui` selects the Qt tab tests. The smoke script compares the bundled examples and converts a synthesized BLF to MAT three ways; it never launches MATLAB. Dataset tests mock MATLAB, so a Dataset export still needs a manual run against a licensed MATLAB. The pairing benchmark is synthetic and does not claim production-data accuracy or machine-independent timing.
+
+## Speed budgets
+
+`tests/perf_budgets.json` holds the limits, each with a value for the owner's PC and one for CI (`<name>_ci`, used when `CI` is set); `tests/budgets.py` reads it and fails on a missing or invalid entry. Only the owner changes them: `.claude/hooks/guard_paths.py` denies edits, and the `perf-budget-lock` workflow fails a PR that changes the file without the label `perf-budget-approved`.
+
+- `tests/test_perf.py` times the inside of the online measurement's ticks (no painting) with `tests/live_fake.py`: a window on a fake capture of 400 messages, 20 plotted signals, 500 new frames a tick. `live_second_ms` is 15 ticks, `live_tick_max_ms` the slowest kind of tick.
+- `python scripts/bench_load.py --frames 1000000 --expand --busload --check` holds the log load path to its targets (exit 1 missed, 2 not measured); `--live --check` does the same for the measurement and prints paint times too.
+- CI runs both in the `app` job; a skipped performance test fails it.
+- The numbers come from a synthetic load, not from Vector or PCAN hardware, and vary with the machine.
+
+`ui/watchdog.py` records a UI thread that stops answering for more than 200 ms in `%LOCALAPPDATA%\CAN Toolbox\ui-stalls.log` (stack as file, line and function; 256 KB, then `.1`). Only `ui/app.py` turns it on; opening or closing hardware may appear in it.
 
 ## Build and release
 

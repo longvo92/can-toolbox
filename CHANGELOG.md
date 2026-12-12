@@ -10,6 +10,14 @@ for the procedure.
 
 ## [Unreleased]
 
+### Changed
+
+- **The online measurement stays responsive with many signals and messages.** Redrawing the graph and the Statistics tables costs much less, and when a screen is slow to draw, the display updates less often instead of lagging behind clicks. No frame is lost.
+
+### Added
+
+- **A freeze of the window is recorded** in `%LOCALAPPDATA%\CAN Toolbox\ui-stalls.log` (code locations only, no log or signal names).
+
 ## [2.12.0] - 2026-12-12
 
 ### Changed

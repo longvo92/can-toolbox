@@ -14,7 +14,12 @@ GUI-only Windows desktop app shipped as one PyInstaller exe. The window is a CAN
 - Environment: `PYTHONPATH=src` and `QT_QPA_PLATFORM=offscreen` (tests must import the working tree, not an installed copy).
 - Test: `python -m pytest -q` (`-m gui` / `-m "not gui"` split the Qt tests). Lint: `python -m ruff check .`
 - Smoke: `python scripts/smoke.py` (headless compare and BLF stages; `--gui` also opens the window offscreen).
+- Speed: `python scripts/bench_load.py --live` (online measurement, per tick), `python scripts/bench_load.py --frames 1000000 --expand --busload --check` (targets; exit 1 missed, 2 not measured). `tests/test_perf.py` checks the budgets.
 - Build: `python scripts/build.py` (exe only). Release gate: `python scripts/release_check.py <X.Y.Z> --notes <file>`.
+
+## Speed
+- A speed fix comes with a test that fails on the old code (work counts are best: they do not depend on the machine).
+- The budgets in `tests/perf_budgets.json` are the owner's: an agent never raises them or works around the lock (no `perf-budget-approved` label, no shell edit). Fix the cause; if it cannot be fixed, say so.
 
 ## Invariants
 - The app is GUI-only: no CLI entry point. `canlog/`, `dbc_compare/` and `blf_mat/` import no GUI framework (`tests/test_engine_is_qt_free.py`).
