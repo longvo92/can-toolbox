@@ -332,3 +332,19 @@ def test_no_tick_is_planned_after_stop(online, monkeypatch):
     for _ in range(3):
         QApplication.processEvents()
     assert not measurement._timer.isActive()
+
+
+def test_a_tick_that_raises_still_plans_the_next_one(online, monkeypatch):
+    window, _, _ = online
+    measurement = _paced(window, _Clock())
+
+    def broken(status):
+        raise RuntimeError("the status line")
+
+    monkeypatch.setattr(measurement, "_status", broken)
+    with pytest.raises(RuntimeError):
+        measurement._run()
+    for _ in range(3):
+        QApplication.processEvents()
+    assert measurement._timer.isActive()
+    window.stop_measurement()

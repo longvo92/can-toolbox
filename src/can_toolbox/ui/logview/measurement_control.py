@@ -212,10 +212,13 @@ class OnlineMeasurement(QObject):
         capture, started = self.capture, self._clock()
         if capture is None:
             return
-        self._tick()
-        # Two hops: the plots ask for their repaint from an event of their own, and a repaint is a low priority event.
-        QTimer.singleShot(0, self, lambda: QCoreApplication.postEvent(
-            self, _Painted(capture, started), Qt.EventPriority.LowEventPriority.value))
+        try:
+            self._tick()
+        finally:  # even a tick that raised: the timer fires once, so nothing else would plan the next one
+            # Two hops: the plots ask for their repaint from an event of their own, and a repaint is a low priority
+            # event.
+            QTimer.singleShot(0, self, lambda: QCoreApplication.postEvent(
+                self, _Painted(capture, started), Qt.EventPriority.LowEventPriority.value))
 
     def customEvent(self, event) -> None:
         if event.type() == _Painted.TYPE:
