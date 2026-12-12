@@ -10,8 +10,8 @@ import pytest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 pytest.importorskip("PySide6.QtCore")
-from PySide6.QtCore import QModelIndex, QPoint, Qt  # noqa: E402
-from PySide6.QtGui import QColor, QImage  # noqa: E402
+from PySide6.QtCore import QEvent, QItemSelectionModel, QModelIndex, QObject, QPoint, QRect, Qt  # noqa: E402
+from PySide6.QtGui import QColor, QImage, QRegion  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from can_toolbox.canlog.markers import Marker  # noqa: E402
@@ -242,3 +242,34 @@ def test_the_model_has_no_import_in_what_runs_per_cell():
         source = inspect.getsource(getattr(TraceModel, name))
         assert "import " not in source.replace("important", ""), name
     assert QModelIndex  # the module imports Qt once, at the top
+
+
+class _Painted(QObject):
+    """The region of every repaint of a widget."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.region = QRegion()
+
+    def eventFilter(self, _watched, event) -> bool:
+        if event.type() == QEvent.Type.Paint:
+            self.region = self.region.united(event.region())
+        return False
+
+
+def test_moving_the_current_row_repaints_both_rows_across(app, database):  # noqa: F811
+    view = rich_view(database)
+    model = CountingModel()
+    model.set_rows(view, view.rows)
+    trace = shown(app, model)
+    trace.setCurrentIndex(model.index(1, 0))
+    app.processEvents()
+    painted = _Painted()
+    trace.viewport().installEventFilter(painted)
+    trace.selectionModel().setCurrentIndex(model.index(5, 0), QItemSelectionModel.SelectionFlag.NoUpdate)
+    app.processEvents()
+    for row in (1, 5):
+        across = QRect(0, trace.rowViewportPosition(row), trace.viewport().width(), trace.rowHeight(row))
+        assert QRegion(across).subtracted(painted.region).isEmpty(), row
+    trace.viewport().removeEventFilter(painted)
+    close(app, trace)

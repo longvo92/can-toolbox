@@ -243,6 +243,14 @@ class TraceView(QTableView):
                              self.rowHeight(current.row()) - 1)
         painter.end()
 
+    def currentChanged(self, current, previous) -> None:
+        super().currentChanged(current, previous)
+        # Qt repaints the two current cells only; the focus frame runs round the whole row.
+        for index in (previous, current):
+            if index.isValid():
+                row = index.row()
+                self.viewport().update(0, self.rowViewportPosition(row), self.viewport().width(), self.rowHeight(row))
+
     def focusInEvent(self, event) -> None:
         super().focusInEvent(event)
         self.viewport().update()
