@@ -12,7 +12,7 @@ from collections import OrderedDict
 
 import numpy as np
 from PySide6.QtCore import QAbstractTableModel, QModelIndex, Qt, Signal
-from PySide6.QtGui import QColor, QFontDatabase
+from PySide6.QtGui import QColor
 
 from can_toolbox.canlog.workspace import TraceDisplay
 from can_toolbox.ui import theme as app_theme
@@ -86,7 +86,7 @@ class TraceModel(QAbstractTableModel):
         self.headers = list(COLUMNS)
         # Names of the measurement sources, indexed like ``LogView.source_of``.
         self.source_names: list[str] = []
-        self._mono = QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont)
+        self._mono = app_theme.mono_font()
         self._layout = TraceLayout()
         # Decoded signals of the rows shown lately (least recently used first), at most DECODE_CACHE.
         self._decoded: OrderedDict[int, list] = OrderedDict()

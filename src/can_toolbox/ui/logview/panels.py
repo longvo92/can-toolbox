@@ -365,8 +365,7 @@ def build_trace_view(model) -> TraceView:
     vertical.hide()
     vertical.setSectionResizeMode(QHeaderView.ResizeMode.Fixed)  # millions of rows: never measure them
     vertical.setMinimumSectionSize(1)
-    vertical.setDefaultSectionSize(max(trace.fontMetrics().height(),
-                                       QFontMetrics(model.mono_font()).height()) + 2)
+    vertical.setDefaultSectionSize(app_theme.row_height())
     header = trace.horizontalHeader()
     # The data column takes the width that is left; the Source column, when shown, sits after it.
     header.setStretchLastSection(False)

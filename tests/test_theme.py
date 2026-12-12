@@ -76,7 +76,9 @@ def test_text_stays_readable_in_both_themes(theme):
         ("text", "alternate", 4.5),
         ("text", "accent_soft", 4.5), ("accent_text", "accent", 4.5), ("link", "surface", 4.0),
         ("text", "dock_title", 4.5), ("plot_fg", "plot_bg", 4.5), ("chevron", "surface", 3.0),
-        ("text", "group_row", 4.5),
+        ("text", "group_row", 4.5), ("muted", "surface", 4.5), ("accent_text", "accent_hover", 4.5),
+        # The toolbar's Stop button is filled with the error colour.
+        ("error_text", "error", 4.5), ("error_text", "error_hover", 4.5),
     ):
         ratio = contrast(getattr(theme, token), getattr(theme, background))
         assert ratio >= minimum, f"{theme.name}: {token} on {background} is {ratio:.2f}:1"
@@ -89,6 +91,24 @@ def test_hints_selection_and_disabled_fields_stay_readable(theme):
     ):
         ratio = contrast(getattr(theme, token), getattr(theme, background))
         assert ratio >= minimum, f"{theme.name}: {token} on {background} is {ratio:.2f}:1"
+
+
+def test_the_mono_font_is_the_first_installed_family(app, monkeypatch):
+    """Cascadia Mono, then Consolas, then Qt's own fixed font: picked by what is installed."""
+    from PySide6.QtGui import QFontDatabase
+
+    for installed, expected in (
+        (["Arial", "Consolas", "Cascadia Mono"], "Cascadia Mono"),
+        (["Arial", "Consolas"], "Consolas"),
+        (["Arial"], QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont).family()),
+    ):
+        monkeypatch.setattr(app_theme, "_installed_families", lambda installed=installed: installed)
+        assert app_theme.mono_font().family() == expected
+
+
+def test_the_stylesheet_asks_for_the_ui_font_first(app):
+    sheet = app_theme.stylesheet(app_theme.LIGHT)
+    assert "font-family: 'Segoe UI Variable Text', 'Segoe UI'" in sheet
 
 
 def test_dark_fields_and_buttons_are_outlined_against_the_surface_and_the_window():

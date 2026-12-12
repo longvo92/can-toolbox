@@ -5,7 +5,6 @@ from __future__ import annotations
 import datetime
 
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QFontDatabase
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QGridLayout,
@@ -19,6 +18,7 @@ from PySide6.QtWidgets import (
 )
 
 from can_toolbox.canlog.detail import FrameDetail
+from can_toolbox.ui import theme as app_theme
 from can_toolbox.ui.logview.trace import number_text
 
 SIGNAL_COLUMNS = ("Name", "Value", "Raw", "Unit", "Comment")
@@ -56,7 +56,7 @@ class DetailPanel(QWidget):
         super().__init__(parent)
         self.setObjectName("detailPanel")
         self._binder = binder
-        self._mono = QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont)
+        self._mono = app_theme.mono_font()
         self._frame: tuple | None = None   # (detail, source name, display)
         self._marker: tuple | None = None  # (marker, seconds, absolute)
         self.placeholder = QLabel()

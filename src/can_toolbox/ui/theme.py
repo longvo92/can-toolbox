@@ -9,12 +9,17 @@ from pathlib import Path
 from string import Template
 
 from PySide6.QtCore import QObject, Qt, Signal
-from PySide6.QtGui import QColor, QIcon, QPalette
+from PySide6.QtGui import QColor, QFont, QFontDatabase, QFontMetrics, QIcon, QPalette
 from PySide6.QtWidgets import QApplication
 
 from can_toolbox.app_paths import resource_path
 
 MODES = ("system", "light", "dark")
+# The first installed family wins; the sizes are 9 / 10 / 12 pt plus the title.
+UI_FAMILIES = ("Segoe UI Variable Text", "Segoe UI")
+MONO_FAMILIES = ("Cascadia Mono", "Consolas")
+UI_POINT_SIZE = 10
+MONO_POINT_SIZE = 9
 
 
 @dataclass(frozen=True)
@@ -58,6 +63,9 @@ class Theme:
     accent_disabled: str
     accent_text: str
     error: str
+    # The toolbar's Stop button: filled with the error colour, and the text on it.
+    error_hover: str
+    error_text: str
     # Notices that need a look but stop nothing, such as logs that overlap in time.
     warning: str
     check_disabled: str
@@ -87,52 +95,54 @@ class Theme:
 
 LIGHT = Theme(
     name="light",
-    # Instrument-tool greys: a flat window, toolbars one shade down, plots white.
-    window="#f0f0f0",
+    # One calm background, few lines: the chrome shares the window colour and the data sits on the surface.
+    window="#f7f7f8",
     surface="#ffffff",
-    text="#1b1b1b",
-    heading="#141414",
-    muted="#616161",
-    muted_strong="#474747",
-    subtle="#303030",
-    border="#c8c8c8",
-    control_border="#c8c8c8",
-    placeholder="#6b6b6b",
-    border_soft="#dcdcdc",
-    selection="#cde3fb",
-    hover="#e6e6e6",
-    pressed="#d8d8d8",
-    chrome="#e4e4e4",
-    dock_title="#dedede",
-    track="#dcdcdc",
-    grid_line="#e2e2e2",
-    scroll="#c0c0c0",
-    scroll_hover="#9a9a9a",
-    disabled_text="#9b9b9b",
-    disabled_soft="#6b6b6b",
-    disabled_bg="#ebebeb",
-    field_disabled_bg="#f2f2f2",
-    field_disabled_border="#dcdcdc",
-    accent="#0a66c2",
-    accent_hover="#0b5cab",
-    accent_pressed="#094e92",
-    accent_soft="#dbeafe",
-    accent_tint="#eff6ff",
-    accent_strong="#0a66c2",
-    accent_disabled="#9dc2e8",
+    text="#1a1b1e",
+    heading="#111214",
+    muted="#62666d",
+    muted_strong="#4a4d54",
+    subtle="#33363b",
+    border="#e1e2e6",
+    control_border="#868a93",
+    placeholder="#656971",
+    border_soft="#ebecef",
+    selection="#dfe1fb",
+    hover="#efeff2",
+    pressed="#e4e5ea",
+    chrome="#f7f7f8",
+    dock_title="#f7f7f8",
+    track="#e4e5ea",
+    grid_line="#eeeff2",
+    scroll="#c9cbd1",
+    scroll_hover="#a3a6ae",
+    disabled_text="#9a9da5",
+    disabled_soft="#676a72",
+    disabled_bg="#f1f1f4",
+    field_disabled_bg="#f4f4f6",
+    field_disabled_border="#e1e2e6",
+    accent="#4f56c9",
+    accent_hover="#434ab8",
+    accent_pressed="#383fa3",
+    accent_soft="#e7e8fb",
+    accent_tint="#f3f3fd",
+    accent_strong="#4f56c9",
+    accent_disabled="#b4b7e6",
     accent_text="#ffffff",
     error="#b3261e",
-    warning="#8a5a00",
+    error_hover="#9a1f18",
+    error_text="#ffffff",
+    warning="#855600",
     check_disabled="#9b9b9b",
     chevron="#3c3c3c",
-    alternate="#f7f7f7",
-    group_row="#c6d4ec",
-    link="#0a5ab0",
+    alternate="#fafafb",
+    group_row="#eeeff5",
+    link="#434ab8",
     code_bg="#f0f0f0",
     plot_bg="#ffffff",
-    plot_fg="#1b1b1b",
-    cursor_primary="#111111",
-    cursor_secondary="#c25708",
+    plot_fg="#4a4d54",
+    cursor_primary="#1a1b1e",
+    cursor_secondary="#b85208",
     marker="#8e24aa",
     marker_row="#efdcf5",
     diff_bg="#ffe08a",
@@ -143,55 +153,57 @@ LIGHT = Theme(
 
 DARK = Theme(
     name="dark",
-    # Editor greys: #1e1e1e for the work surface, panels and strips above it.
-    window="#1e1e1e",
-    surface="#252526",
-    text="#e4e4e4",
-    heading="#f5f5f5",
-    muted="#9d9d9d",
-    muted_strong="#bdbdbd",
-    subtle="#d0d0d0",
-    border="#3c3c3c",
-    control_border="#757575",
-    placeholder="#a6a6a6",
-    border_soft="#333333",
-    selection="#264f78",
-    hover="#2d2d2d",
-    pressed="#37373d",
-    chrome="#2d2d2d",
-    dock_title="#333333",
-    track="#3c3c3c",
-    grid_line="#313131",
-    scroll="#4a4a4a",
-    scroll_hover="#5f5f5f",
-    disabled_text="#6b6b6b",
-    disabled_soft="#8c8c8c",
-    disabled_bg="#2a2a2a",
-    field_disabled_bg="#262626",
-    field_disabled_border="#3c3c3c",
-    accent="#3794ff",
-    accent_hover="#5aa7ff",
-    accent_pressed="#2b7fe0",
-    accent_soft="#223a56",
-    accent_tint="#1c3048",
-    accent_strong="#3794ff",
-    accent_disabled="#2f5a86",
-    accent_text="#0b1118",
+    # One calm background, few lines: the chrome shares the window colour and the data sits on the surface.
+    window="#101113",
+    surface="#17181b",
+    text="#e8e9ec",
+    heading="#f6f7f8",
+    muted="#9a9ea7",
+    muted_strong="#b6bac2",
+    subtle="#d0d3d9",
+    border="#2a2c31",
+    control_border="#6c7079",
+    placeholder="#9a9ea7",
+    border_soft="#222428",
+    selection="#33366b",
+    hover="#1f2125",
+    pressed="#292b31",
+    chrome="#101113",
+    dock_title="#101113",
+    track="#292b31",
+    grid_line="#202226",
+    scroll="#3a3d44",
+    scroll_hover="#555962",
+    disabled_text="#62666f",
+    disabled_soft="#868a93",
+    disabled_bg="#1a1b1e",
+    field_disabled_bg="#15161a",
+    field_disabled_border="#2a2c31",
+    accent="#8b93ff",
+    accent_hover="#a0a7ff",
+    accent_pressed="#757de6",
+    accent_soft="#262847",
+    accent_tint="#1c1e33",
+    accent_strong="#8b93ff",
+    accent_disabled="#4a4f86",
+    accent_text="#101113",
     error="#f47067",
+    error_hover="#f8908a",
+    error_text="#101113",
     warning="#e3b341",
     check_disabled="#4d4d4d",
     chevron="#c0c0c0",
-    alternate="#232323",
-    group_row="#374d6b",
-    link="#6cb6ff",
+    alternate="#141518",
+    group_row="#1f2127",
+    link="#a0a7ff",
     code_bg="#2a2a2a",
-    plot_bg="#1e1e1e",
-    plot_fg="#d4d4d4",
-    cursor_primary="#f0f0f0",
+    plot_bg="#101113",
+    plot_fg="#b6bac2",
+    cursor_primary="#f0f1f3",
     cursor_secondary="#e0a040",
     marker="#d28cf0",
-    marker_row="#4a2b57",
-    diff_bg="#6e5300",
+    marker_row="#42264e",
+    diff_bg="#5e4700",
     grid_alpha=0.28,
     curves=("#60a5fa", "#f87171", "#4ade80", "#c084fc", "#fb923c", "#22d3ee", "#f472b6", "#a3e635",
             "#a78bfa", "#fbbf24", "#2dd4bf", "#fb7185", "#38bdf8", "#bef264", "#e879f9", "#aab6cc"),
@@ -204,13 +216,13 @@ QMainWindow, QDialog, QWidget#workspaceContent, QWidget#workspaceViewport {
     background-color: $window;
 }
 QWidget {
-    font-family: 'Segoe UI', sans-serif;
+    font-family: 'Segoe UI Variable Text', 'Segoe UI', sans-serif;
     font-size: 10pt;
     color: $text;
 }
 QLabel#appTitle {
     font-size: 17pt;
-    font-weight: 700;
+    font-weight: 600;
     color: $heading;
 }
 QLabel#appSubtitle {
@@ -220,16 +232,16 @@ QLabel#appSubtitle {
 QLabel#versionBadge {
     color: $accent;
     background: $accent_soft;
-    border-radius: 9px;
-    padding: 2px 10px;
-    font-size: 8pt;
+    border-radius: 8px;
+    padding: 0 8px;
+    font-size: 9pt;
     font-weight: 600;
 }
 QLineEdit {
     background: $surface;
     border: 1px solid $control_border;
     border-radius: 6px;
-    padding: 7px 10px;
+    padding: 4px 8px;
     selection-background-color: $selection;
 }
 QLineEdit:focus {
@@ -247,19 +259,21 @@ QPushButton {
     background: $surface;
     border: 1px solid $control_border;
     border-radius: 6px;
-    padding: 7px 16px;
+    padding: 4px 16px;
 }
 QPushButton:hover { background: $hover; }
 QPushButton:pressed { background: $pressed; }
+QPushButton:focus { border-color: $accent; }
 QPushButton:disabled { color: $disabled_text; background: $disabled_bg; }
 QToolButton {
     background: $surface;
     border: 1px solid $control_border;
     border-radius: 6px;
-    padding: 7px 24px 7px 16px;
+    padding: 4px 24px 4px 16px;
 }
 QToolButton:hover { background: $hover; }
 QToolButton:pressed, QToolButton:checked { background: $pressed; }
+QToolButton:focus { border-color: $accent; }
 QToolButton:disabled { color: $disabled_text; background: $disabled_bg; }
 QToolButton[active="true"] { border: 1px solid $accent; }
 QToolButton::menu-indicator {
@@ -268,57 +282,71 @@ QToolButton::menu-indicator {
     right: 8px;
 }
 QPushButton#linkButton {
-    border: none;
+    border: 1px solid transparent;
     background: transparent;
     color: $accent;
     padding: 0 8px;
     text-decoration: underline;
 }
 QPushButton#missingButton {
-    border: none;
+    border: 1px solid transparent;
     background: transparent;
     color: $warning;
     padding: 0 8px;
     text-decoration: underline;
 }
-QTabWidget#graphTabs QTabBar::tab {
+QPushButton#linkButton:focus, QPushButton#missingButton:focus { border-color: $accent; }
+/* Tabs of every kind are quiet: the chosen one is underlined, never marked by colour alone. */
+QTabWidget::pane {
+    border: none;
+    border-top: 1px solid $border_soft;
+}
+QTabBar {
+    background: transparent;
+}
+QTabBar::tab {
     background: transparent;
     border: none;
     border-bottom: 2px solid transparent;
-    padding: 6px 14px;
+    padding: 4px 12px;
     color: $muted_strong;
 }
-QTabWidget#graphTabs QTabBar::tab:selected {
+QTabBar::tab:selected {
     border-bottom: 2px solid $accent;
     color: $text;
+    font-weight: 600;
 }
-QTabWidget#graphTabs QTabBar::tab:hover:!selected { background: $hover; }
+QTabBar::tab:hover:!selected { background: $hover; }
+QTabBar:focus::tab:selected { border-bottom: 2px solid $text; }
 QToolButton#graphAddButton {
     background: transparent;
-    border: none;
-    border-radius: 4px;
-    padding: 2px;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    padding: 0;
 }
 QToolButton#graphAddButton:hover { background: $hover; }
 QToolButton#graphAddButton:pressed { background: $pressed; }
+QToolButton#graphAddButton:focus { border-color: $accent; }
 QToolButton#filterMenuButton { padding: 0 20px 0 8px; }
 QPushButton#compactButton {
-    padding: 6px 2px;
+    padding: 4px 0;
 }
 QPushButton#compactButton:checked {
-    background: $pressed;
+    background: $accent_soft;
     border: 1px solid $accent;
+    border-bottom: 3px solid $accent;
 }
 QPushButton#primaryButton {
     background: $accent;
-    border: none;
-    color: $surface;
+    border: 1px solid $accent;
+    color: $accent_text;
     font-weight: 600;
-    padding: 8px 22px;
+    padding: 4px 24px;
 }
-QPushButton#primaryButton:hover { background: $accent_hover; }
-QPushButton#primaryButton:pressed { background: $accent_pressed; }
-QPushButton#primaryButton:disabled { background: $accent_disabled; color: $hover; }
+QPushButton#primaryButton:hover { background: $accent_hover; border-color: $accent_hover; }
+QPushButton#primaryButton:pressed { background: $accent_pressed; border-color: $accent_pressed; }
+QPushButton#primaryButton:focus { border-color: $text; }
+QPushButton#primaryButton:disabled { background: $accent_disabled; border-color: $accent_disabled; color: $hover; }
 QGroupBox#sectionCard {
     background: $surface;
     border: 1px solid $border_soft;
@@ -329,7 +357,7 @@ QLabel#sectionTitle {
     font-weight: 600;
 }
 QCheckBox {
-    spacing: 6px;
+    spacing: 8px;
     font-weight: 400;
 }
 QCheckBox:disabled { color: $disabled_soft; }
@@ -356,22 +384,24 @@ QTextEdit#logView {
     border-radius: 8px;
     font-family: 'Cascadia Mono', 'Consolas', monospace;
     font-size: 9pt;
-    padding: 10px;
+    padding: 8px;
 }
 QTextBrowser {
     background: $surface;
     border: 1px solid $border_soft;
     border-radius: 8px;
-    padding: 10px;
+    padding: 8px;
 }
 QMenuBar {
     background: $window;
+    border: none;
 }
 QMenuBar::item {
-    padding: 6px 10px;
-    border-radius: 4px;
+    background: transparent;
+    padding: 4px 8px;
+    border-radius: 6px;
 }
-QMenuBar::item:selected { background: $accent_soft; }
+QMenuBar::item:selected { background: $hover; }
 QMenuBar::item:disabled { color: $disabled_soft; }
 QMenu {
     background: $surface;
@@ -380,33 +410,43 @@ QMenu {
     padding: 4px;
 }
 QMenu::item {
-    padding: 6px 24px;
+    padding: 4px 24px;
     border-radius: 4px;
 }
 QMenu::item:selected { background: $accent_soft; }
 QStatusBar {
-    background: $chrome;
+    background: $window;
+    border-top: 1px solid $border_soft;
     color: $muted_strong;
 }
-QTableWidget, QListWidget {
+QMainWindow::separator {
+    background: $window;
+    width: 4px;
+    height: 4px;
+}
+QMainWindow::separator:hover { background: $accent; }
+QHeaderView {
     background: $surface;
-    border: 1px solid $border_soft;
-    border-radius: 6px;
-    gridline-color: $grid_line;
+    border: none;
 }
 QHeaderView::section {
-    background: $hover;
+    background: $surface;
     border: none;
-    border-bottom: 1px solid $border;
-    padding: 6px 8px;
+    border-bottom: 1px solid $border_soft;
+    padding: 4px 8px;
     font-weight: 600;
-    color: $muted_strong;
+    color: $muted;
+}
+QTableCornerButton::section {
+    background: $surface;
+    border: none;
+    border-bottom: 1px solid $border_soft;
 }
 QComboBox {
     background: $surface;
     border: 1px solid $control_border;
     border-radius: 6px;
-    padding: 5px 28px 5px 9px;
+    padding: 4px 28px 4px 8px;
 }
 QComboBox:focus { border: 1px solid $accent; }
 QComboBox:disabled { color: $disabled_soft; background: $field_disabled_bg; }
@@ -427,50 +467,64 @@ QLabel#warningLabel {
     color: $warning;
 }
 QToolBar {
-    background: $chrome;
+    background: $window;
     border: none;
     border-bottom: 1px solid $border_soft;
-    padding: 3px 6px;
+    padding: 4px 8px;
     spacing: 4px;
 }
 QToolBar::separator {
     background: $border;
     width: 1px;
-    margin: 4px 6px;
+    margin: 4px 4px;
 }
 QToolBar QToolButton {
     background: transparent;
     border: 1px solid transparent;
-    border-radius: 4px;
+    border-radius: 6px;
     padding: 4px;
 }
-QToolBar QToolButton:hover { background: $hover; border-color: $border_soft; }
+QToolBar QToolButton:hover { background: $hover; }
 QToolBar QToolButton:pressed, QToolBar QToolButton:checked {
     background: $pressed;
-    border-color: $border;
+    border-color: $control_border;
 }
+QToolBar QToolButton:focus { border-color: $accent; }
 QToolBar QToolButton:disabled { background: transparent; }
 QToolBar QToolButton::menu-button {
     border: none;
     width: 12px;
 }
 QToolBar QToolButton::menu-indicator { right: 2px; }
+/* The main action of an online measurement: Start, or Stop while one runs. */
+QToolBar QToolButton#measureButton {
+    background: $accent;
+    border: 1px solid $accent;
+    color: $accent_text;
+    font-weight: 600;
+    padding: 4px 16px;
+}
+QToolBar QToolButton#measureButton:hover { background: $accent_hover; border-color: $accent_hover; }
+QToolBar QToolButton#measureButton:pressed { background: $accent_pressed; border-color: $accent_pressed; }
+QToolBar QToolButton#measureButton[measuring="true"] { background: $error; border-color: $error; color: $error_text; }
+QToolBar QToolButton#measureButton[measuring="true"]:hover { background: $error_hover; border-color: $error_hover; }
+QToolBar QToolButton#measureButton:focus { border-color: $text; }
+QToolBar QToolButton#measureButton:disabled { background: $disabled_bg; border-color: $disabled_bg; color: $disabled_text; }
 QDockWidget {
     titlebar-close-icon: none;
     titlebar-normal-icon: none;
 }
 QDockWidget::title {
-    background: $dock_title;
+    background: $window;
     color: $subtle;
     font-weight: 600;
-    padding: 5px 8px;
-    border-bottom: 1px solid $border;
+    padding: 4px 8px;
 }
 QPlainTextEdit {
     background: $surface;
-    border: 1px solid $border;
+    border: 1px solid $border_soft;
     border-radius: 6px;
-    padding: 6px 8px;
+    padding: 4px 8px;
     font-family: 'Cascadia Mono', 'Consolas', monospace;
     font-size: 9pt;
 }
@@ -494,10 +548,26 @@ QScrollArea#workspaceScroll QScrollBar::sub-line:vertical { height: 0; }
 QScrollArea#workspaceScroll QScrollBar::add-page:vertical,
 QScrollArea#workspaceScroll QScrollBar::sub-page:vertical { background: transparent; }
 QTableView, QTreeView, QTreeWidget, QTableWidget {
+    background: $surface;
     alternate-background-color: $alternate;
     selection-background-color: $accent_soft;
     selection-color: $text;
+    gridline-color: $grid_line;
     outline: none;
+}
+QTableView, QTreeView, QListWidget {
+    border: 1px solid $border_soft;
+    border-radius: 6px;
+}
+QListWidget { background: $surface; }
+QDockWidget QTableView, QDockWidget QTreeView, QDockWidget QListWidget {
+    border: 1px solid transparent;
+    border-radius: 0;
+}
+/* Keyboard focus is always visible. */
+QTableView:focus, QTreeView:focus, QListWidget:focus,
+QDockWidget QTableView:focus, QDockWidget QTreeView:focus, QDockWidget QListWidget:focus {
+    border: 1px solid $accent;
 }
 QTableView::item:selected, QTreeView::item:selected, QTreeWidget::item:selected,
 QTableWidget::item:selected, QListWidget::item:selected {
@@ -533,7 +603,7 @@ QToolTip {
     background: $surface;
     color: $text;
     border: 1px solid $border;
-    padding: 4px 6px;
+    padding: 4px 8px;
 }
 QMenu::separator {
     height: 1px;
@@ -542,7 +612,7 @@ QMenu::separator {
 }
 /* Radio buttons keep the Fusion indicator: it follows the palette in both themes,
    and a stylesheet one cannot draw the inner dot without an image. */
-QRadioButton { spacing: 6px; }
+QRadioButton { spacing: 8px; }
 QStatusBar::item { border: none; }
 QStatusBar QLabel { color: $subtle; }
 QDockWidget::close-button, QDockWidget::float-button {
@@ -554,6 +624,31 @@ QDockWidget::close-button, QDockWidget::float-button {
 
 
 _ASSETS: dict[tuple[str, str], Path] = {}
+
+
+def _installed_families() -> list[str]:
+    return QFontDatabase.families()
+
+
+def mono_font() -> QFont:
+    """The one fixed-pitch font of the trace, the log views and every number column."""
+    installed = _installed_families()
+    for family in MONO_FAMILIES:
+        if family in installed:
+            font = QFont(family)
+            break
+    else:
+        font = QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont)
+    font.setPointSize(MONO_POINT_SIZE)
+    return font
+
+
+def row_height() -> int:
+    """The one compact row height of tables and lists: the trace's."""
+    ui = QFont()
+    ui.setFamilies(list(UI_FAMILIES))
+    ui.setPointSize(UI_POINT_SIZE)
+    return max(QFontMetrics(ui).height(), QFontMetrics(mono_font()).height()) + 2
 
 
 def tinted_asset(name: str, color: str) -> Path | None:
@@ -611,7 +706,7 @@ QCheckBox::indicator, QListWidget::indicator, QTreeView::indicator {
     width: 15px;
     height: 15px;
     border: 1px solid $disabled_soft;
-    border-radius: 3px;
+    border-radius: 4px;
     background-color: $surface;
 }
 QCheckBox::indicator:unchecked:hover, QListWidget::indicator:unchecked:hover, QTreeView::indicator:unchecked:hover {
@@ -627,6 +722,9 @@ QCheckBox::indicator:indeterminate, QListWidget::indicator:indeterminate,
 QTreeView::indicator:indeterminate {
     border-color: $accent_strong;
     background-color: $accent_soft;
+}
+QCheckBox::indicator:focus {
+    border: 2px solid $accent;
 }
 QCheckBox::indicator:disabled, QListWidget::indicator:disabled, QTreeView::indicator:disabled {
     border-color: $check_disabled;
