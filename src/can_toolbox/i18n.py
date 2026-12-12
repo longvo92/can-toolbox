@@ -591,6 +591,7 @@ SHELL_VI = {
     "The measurement ended without a file: {path}": "Measurement kết thúc mà không có file: {path}",
     "The measurement ended without a frame: {path}": "Measurement kết thúc mà không có frame nào: {path}",
     "The measurement stopped by itself: {error}": "Measurement tự dừng: {error}",
+    "Cannot write the stall log: {error}": "Không ghi được stall log: {error}",
     "late {count}": "muộn {count}",
     "buffer full": "bộ đệm đầy",
     "Online  ·  {time}  ·  {frames} frames{extra}": "Online  ·  {time}  ·  {frames} frame{extra}",

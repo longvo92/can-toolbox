@@ -7,9 +7,10 @@ import sys
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QApplication
 
-from can_toolbox.app_paths import resource_path
+from can_toolbox.app_paths import resource_path, stall_log_path
 from can_toolbox.ui.main_window import MainWindow
 from can_toolbox.ui.theme import configure_appearance
+from can_toolbox.ui.watchdog import StallWatchdog
 
 __all__ = ["configure_appearance", "main"]
 
@@ -22,7 +23,13 @@ def main() -> int:
     configure_appearance(app)
     window = MainWindow()
     window.show()
-    return app.exec()
+    watchdog = StallWatchdog(stall_log_path(), window)
+    watchdog.failed.connect(lambda error: window._set_status("Cannot write the stall log: {error}", error=error))
+    watchdog.start()
+    try:
+        return app.exec()
+    finally:
+        watchdog.stop()
 
 
 if __name__ == "__main__":

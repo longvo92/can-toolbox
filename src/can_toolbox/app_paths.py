@@ -41,6 +41,13 @@ def application_directory() -> Path:
     return Path.cwd()
 
 
+def stall_log_path() -> Path:
+    """Where UI stalls are recorded (see :mod:`can_toolbox.ui.watchdog`)."""
+    local = os.environ.get("LOCALAPPDATA", "").strip()
+    base = Path(local) if local else Path.home() / ".cache"
+    return base / "CAN Toolbox" / "ui-stalls.log"
+
+
 def legacy_cache_directory() -> Path:
     """Folder the 2.4 frame cache wrote to; only for removing it, drop in a later release."""
     local = os.environ.get("LOCALAPPDATA", "").strip()
