@@ -117,7 +117,7 @@ Bảng bên cạnh đồ thị là những gì đang vẽ. Mỗi dòng hiện t�
 **Value** là giá trị tại cursor 1 (text theo value table nếu có),
 **Value2** là giá trị tại cursor 2, cùng **Min**, **Max** và **Chênh lệch** — tính trên khoảng
 giữa hai cursor khi đang đo, còn lại tính trên khoảng thời gian đang hiển thị. Bỏ tick một dòng
-để giữ signal mà không vẽ. Signal không có trong log hiện tại hiện màu xám và không được vẽ. Chuột phải tiêu đề danh sách để hiện hoặc ẩn cột, ví dụ **y** (số thô).
+để giữ signal mà không vẽ. Signal không có trong log hiện tại hiện màu xám và không được vẽ. Khi danh sách hẹp, **Min** và **Max** tạm ẩn để nhường chỗ cho tên; kéo rộng danh sách để thấy lại. Chuột phải tiêu đề danh sách để hiện hoặc ẩn cột, ví dụ **y** (số thô).
 
 Chuột phải danh sách để dùng **Sao chép tên** (cũng là Ctrl+C), **Sao chép**, **Thêm signal…**,
 **Nhóm mới**, **Đổi tên**, **Xóa**, **Chuyển sang nhóm**, **Mở/Thu hết** và **Chế độ vẽ theo lựa

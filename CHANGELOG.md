@@ -15,8 +15,9 @@ for the procedure.
 - **A calmer, minimal look** in light and dark: one background for menus, toolbar, tabs and panel titles, fewer lines, compact rows, numbers aligned to the right, and one fixed-width font for the trace and the number columns.
 - **Start is the main button**, filled, at the right end of the toolbar; while measuring it is **Stop**, in red.
 - **The trace draws about five times faster.**
-- **The signal list keeps the values in view**: the name takes the free width and is shortened when the panel is narrow (the tooltip has the full name and value). A name column width you drag still wins.
-- **A low graph lane shows its signal name across the top** instead of cut off; lane lines and grid are quieter.
+- **The signal list keeps names and values readable**: the name takes the free width; in a narrow list Min and Max are hidden before the name is shortened, and a number is never cut. A name column width you drag still wins.
+- **A low graph lane writes its signal name beside its axis** instead of cut off; lane lines and grid are quieter.
+- **A narrow graph** shows the cursor times under its toolbar, and the button to the hidden tools is easy to see.
 - **The online measurement stays responsive with many signals and messages.** Redrawing the graph and the Statistics tables costs much less, and when a screen is slow to draw, the display updates less often instead of lagging behind clicks. No frame is lost.
 
 ### Added

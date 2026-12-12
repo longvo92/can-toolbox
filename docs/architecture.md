@@ -70,6 +70,10 @@ The first screen is Graphics with its signal list beside it and the Trace in a `
 
 `QTableView` asked `TraceModel.data` about 2,000 times per repaint of a screen of rows (15 ms for 16 rows of 9 columns, of which a delegate that draws nothing still took 8-9 ms). `TraceView.paintEvent` draws the visible rows from one `RowRecord` per row (texts, colour, which columns are mono, marker background, arrow, reference, changed bytes), built by `TraceModel.row_record` from the same functions `data()` answers with, so a cell is formatted by one piece of code. The view keeps at most two screens of records and drops them all on any model change signal (reset, layout, data, rows inserted, removed or moved), theme, font or style change; a repaint with nothing changed builds none and calls the model not at all, scrolling one row builds one. `QTableView` stays the base: selection, keyboard, drag, header, scrolling, hit testing and accessibility use the model, and `data()` stays complete because copy, export and tests read it. No `import` runs in what is called per cell: the engine names are bound once, when a view is set (`_Engine`). `tests/test_trace_paint.py` pins the record against `data()`, the work counts and the drawn states.
 
+## Graph drawing order
+
+The grid is painted by the axes, which pyqtgraph puts above the view box; `GraphPanel` puts them behind it, so the grid (opaque in this look) never covers a curve, cursor or marker. The axes still get the mouse. A lane too low for the vertical name writes it level inside its axis, left of the numbers, never on the plot.
+
 ## Command palette
 
 `ui/logview/command_palette.py` reads the window's menus and graph toolbar actions each time Ctrl+K opens it (a menu heading made with `add_menu_heading` becomes part of the path), then the signals of the log's DBC catalog, and matches all words without case or accents (at most 50 results).

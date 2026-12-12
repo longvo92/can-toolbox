@@ -123,7 +123,8 @@ The list beside the graph holds what is plotted. Each row shows the signal in th
 curve, its **Value** at cursor 1 (the value-table text where there is one), the value at cursor 2 in **Value2**, and **Min**, **Max** and **Delta** over the span
 between the cursors while measuring, otherwise over the time range on screen. Untick a row to
 keep the signal without drawing it. A signal that the log on screen does not carry is greyed out
-and not drawn. Right-click the list header to show or hide columns, such as **y** (the plain
+and not drawn. In a narrow list **Min** and **Max** make way for the name; widen the list to
+see them again. Right-click the list header to show or hide columns, such as **y** (the plain
 number).
 
 Right-click the list for **Copy Name** (also Ctrl+C), **Copy**, **Add Signals…**, **New Group**,
