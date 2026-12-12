@@ -1161,6 +1161,10 @@ class GraphPanel(QWidget):
         plot = pg.PlotItem(viewBox=box, axisItems={"left": SignalAxis()})
         box.menu_requested.connect(lambda point, owner=plan.owner: self.lane_menu_requested.emit(owner, point))
         plot.showGrid(x=True, y=True, alpha=theme.grid_alpha)
+        # An axis paints its grid lines, and pyqtgraph puts the axes above the view box: behind it instead, so the
+        # opaque grid never hides a curve, a cursor or a marker.
+        for side in ("left", "bottom", "top", "right"):
+            plot.getAxis(side).setZValue(plot.vb.zValue() - 1)
         plot.setMenuEnabled(False)
         plot.hideButtons()
         # The time axis is set by code and the user only: auto-ranging it on every

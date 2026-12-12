@@ -983,3 +983,54 @@ def test_the_time_label_keeps_the_text_colour(window):
     _plot(window, RPM)
     bottom = window.graph._order[0].plot.getAxis("bottom")
     assert bottom.label.toHtml().count(app_theme.current_theme().plot_fg) >= 1
+
+
+# -- the grid stays behind the data ---------------------------------------------------
+
+
+def _close(first: QColor, second: QColor, slack: int = 8) -> bool:
+    return all(abs(a - b) <= slack for a, b in zip(first.getRgb()[:3], second.getRgb()[:3]))
+
+
+@pytest.mark.parametrize("name", ["light", "dark"])
+def test_the_grid_is_painted_behind_the_curves(window, app, name):
+    """A step signal whose levels sit on grid lines: the grid never paints over its flat parts or its edges."""
+    from can_toolbox.ui import theme as app_theme
+
+    app_theme.configure_appearance(app, name)
+    try:
+        _plot(window, GEAR)  # 0 and 1, changing every 0.5 s
+        graph = window.graph
+        graph.set_x_range(1000.0, 1002.0)
+        view = graph._order[0]
+        view.plot.setYRange(-0.2, 1.2, padding=0)
+        app.processEvents()
+        image = graph.canvas.grab().toImage()
+        ratio = image.devicePixelRatio()
+
+        def pixel(t, value):
+            point = graph.canvas.mapFromScene(view.plot.vb.mapViewToScene(QPointF(t, value)))
+            return round(point.x() * ratio), round(point.y() * ratio)
+
+        theme = app_theme.current_theme()
+        grid, curve = QColor(theme.grid_line), view.curves[0].curve.opts["pen"].color()
+        for level in (0, 1):
+            # The flat part at this level, away from its two edges; the other level's time shows the bare grid.
+            start = 1000.0 + 0.5 * level
+            bare, row = pixel(start + 0.75, level)
+            rows = [y for y in range(row - 2, row + 3) if _close(image.pixelColor(bare, y), grid)]
+            assert rows, f"no grid line at {level}"
+            left, right = pixel(start + 0.1, level)[0], pixel(start + 0.4, level)[0]
+            for y in rows:
+                covered = [x for x in range(left, right) if not _close(image.pixelColor(x, y), curve)]
+                assert not covered, f"level {level}: the grid hides the curve at x={covered[:5]}"
+        # The edge at 1000.5 s sits on a vertical grid line.
+        edge, top = pixel(1000.5, 1.1)
+        columns = [x for x in range(edge - 2, edge + 3) if _close(image.pixelColor(x, top), grid)]
+        assert columns, "no grid line at the edge"
+        low, high = pixel(1000.5, 1)[1], pixel(1000.5, 0)[1]
+        for x in columns:
+            covered = [y for y in range(low + 4, high - 4) if not _close(image.pixelColor(x, y), curve)]
+            assert not covered, f"the grid hides the edge at y={covered[:5]}"
+    finally:
+        app_theme.configure_appearance(app, "light")
