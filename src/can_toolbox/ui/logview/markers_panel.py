@@ -27,10 +27,11 @@ from PySide6.QtWidgets import (
 
 from can_toolbox.canlog.markers import MarkerOrigin, MarkerSet
 from can_toolbox.ui import theme as app_theme
-from can_toolbox.ui.widgets import TextBinder
+from can_toolbox.ui.widgets import TextBinder, compact_rows
 
 COLUMNS = ("Show", "Name", "Time (s)", "Group", "Comment", "Origin")
 SHOW_COLUMN = 0
+TIME_COLUMN = 2
 ID_ROLE = Qt.ItemDataRole.UserRole
 TIME_LIMIT_S = 1e9
 
@@ -147,6 +148,7 @@ class MarkersPanel(QWidget):
         self._refreshing = False
         self.table = QTableWidget(0, len(COLUMNS))
         self.table.verticalHeader().hide()
+        compact_rows(self.table)
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
@@ -194,6 +196,7 @@ class MarkersPanel(QWidget):
         self._refreshing = True
         try:
             self.table.setRowCount(len(markers))
+            mono = app_theme.mono_font()
             for row, marker in enumerate(markers.markers):
                 user = marker.origin is MarkerOrigin.USER
                 cells = (
@@ -208,6 +211,9 @@ class MarkersPanel(QWidget):
                         flags |= Qt.ItemFlag.ItemIsUserCheckable
                         item.setCheckState(Qt.CheckState.Checked if marker.visible else Qt.CheckState.Unchecked)
                     item.setFlags(flags)
+                    if column == TIME_COLUMN:
+                        item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+                        item.setFont(mono)
                     self.table.setItem(row, column, item)
                 if marker.id in selected:
                     self.table.selectRow(row)

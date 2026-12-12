@@ -303,6 +303,7 @@ QTabWidget::pane {
 }
 QTabBar {
     background: transparent;
+    qproperty-drawBase: 0;
 }
 QTabBar::tab {
     background: transparent;
@@ -317,7 +318,7 @@ QTabBar::tab:selected {
     font-weight: 600;
 }
 QTabBar::tab:hover:!selected { background: $hover; }
-QTabBar:focus::tab:selected { border-bottom: 2px solid $text; }
+QTabBar::tab:selected:focus { border-bottom-width: 3px; }
 QToolButton#graphAddButton {
     background: transparent;
     border: 1px solid transparent;
@@ -436,6 +437,13 @@ QHeaderView::section {
     padding: 4px 8px;
     font-weight: 600;
     color: $muted;
+}
+/* The sort arrow sits above the text: a number column's header text reaches the right edge. */
+QHeaderView::down-arrow, QHeaderView::up-arrow {
+    subcontrol-origin: padding;
+    subcontrol-position: top center;
+    width: 8px;
+    height: 8px;
 }
 QTableCornerButton::section {
     background: $surface;
@@ -648,7 +656,8 @@ def row_height() -> int:
     ui = QFont()
     ui.setFamilies(list(UI_FAMILIES))
     ui.setPointSize(UI_POINT_SIZE)
-    return max(QFontMetrics(ui).height(), QFontMetrics(mono_font()).height()) + 2
+    # The tree views reach 20 px on their own (their check box); the tables follow.
+    return max(QFontMetrics(ui).height(), QFontMetrics(mono_font()).height()) + 3
 
 
 def tinted_asset(name: str, color: str) -> Path | None:
@@ -674,10 +683,10 @@ def tinted_asset(name: str, color: str) -> Path | None:
     return target
 
 
-def icon(name: str, theme: Theme | None = None) -> QIcon:
-    """A toolbar icon from ``resources/icons``, stroked in the theme's text colour."""
+def icon(name: str, theme: Theme | None = None, *, color: str | None = None) -> QIcon:
+    """A toolbar icon from ``resources/icons``, stroked in the theme's text colour or in ``color``."""
     chosen = theme or current_theme()
-    path = tinted_asset(f"icons/{name}.svg", chosen.text)
+    path = tinted_asset(f"icons/{name}.svg", color or chosen.text)
     return QIcon(str(path)) if path is not None else QIcon()
 
 
@@ -699,6 +708,29 @@ QComboBox::down-arrow {
     height: 6px;
 }
 """).substitute(arrow=arrow.as_posix())
+    up = tinted_asset("chevron-up.svg", theme.chevron)
+    if arrow is not None and up is not None:
+        # Fusion's own spin box outline vanishes on the dark surface: draw it like the other fields.
+        rules += Template("""
+QSpinBox {
+    background: $surface;
+    border: 1px solid $control_border;
+    border-radius: 6px;
+    padding: 3px 26px 3px 6px;
+}
+QSpinBox:focus { border-color: $accent; }
+QSpinBox::up-button, QSpinBox::down-button {
+    subcontrol-origin: border;
+    width: 22px;
+    border: none;
+    background: transparent;
+}
+QSpinBox::up-button { subcontrol-position: top right; }
+QSpinBox::down-button { subcontrol-position: bottom right; }
+QSpinBox::up-button:hover, QSpinBox::down-button:hover { background: $hover; }
+QSpinBox::up-arrow { image: url("$up"); width: 10px; height: 6px; }
+QSpinBox::down-arrow { image: url("$down"); width: 10px; height: 6px; }
+""").substitute(up=up.as_posix(), down=arrow.as_posix(), **theme.tokens())
     check = tinted_asset("checkbox-check.svg", theme.accent_text)
     if check is not None:
         rules += Template("""
@@ -734,6 +766,19 @@ QCheckBox::indicator:checked:disabled, QListWidget::indicator:checked:disabled, 
     border-color: $disabled_soft;
     background-color: $disabled_soft;
 }
+QRadioButton::indicator {
+    width: 15px;
+    height: 15px;
+    border: 1px solid $disabled_soft;
+    border-radius: 8px;
+    background-color: $surface;
+}
+QRadioButton::indicator:unchecked:hover { border-color: $accent; background-color: $accent_tint; }
+/* A thick ring leaves a dot: the choice reads without its colour. */
+QRadioButton::indicator:checked { width: 7px; height: 7px; border: 5px solid $accent_strong; }
+QRadioButton::indicator:unchecked:focus { width: 13px; height: 13px; border: 2px solid $accent; }
+QRadioButton::indicator:disabled { border-color: $check_disabled; background-color: $field_disabled_bg; }
+QRadioButton::indicator:checked:disabled { border-color: $disabled_soft; }
 """).substitute(check=check.as_posix(), **theme.tokens())
     return rules
 

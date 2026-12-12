@@ -20,12 +20,13 @@ from PySide6.QtWidgets import (
 from can_toolbox.ui import theme as app_theme
 from can_toolbox.ui.logview.log_entries import LogEntry, MissingSource
 from can_toolbox.ui.logview.log_set import LogSet
-from can_toolbox.ui.widgets import TextBinder
+from can_toolbox.ui.widgets import TextBinder, compact_rows
 
 COLUMNS = ("Active", "Source", "Start", "End", "Offset", "Frames", "Channels", "Path")
 ACTIVE_COLUMN = COLUMNS.index("Active")
 SOURCE_COLUMN = COLUMNS.index("Source")
 OFFSET_COLUMN = COLUMNS.index("Offset")
+NUMBER_COLUMNS = tuple(COLUMNS.index(name) for name in ("Start", "End", "Offset", "Frames"))
 
 
 def format_offset(offset_ns: int) -> str:
@@ -81,6 +82,7 @@ class LogsPanel(QWidget):
         self._refreshing = False
         self.table = _LogsTable(0, len(COLUMNS))
         self.table.verticalHeader().hide()
+        compact_rows(self.table)
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
@@ -152,7 +154,9 @@ class LogsPanel(QWidget):
                     if column == OFFSET_COLUMN:
                         flags |= Qt.ItemFlag.ItemIsEditable
                 item.setFlags(flags)
-                font = item.font()
+                font = app_theme.mono_font() if column in NUMBER_COLUMNS else item.font()
+                if column in NUMBER_COLUMNS:
+                    item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
                 font.setBold(entry is active)
                 item.setFont(font)
                 item.setForeground(warning if marks else QBrush())
@@ -189,7 +193,9 @@ class LogsPanel(QWidget):
             else:
                 item.setText(texts.get(name, ""))
             item.setFlags(flags)
-            font = item.font()
+            font = app_theme.mono_font() if column in NUMBER_COLUMNS else item.font()
+            if column in NUMBER_COLUMNS:
+                item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
             font.setBold(False)
             item.setFont(font)
             item.setForeground(grey)

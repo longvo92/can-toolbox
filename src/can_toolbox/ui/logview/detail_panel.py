@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (
 from can_toolbox.canlog.detail import FrameDetail
 from can_toolbox.ui import theme as app_theme
 from can_toolbox.ui.logview.trace import number_text
+from can_toolbox.ui.widgets import compact_rows
 
 SIGNAL_COLUMNS = ("Name", "Value", "Raw", "Unit", "Comment")
 # Fields: translation key of the label -> (grid row, column pair, pairs it spans); two label/value pairs per row.
@@ -88,7 +89,7 @@ class DetailPanel(QWidget):
         self.signals.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.signals.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.signals.verticalHeader().hide()
-        self.signals.verticalHeader().setDefaultSectionSize(20)
+        compact_rows(self.signals)
         self.signals.horizontalHeader().setStretchLastSection(True)
         self.signals.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
         self.signals.setAlternatingRowColors(True)
@@ -183,4 +184,5 @@ class DetailPanel(QWidget):
                 item = QTableWidgetItem(text)
                 if column in (1, 2):
                     item.setFont(self._mono)
+                    item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
                 self.signals.setItem(row, column, item)

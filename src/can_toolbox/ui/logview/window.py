@@ -21,10 +21,10 @@ from PySide6.QtWidgets import (
     QMenu,
     QProgressBar,
     QPushButton,
+    QSizePolicy,
     QSplitter,
     QTabWidget,
     QToolBar,
-    QToolButton,
     QVBoxLayout,
     QWidget,
 )
@@ -77,7 +77,7 @@ from can_toolbox.ui.logview.workspace_control import WorkspaceController
 from can_toolbox.ui.theme import icon as themed_icon
 from can_toolbox.ui.theme import manager as theme_manager
 from can_toolbox.ui.tool_windows import ToolWindow
-from can_toolbox.ui.widgets import TextBinder, add_menu_heading
+from can_toolbox.ui.widgets import MeasureButton, TextBinder, add_menu_heading
 
 _LOADING_DBC = "Loading the DBC files…"
 DETAIL_VISIBLE_KEY = "logview/trace/detail_visible"
@@ -608,11 +608,12 @@ class LogViewerWindow(QMainWindow):
         bar.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
         for action in (self.open_action, self.add_dbc_action, self.signal_browser_action, self.export_action):
             bar.addAction(action)
-        bar.addSeparator()
-        # One button: Start, or Stop while a measurement runs.
-        self.measure_button = QToolButton()
+        # The main action of a measurement sits at the right end. One button: Start, or Stop while it runs.
+        spacer = QWidget()
+        spacer.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+        bar.addWidget(spacer)
+        self.measure_button = MeasureButton(self.stop_action)
         self.measure_button.setDefaultAction(self.start_action)
-        self.measure_button.setToolButtonStyle(bar.toolButtonStyle())
         self.measure_button.setIconSize(bar.iconSize())
         bar.addWidget(self.measure_button)
         self.addToolBar(Qt.ToolBarArea.TopToolBarArea, bar)
@@ -627,7 +628,6 @@ class LogViewerWindow(QMainWindow):
             style = (Qt.ToolButtonStyle.ToolButtonIconOnly if event.size().width() < TOOLBAR_TEXT_WIDTH
                      else Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
             bar.setToolButtonStyle(style)
-            self.measure_button.setToolButtonStyle(style)
 
     def _update_search_help(self) -> None:
         """The names the search field suggests and the status link for IDs without a DBC."""

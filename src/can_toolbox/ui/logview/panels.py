@@ -53,7 +53,14 @@ from can_toolbox.ui.logview.trace import (
     REFERENCE_ROLE,
     SOURCE_COLUMN,
 )
-from can_toolbox.ui.widgets import NoWheelComboBox, TextBinder, add_menu_heading, mark_invalid, regex_toggle
+from can_toolbox.ui.widgets import (
+    NoWheelComboBox,
+    TextBinder,
+    add_menu_heading,
+    compact_rows,
+    mark_invalid,
+    regex_toggle,
+)
 
 TRACE_REGEX_KEY = "logview/trace/filter_regex"
 SEARCH_HISTORY_KEY = "logview/trace/search_history"
@@ -380,6 +387,9 @@ def build_trace_view(model) -> TraceView:
 def build_statistics_table() -> QTableWidget:
     table = QTableWidget(0, len(STATISTICS_COLUMNS))
     table.verticalHeader().hide()
+    compact_rows(table)
+    table.setProperty("textColumns", [1, 2])  # ID and Name
+    table.setProperty("monoColumns", [1])
     table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
     table.setSortingEnabled(True)
     table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
@@ -404,6 +414,7 @@ class ChannelStatisticsPanel(QWidget):
         layout.addLayout(top)
         self.table = QTableWidget(0, len(CHANNEL_STATISTICS_COLUMNS))
         self.table.verticalHeader().hide()
+        compact_rows(self.table)
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.table.setSortingEnabled(True)
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
@@ -444,6 +455,24 @@ def _shown(value, tip: str = "") -> tuple:
     return type(value), value, tip
 
 
+def _style_columns(table: QTableWidget) -> None:
+    """Numbers to the right in the mono font, text to the left; the headers follow their column."""
+    text, mono = table.property("textColumns") or [], table.property("monoColumns") or []
+    font = app_theme.mono_font()
+    right = Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
+    for column in range(table.columnCount()):
+        number = column not in text
+        header = table.horizontalHeaderItem(column)
+        if header is not None and number:
+            header.setTextAlignment(right)
+        for row in range(table.rowCount()):
+            cell = table.item(row, column)
+            if number:
+                cell.setTextAlignment(right)
+            if number or column in mono:
+                cell.setFont(font)
+
+
 def _write(cell: QTableWidgetItem, shown: tuple) -> None:
     kind, value, tip = shown
     if kind is str:
@@ -481,6 +510,7 @@ def _build_table(table: QTableWidget, keys: list, rows: list[list[tuple]]) -> _F
             _write(cell, shown)
             table.setItem(row, column, cell)
             cells[row].append(cell)
+    _style_columns(table)  # before the sort moves the rows
     table.setSortingEnabled(True)
     table.resizeColumnsToContents()
     metrics = table.fontMetrics()
