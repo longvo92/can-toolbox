@@ -10,7 +10,7 @@ import pytest
 pytest.importorskip("PySide6.QtWidgets")
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 import numpy as np  # noqa: E402
-from PySide6.QtCore import QModelIndex, QSettings, Qt  # noqa: E402
+from PySide6.QtCore import QEvent, QModelIndex, QSettings, Qt  # noqa: E402
 from PySide6.QtGui import QFontMetrics  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
@@ -745,4 +745,52 @@ def test_a_column_that_gave_way_comes_back_and_the_saved_choice_is_untouched(app
     for widget in (first, second):
         widget.deleteLater()
     app.processEvents()
+
+
+def test_a_squeezed_column_stays_hidden_until_the_panel_grows(app, themed, signals, tmp_path):
+    """Its header is as wide hidden as shown: it does not come back at the same width and leave again."""
+    ref = SignalRef(1, 0x100, "Engine", "BrakePressure")
+    signals.add(ref)
+    series = {ref: _series(ref, [0.0, 1.0], [1.0, 2.0])}  # numbers narrower than any header
+    panel = SignalPanel(signals, TextBinder("en"), QSettings(str(tmp_path / "s.ini"), QSettings.Format.IniFormat))
+    for column in (7, 8):
+        panel.view.setColumnHidden(column, False)
+    panel.show()
+    panel.set_view_state(series.get, None, (0.0, 1.0), False, (0.0, 1.0))
+    for width in range(260, 560, 4):
+        panel.resize(width, 300)
+        app.processEvents()
+        states = []
+        for _ in range(3):
+            panel.refresh_values()
+            states.append([panel.view.isColumnHidden(column) for column in (4, 5, 7, 8)])
+        assert states[0] == states[1] == states[2], width
+    panel.deleteLater()
+    app.processEvents()
+
+
+def test_saving_the_header_does_not_refit_in_the_middle(app, themed, panel, signals, monkeypatch):
+    ref = SignalRef(1, 0x100, "Engine", "BrakePressure")
+    signals.add(ref)
+    panel.resize(260, 300)
+    panel.show()
+    series = {ref: _series(ref, [0.0, 1.0], [876.75, 3427.25], "rpm")}
+    panel.set_view_state(series.get, None, (0.0, 1.0), False, (0.0, 1.0))
+    app.processEvents()
+    squeezed = sorted(panel._squeezed)
+    header = panel.view.header()
+    save_state = header.saveState
+
+    hidden_when_saved = []
+
+    def save_while_the_view_resizes():
+        panel.eventFilter(panel.view.viewport(), QEvent(QEvent.Type.Resize))  # a scroll bar coming or going
+        hidden_when_saved.extend(column for column in squeezed if panel.view.isColumnHidden(column))
+        return save_state()
+
+    monkeypatch.setattr(header, "saveState", save_while_the_view_resizes)
+    panel._save_header()
+    assert hidden_when_saved == []  # the saved layout is the user's choice
+    assert squeezed and sorted(panel._squeezed) == squeezed
+    assert all(panel.view.isColumnHidden(column) for column in squeezed)
 

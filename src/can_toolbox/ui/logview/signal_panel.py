@@ -419,6 +419,7 @@ class SignalPanel(QWidget):
         self._user_width = False
         self._widest: dict[int, tuple[int, int]] = {}  # per value column, so live values do not make the name jump
         self._squeezed: set[int] = set()  # hidden for lack of room only: still part of the user's choice
+        self._saving = False  # true while those are shown again for the header to be saved
         for column in OPTIONAL_COLUMNS:
             self.view.setColumnHidden(column, True)
         self.setMinimumWidth(260)
@@ -539,7 +540,8 @@ class SignalPanel(QWidget):
         seen_numbers, seen_widest = self._widest.get(column, (0, 0))
         numbers, widest = max(numbers, seen_numbers), max(widest, seen_widest)
         self._widest[column] = numbers, widest
-        header = self.view.header().sectionSizeHint(column)
+        # Qt's sectionSizeHint is 0 for a hidden section: a squeezed column would look narrow enough to come back.
+        header = self.view.header().sectionSizeFromContents(column).width()
         return max(numbers + CELL_MARGIN, min(widest + CELL_MARGIN, limit), header)
 
     def _chosen(self, column: int) -> bool:
@@ -550,7 +552,7 @@ class SignalPanel(QWidget):
         """Give the value columns what they need and the name the rest. When that leaves the name too little, whole
         columns give way (never a cut number) until it fits again; a name width the user dragged stays."""
         total = self.view.viewport().width()
-        if not self.view.isVisible() or total <= 0:
+        if not self.view.isVisible() or total <= 0 or self._saving:
             return
         metrics = QFontMetrics(self.model.mono)
         columns = [column for column in range(1, len(COLUMNS)) if self._chosen(column)]
@@ -894,8 +896,12 @@ class SignalPanel(QWidget):
 
     def _save_header(self) -> None:
         # Saved with the columns that only gave way for lack of room shown: the choice is the user's.
-        squeezed = set(self._squeezed)
-        self._squeeze(set())
-        self._settings.setValue(HEADER_KEY, self.view.header().saveState())
-        self._squeeze(squeezed)
+        # Showing them can bring a scroll bar in, and the resize that follows must not hide them mid-save.
+        squeezed, self._saving = set(self._squeezed), True
+        try:
+            self._squeeze(set())
+            self._settings.setValue(HEADER_KEY, self.view.header().saveState())
+            self._squeeze(squeezed)
+        finally:
+            self._saving = False
         self._settings.setValue(USER_WIDTH_KEY, self._user_width)

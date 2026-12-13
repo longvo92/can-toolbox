@@ -635,6 +635,7 @@ class GraphPanel(QWidget):
             name = action.property("iconName")
             if name:
                 action.setIcon(app_theme.icon(str(name)))
+        self._mark_overflow()
 
     # -- public API ----------------------------------------------------------------
 

@@ -1080,6 +1080,12 @@ def test_a_narrow_graph_keeps_the_cursor_times_and_shows_what_its_toolbar_hides(
         ink = QColor(app_theme.current_theme().text)
         assert any(_close(image.pixelColor(x, y), ink, 60)
                    for x in range(image.width()) for y in range(image.height())), "no visible mark on the button"
+        app_theme.configure_appearance(app, "dark" if name == "light" else "light")  # without a resize
+        app.processEvents()
+        image = more.grab().toImage()
+        ink = QColor(app_theme.current_theme().text)
+        assert any(_close(image.pixelColor(x, y), ink, 60)
+                   for x in range(image.width()) for y in range(image.height())), "the mark kept the old theme"
         graph.setMaximumWidth(16_777_215)
         window.resize(2200, 800)
         app.processEvents()
