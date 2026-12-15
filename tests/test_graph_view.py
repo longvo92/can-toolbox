@@ -1150,3 +1150,59 @@ def test_a_saved_image_carries_the_cursor_times(window):
     window.cursors_action.trigger()  # no cursor: the picture is the canvas as before
     assert graph.image_caption() == ""
     assert graph.image().size() == plots.size() and ratio >= 1
+
+
+# -- hovering a marker ----------------------------------------------------------------------
+
+
+def test_marker_value_text_names_the_marker_then_every_signal():
+    from can_toolbox.ui.graphics import marker_value_text
+
+    rpm = _series([0.0, 1.0], [10.0, 20.0], unit="rpm")
+    gear = SignalSeries(GEAR, np.array([0.5]), np.array([1.0]), choices={0: "Park", 1: "Drive"})
+    title = "Rpm (Engine, CAN 1) [rpm]"
+    assert marker_value_text("Start", [rpm], 0.5, _tr).splitlines() == ["Start", f"{title}: 10 rpm"]
+    assert marker_value_text("", [rpm, gear], 0.25, _tr).splitlines() == [
+        f"{title}: 10 rpm", "Gear (Engine, CAN 1): no sample"]
+    assert marker_value_text("Stop", [], 1.0, _tr) == "Stop"
+
+
+def _mark(seconds, name="Start", tooltip="Start\nat 1 s"):
+    from can_toolbox.ui.graph_markers import MarkerMark
+
+    return MarkerMark(7, seconds, name, None, False, tooltip)
+
+
+def test_the_marker_flag_tooltip_adds_the_values_of_the_plotted_signals(window):
+    _plot(window, RPM, GEAR)
+    graph = window.graph
+    low, high = graph.x_range()
+    seconds = int((low + high) / 2) + 0.7
+    graph.set_markers([_mark(seconds)])
+    bar_pos = graph._bar.mapToScene(QPointF(graph._bar._x_of(seconds), graph._bar.boundingRect().height() / 2))
+    tip = graph._marker_tip_at(bar_pos)
+    assert tip is not None and tip.startswith("Start\nat 1 s")
+    assert "Rpm (Engine, CAN 1) [rpm]: " in tip and "Gear (Engine, CAN 1): " in tip
+
+
+def test_resting_near_a_marker_line_shows_its_name_and_the_lane_values(window):
+    _plot(window, RPM, GEAR)
+    graph = window.graph
+    low, high = graph.x_range()
+    seconds = int((low + high) / 2) + 0.7
+    graph.set_cursor(low + 2.0)  # out of the way: t1 starts at the end of the log
+    graph.set_markers([_mark(seconds, "Start")])
+    rpm_view, gear_view = graph._order
+    _rest(graph, _cursor_pos(rpm_view, seconds, 3))
+    index = int(round((seconds - 0.2) / 0.5))
+    assert graph.cursor_label.isVisible()
+    assert graph.cursor_label_text().splitlines() == ["Start", f"Rpm (Engine, CAN 1) [rpm]: {1984 + (index % 256) / 4:g} rpm"]
+    _rest(graph, _cursor_pos(gear_view, seconds, -3))
+    assert graph.cursor_label_text().splitlines()[0] == "Start"
+    assert graph.cursor_label_text().splitlines()[1].startswith("Gear (Engine, CAN 1): ")
+    _rest(graph, _cursor_pos(rpm_view, seconds, 60))  # away from the line
+    assert not graph.cursor_label.isVisible()
+    # a cursor on the same spot wins: its label has no marker name
+    graph.set_cursor(seconds)
+    _rest(graph, _cursor_pos(rpm_view, seconds, 2))
+    assert graph.cursor_label_text().splitlines()[0] == "Rpm (Engine, CAN 1) [rpm]"

@@ -270,6 +270,13 @@ def cursor_readout_text(mode: str, first: float, second: float, digits: int, tr)
     return ""
 
 
+def marker_value_text(name: str, series_list, seconds: float, tr) -> str:
+    """The marker's name, then ``signal [unit]: value`` for every signal shown, at the marker's time."""
+    lines = [name] if name else []
+    lines += [f"{lane_title(series)}: {_value_text(series, seconds, tr)}" for series in series_list]
+    return "\n".join(lines)
+
+
 def cursor_value_text(series_list, seconds: float, tr) -> str:
     """What the value label of a cursor at ``seconds`` shows for a lane drawing ``series_list``.
 
@@ -498,7 +505,8 @@ class GraphPanel(QWidget):
         self.canvas.scene().addItem(self.cursor_label)
         self._style_cursor_label()
         # (cursor, lane view) the mouse rests near, and where the mouse is.
-        self._label_target: tuple[int, _LaneView] | None = None
+        # What the value label is for: ("cursor", 0 or 1) or ("marker", marker id), and the lane it is in.
+        self._label_target: tuple[tuple[str, int], _LaneView] | None = None
         self._label_mouse = None
         self._cursor_label_timer = QTimer(self)
         self._cursor_label_timer.setSingleShot(True)
@@ -1676,7 +1684,10 @@ class GraphPanel(QWidget):
         if not self._order or not self._bar.sceneBoundingRect().contains(scene_pos):
             return None
         mark = self.mark_near(self._bar.seconds_at(self._bar.mapFromScene(scene_pos).x()))
-        return None if mark is None else mark.tooltip
+        if mark is None:
+            return None
+        values = marker_value_text("", self.series, mark.seconds, self._binder.tr) if self.series else ""
+        return f"{mark.tooltip}\n\n{values}" if values else mark.tooltip
 
     def cursor_near(self, scene_pos) -> tuple[int, _LaneView] | None:
         """``(cursor, lane view)`` when ``scene_pos`` is in a lane within :data:`CURSOR_LABEL_PX` of a shown
@@ -1694,6 +1705,34 @@ class GraphPanel(QWidget):
                 near.append((distance, cursor))
         return (min(near)[1], view) if near else None
 
+    def marker_near(self, scene_pos) -> tuple[MarkerMark, _LaneView] | None:
+        """``(marker, lane view)`` when ``scene_pos`` is in a lane within :data:`CURSOR_LABEL_PX` of a marker's
+        line, the closest marker first; ``None`` otherwise."""
+        view = self._lane_at(scene_pos)
+        if view is None:
+            return None
+        near = []
+        for mark in self._display_marks():
+            distance = abs(scene_pos.x() - view.plot.vb.mapViewToScene(QPointF(mark.seconds, 0.0)).x())
+            if distance <= CURSOR_LABEL_PX:
+                near.append((distance, mark.id, mark))
+        return (min(near)[2], view) if near else None
+
+    def _label_near(self, scene_pos):
+        """What the value label would be for: a cursor line wins over a marker line within reach."""
+        cursor = self.cursor_near(scene_pos)
+        if cursor is not None:
+            return ("cursor", cursor[0]), cursor[1]
+        marker = self.marker_near(scene_pos)
+        return (("marker", marker[0].id), marker[1]) if marker is not None else None
+
+    def _label_seconds(self, key: tuple[str, int]) -> float:
+        """The time of the cursor or marker the label belongs to."""
+        kind, number = key
+        if kind == "cursor":
+            return self.cursor_time[number]
+        return next((mark.seconds for mark in self._display_marks() if mark.id == number), 0.0)
+
     def _hover(self, scene_pos) -> None:
         # A pressed button means a drag (a cursor, the view): a label would only trail it.
         if QApplication.mouseButtons() != Qt.MouseButton.NoButton:
@@ -1707,7 +1746,7 @@ class GraphPanel(QWidget):
             viewport = self.canvas.viewport()
             QToolTip.showText(viewport.mapToGlobal(self.canvas.mapFromScene(scene_pos)), tip, viewport)
             self._marker_tip_shown = True
-        target = self.cursor_near(scene_pos)
+        target = self._label_near(scene_pos)
         if target is None:
             self.hide_cursor_label()
             return
@@ -1727,22 +1766,28 @@ class GraphPanel(QWidget):
         """The mouse rested near a cursor: show the value of its lane at the cursor's time."""
         if self._label_mouse is None or self._label_target is None:
             return
-        target = self.cursor_near(self._label_mouse)
+        target = self._label_near(self._label_mouse)
         if target is None or not self._same_target(target):
             self.hide_cursor_label()
             return
-        cursor, view = target
+        key, view = target
         series_list = [series for _entry, series in view.members]
-        self.cursor_label.setText(cursor_value_text(series_list, self.cursor_time[cursor], self._binder.tr))
+        seconds = self._label_seconds(key)
+        if key[0] == "cursor":
+            text = cursor_value_text(series_list, seconds, self._binder.tr)
+        else:
+            name = next((mark.name for mark in self._display_marks() if mark.id == key[1]), "")
+            text = marker_value_text(name, series_list, seconds, self._binder.tr)
+        self.cursor_label.setText(text)
         self.cursor_label.show()
         self._place_cursor_label()
 
     def _place_cursor_label(self) -> None:
         """Beside the cursor line (right of it, left near the lane's right edge), at the mouse's height kept
         inside the lane."""
-        cursor, view = self._label_target
+        key, view = self._label_target
         area = view.plot.vb.sceneBoundingRect()
-        line_x = view.plot.vb.mapViewToScene(QPointF(self.cursor_time[cursor], 0.0)).x()
+        line_x = view.plot.vb.mapViewToScene(QPointF(self._label_seconds(key), 0.0)).x()
         size = self.cursor_label.boundingRect()
         right = line_x + CURSOR_LABEL_GAP_PX + size.width() <= area.right()
         self.cursor_label.setAnchor((0, 0.5) if right else (1, 0.5))

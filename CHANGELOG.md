@@ -25,6 +25,7 @@ for the procedure.
 - **Log Info opens after every load** as a small window that never takes the focus; close it with its x and open it again from **View → Log Info**.
 - **A search field in the middle of the menu bar** opens the command list right under it (click it, or press Ctrl+K), instead of a popup over the window. The **Detail View** is now a button at the end of the Trace's filter row, and its panel opens inside the Trace.
 - **Add to Graph on a message adds all its signals.**
+- **Hovering a marker shows the signal values at its time**: on the flag, a tooltip with every plotted signal; resting on its line inside a lane, a label with the marker's name and that lane's values, as a cursor does.
 - **The cursor times stay on one line and stay put**: t1, t2 and Δt no longer wrap or change the row while a cursor moves, so dragging t1 is smooth.
 - **The main toolbar can always be brought back**: **View → Main Toolbar** switches it on again, even with every window hidden.
 - **The online measurement stays responsive with many signals and messages.** Redrawing the graph and the Statistics tables costs much less, and when a screen is slow to draw, the display updates less often instead of lagging behind clicks. No frame is lost.
