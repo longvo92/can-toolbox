@@ -10,7 +10,7 @@ from functools import partial
 from pathlib import Path
 
 from PySide6.QtCore import QSettings, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QAction, QKeySequence
+from PySide6.QtGui import QAction, QActionGroup, QKeySequence
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
@@ -276,12 +276,15 @@ class LogViewerWindow(QMainWindow):
         self.fit_y_action = self._action("Fit Y", "Ctrl+Shift+Y", icon="fit-y")
         self.zoom_in_action = self._action("Zoom In", "Ctrl++", icon="zoom-in")
         self.zoom_out_action = self._action("Zoom Out", "Ctrl+-", icon="zoom-out")
-        self.cursor1_action = self._action("Cursor 1", icon="cursor-1", checkable=True)
-        self.cursor1_action.setChecked(True)
-        self.cursor2_action = self._action("Cursor 2", icon="cursor-2", checkable=True)
-        # Ctrl+. one cursor, Ctrl+, two; pressing the mode already on hides the cursors.
-        self.cursor_mode_one_action = self._action("One cursor", "Ctrl+.")
-        self.cursor_mode_two_action = self._action("Two cursors", "Ctrl+,")
+        # Cursor (t1) and 2 Cursors (t1, t2, Δt) exclude each other; switching the one on shows the other's
+        # state off, and switching the one that is on off leaves no cursor. Ctrl+. and Ctrl+, are the same buttons.
+        self.cursor_action = self._action("Cursor", "Ctrl+.", icon="cursor-1", checkable=True)
+        self.cursor_action.setChecked(True)
+        self.cursors_action = self._action("2 Cursors", "Ctrl+,", icon="cursor-2", checkable=True)
+        self._cursor_group = QActionGroup(self)
+        self._cursor_group.setExclusionPolicy(QActionGroup.ExclusionPolicy.ExclusiveOptional)
+        self._cursor_group.addAction(self.cursor_action)
+        self._cursor_group.addAction(self.cursors_action)
         self.go_to_time_action = self._action("Go to Time…", "Ctrl+G")
         self.default_all_y_action = self._action("Default All Y")
         self.statistics_action = self._action("Statistics", icon="statistics")
@@ -308,7 +311,7 @@ class LogViewerWindow(QMainWindow):
         self.previous_marker_action = self._action("Previous Marker", "Alt+Left")
         self.graph_actions = (self.fit_action, self.fit_x_action, self.fit_y_action,
                               self.zoom_in_action, self.zoom_out_action,
-                              self.cursor1_action, self.cursor2_action)
+                              self.cursor_action, self.cursors_action)
         # They live on the graph toolbar only; registering them here keeps their shortcuts window-wide.
         for action in self.graph_actions:
             self.addAction(action)
@@ -387,7 +390,7 @@ class LogViewerWindow(QMainWindow):
         graph.messages_dropped.connect(self._plot_messages)
         graph.cursor_moved.connect(self._cursor_moved)
         graph.cursors_changed.connect(self._update_signal_values)
-        graph.measuring_changed.connect(self._measuring_changed)
+        graph.cursor_mode_changed.connect(lambda mode, shown=graph: self._cursor_mode_changed(shown, mode))
         graph.lane_menu_requested.connect(self._show_lane_menu)
         graph.addAction(self.add_marker_action)
         graph.marker_add_requested.connect(lambda *args: self.marker_control.add_at(*args))
@@ -416,17 +419,9 @@ class LogViewerWindow(QMainWindow):
         if previous is not None:
             old = previous.graph
             graph.set_x_range(*old.x_range())
-            first_shown = old.cursor_mode() in ("one", "two")
-            if (graph.cursor_mode() in ("one", "two")) != first_shown:
-                # Not set_cursor_visible: showing a cursor there would centre it and move the trace.
-                graph.blockSignals(True)
-                graph.set_cursor_visible(0, first_shown)
-                graph.blockSignals(False)
-            graph.restore_cursors(*old.cursor_time, old.measuring)
+            graph.restore_cursor_state(*old.cursor_time, old.cursor_mode())  # nothing centred: t1 stays put
             self._cursor_moved(graph.cursor_time[0])
-            self.cursor1_action.blockSignals(True)
-            self.cursor1_action.setChecked(first_shown)
-            self.cursor1_action.blockSignals(False)
+            self._tick_cursor_actions(graph.cursor_mode())
         control = getattr(self, "marker_control", None)
         if control is not None:
             graph.set_markers(control._marks())
@@ -745,8 +740,8 @@ class LogViewerWindow(QMainWindow):
                        self.find_next_action, self.find_previous_action):
             self.view_menu.addAction(action)
         self.view_menu.addSeparator()
-        self.view_menu.addAction(self.cursor_mode_one_action)
-        self.view_menu.addAction(self.cursor_mode_two_action)
+        self.view_menu.addAction(self.cursor_action)
+        self.view_menu.addAction(self.cursors_action)
         self.view_menu.addAction(self.default_all_y_action)
         self.view_menu.addAction(self.go_to_time_action)
         self.view_menu.addSeparator()
@@ -760,8 +755,6 @@ class LogViewerWindow(QMainWindow):
 
         self.measurement_menu = self.menuBar().addMenu("")
         self._binder.bind(self.measurement_menu.setTitle, "Measurement")
-        from PySide6.QtGui import QActionGroup
-
         self.measurement_menu.addAction(self.start_action)
         self.measurement_menu.addAction(self.stop_action)
         self.measurement_menu.addSeparator()
@@ -785,8 +778,6 @@ class LogViewerWindow(QMainWindow):
 
     def _build_display_menu(self) -> None:
         """Hex or decimal IDs and data bytes, symbolic or numeric signal values: one choice each."""
-        from PySide6.QtGui import QActionGroup
-
         self.display_menu = QMenu(self)
         self._binder.bind(self.display_menu.setTitle, "Display")
         self._display_actions: dict[tuple[str, bool], QAction] = {}
@@ -807,8 +798,6 @@ class LogViewerWindow(QMainWindow):
 
     def _build_appearance_menus(self) -> None:
         """Line Width and Timestamp Decimals: one radio choice each, applied to every page and the trace."""
-        from PySide6.QtGui import QActionGroup
-
         from can_toolbox.ui.settings_dialog import LINE_WIDTHS, TIME_DIGITS, line_width, time_digits, tr_digits
 
         self._line_width_actions: dict[int, QAction] = {}
@@ -932,10 +921,9 @@ class LogViewerWindow(QMainWindow):
         self.default_all_y_action.triggered.connect(lambda: self.signals.default_all_y())
         self.zoom_in_action.triggered.connect(lambda: self.graph.zoom(ZOOM_STEP))
         self.zoom_out_action.triggered.connect(lambda: self.graph.zoom(1 / ZOOM_STEP))
-        self.cursor1_action.toggled.connect(lambda shown: self.graph.set_cursor_visible(0, shown))
-        self.cursor2_action.toggled.connect(lambda shown: self.graph.set_measuring(shown))
-        self.cursor_mode_one_action.triggered.connect(lambda: self.set_cursor_mode("one"))
-        self.cursor_mode_two_action.triggered.connect(lambda: self.set_cursor_mode("two"))
+        # toggled, not triggered: ticking a button by code (a marker, a workspace) has to act too.
+        for action in (self.cursor_action, self.cursors_action):
+            action.toggled.connect(lambda _on: self.set_cursor_mode(self._ticked_cursor_mode()))
         self.go_to_time_action.triggered.connect(self._choose_go_to_time)
         self._wire_markers()
         self._wire_pins()
@@ -1090,9 +1078,7 @@ class LogViewerWindow(QMainWindow):
             return
         time_ns = int(view.frames.time_ns[row])
         seconds = (time_ns - view.origin_ns) / 1e9
-        if not self.cursor1_action.isChecked():
-            self.cursor1_action.setChecked(True)
-        self.graph.go_to(seconds)
+        self.graph.go_to(seconds)  # shows t1 when no cursor was on
         self._cursor_moved(seconds)
         self._update_signal_values()
         if self.filters.mode() != "chronological":
@@ -1809,10 +1795,19 @@ class LogViewerWindow(QMainWindow):
             return 0.0
         return (int(view.frames.time_ns[view.order[-1]]) - view.origin_ns) / 1e9
 
-    def _measuring_changed(self, enabled: bool) -> None:
-        self.cursor2_action.blockSignals(True)
-        self.cursor2_action.setChecked(enabled)
-        self.cursor2_action.blockSignals(False)
+    def _ticked_cursor_mode(self) -> str:
+        return "one" if self.cursor_action.isChecked() else "two" if self.cursors_action.isChecked() else "none"
+
+    def _tick_cursor_actions(self, mode: str) -> None:
+        """Show the graph's cursor mode on the two buttons without running them again."""
+        for action, shown in ((self.cursor_action, mode == "one"), (self.cursors_action, mode == "two")):
+            action.blockSignals(True)
+            action.setChecked(shown)
+            action.blockSignals(False)
+
+    def _cursor_mode_changed(self, graph, mode: str) -> None:
+        if graph is self.graph:
+            self._tick_cursor_actions(mode)
 
     # -- loading -------------------------------------------------------------------
 
@@ -2103,13 +2098,9 @@ class LogViewerWindow(QMainWindow):
             action.setChecked(True)
 
     def set_cursor_mode(self, mode: str) -> None:
-        """Ctrl+. shows cursor 1 alone, Ctrl+, both; asking for the mode already on hides both."""
-        if self.graph.cursor_mode() == mode:
-            mode = "none"
-        first, second = {"one": (True, False), "two": (True, True), "none": (False, False)}[mode]
-        # Cursor 2 first: hiding it before cursor 1 moves keeps the trace on cursor 1.
-        self.cursor2_action.setChecked(second)
-        self.cursor1_action.setChecked(first)
+        """Show no cursor (``"none"``), t1 (``"one"``) or t1 and t2 (``"two"``) on the graph on screen."""
+        self.graph.set_cursor_mode(mode)
+        self._tick_cursor_actions(self.graph.cursor_mode())
 
     def _show_lane_menu(self, owner, point) -> None:
         """A right click in a lane: the Y range commands of that lane."""
@@ -2141,8 +2132,6 @@ class LogViewerWindow(QMainWindow):
             seconds = dialog.seconds()
         finally:
             dialog.deleteLater()
-        if not self.cursor1_action.isChecked():
-            self.cursor1_action.setChecked(True)  # shows cursor 1 through the graph
         self.graph.go_to(seconds)
         self._update_signal_values()
 

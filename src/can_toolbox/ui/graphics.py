@@ -260,17 +260,14 @@ def _value_text(series, seconds: float, tr) -> str:
 def cursor_readout_text(mode: str, first: float, second: float, digits: int, tr) -> str:
     """The cursor times as the toolbar and a saved image show them: t1, t2 and Δt of the shown cursors.
 
-    ``mode`` is the graph's cursor mode: ``"one"`` reads t1, ``"two"`` reads t1, t2 and Δt, anything
-    else reads nothing (``"second"``, the old t2-alone mode, reads t2 until the modes are exclusive).
+    ``mode`` is the graph's cursor mode: ``"one"`` reads t1, ``"two"`` reads t1, t2 and Δt, ``"none"`` nothing.
     """
-    parts = []
-    if mode in ("one", "two"):
-        parts.append(tr("t1 = {t1} s", t1=f"{first:.{digits}f}"))
-    if mode in ("two", "second"):
-        parts.append(tr("t2 = {t2} s", t2=f"{second:.{digits}f}"))
+    if mode == "one":
+        return tr("t1 = {t1} s", t1=f"{first:.{digits}f}")
     if mode == "two":
-        parts.append(tr("Δt = {delta} s", delta=f"{second - first:.{digits}f}"))
-    return "   ".join(parts)
+        return "   ".join((tr("t1 = {t1} s", t1=f"{first:.{digits}f}"), tr("t2 = {t2} s", t2=f"{second:.{digits}f}"),
+                           tr("Δt = {delta} s", delta=f"{second - first:.{digits}f}")))
+    return ""
 
 
 def cursor_value_text(series_list, seconds: float, tr) -> str:
@@ -420,7 +417,7 @@ class GraphPanel(QWidget):
     cursor_moved = Signal(float)
     signal_dropped = Signal(list)
     messages_dropped = Signal(list)
-    measuring_changed = Signal(bool)
+    cursor_mode_changed = Signal(str)  # "none", "one" or "two"
     remove_requested = Signal()
     clear_requested = Signal()
     range_changed = Signal(float, float)
@@ -445,7 +442,6 @@ class GraphPanel(QWidget):
         self._cursors: list[list[pg.InfiniteLine]] = [[], []]
         self.cursor_time = [0.0, 0.0]
         self._syncing = False
-        self._measuring = False
         self._visible_cursors = [True, False]
         self._line_width = DEFAULT_LINE_WIDTH
         self._time_digits = DEFAULT_TIME_DIGITS
@@ -719,54 +715,53 @@ class GraphPanel(QWidget):
 
     @property
     def measuring(self) -> bool:
-        """Whether the second cursor is shown, which is what measuring means here."""
-        return self._measuring
-
-    def set_measuring(self, enabled: bool) -> None:
-        if enabled == self._measuring:
-            return
-        self._measuring = enabled
-        self._visible_cursors[1] = enabled
-        if enabled:
-            # Switching a cursor on brings it to where the user is looking, not to t = 0.
-            # Cursor 2 lands beside the middle so the two lines never hide each other.
-            centre = self._view_centre()
-            if centre is not None:
-                low, high = self.x_range()
-                beside = centre + (high - low) / 10
-                snapped = self._snap(beside)
-                # Both on one sample would hide one line behind the other.
-                self.cursor_time[1] = beside if snapped == self.cursor_time[0] else snapped
-        for line in self._cursors[1]:
-            line.setValue(self.cursor_time[1])
-            line.setVisible(enabled)
-        self._update_delta()
-        self.measuring_changed.emit(enabled)
-
-    def set_cursor_visible(self, cursor: int, visible: bool) -> None:
-        """Show or hide a cursor line; showing it brings it to the middle of the view."""
-        if cursor == 1:
-            self.set_measuring(visible)
-            return
-        self._visible_cursors[cursor] = visible
-        if visible:
-            centre = self._view_centre()
-            if centre is not None:
-                centre = self._snap(centre)
-                self.set_cursor(centre)
-                self.cursor_moved.emit(centre)
-        for line in self._cursors[cursor]:
-            line.setVisible(visible)
-        self._update_delta()
+        """Whether both cursors are shown (``"two"``): that is what measuring means here."""
+        return self._visible_cursors[1]
 
     def cursor_mode(self) -> str:
-        """``"one"`` (cursor 1 only), ``"two"`` (both), ``"none"``, or ``"second"`` (cursor 2 alone)."""
+        """``"none"`` (no cursor), ``"one"`` (t1) or ``"two"`` (t1, t2 and Δt)."""
         first, second = self._visible_cursors
-        if first and second:
-            return "two"
-        if second:
-            return "second"  # no shortcut mode: either shortcut switches to its own
-        return "one" if first else "none"
+        return "two" if first and second else "one" if first else "none"
+
+    def set_cursor_mode(self, mode: str, *, place: bool = True) -> None:
+        """Show no cursor, t1, or t1 and t2; the modes exclude each other.
+
+        With ``place`` a cursor that appears comes to where the user is looking, not to t = 0: t1 to the
+        middle of the view (the trace follows through :attr:`cursor_moved`), t2 beside it so the two lines
+        never hide each other. ``place=False`` only shows or hides, e.g. when a page hands its cursors on.
+        """
+        if mode not in ("none", "one", "two"):
+            raise ValueError(f"unknown cursor mode {mode!r}")
+        old_first, old_second = self._visible_cursors
+        first, second = mode in ("one", "two"), mode == "two"
+        if (first, second) == (old_first, old_second):
+            return
+        self._visible_cursors = [first, second]
+        if place:
+            if first and not old_first:
+                centre = self._view_centre()
+                if centre is not None:
+                    centre = self._snap(centre)
+                    self.set_cursor(centre)
+                    self.cursor_moved.emit(centre)
+            if second and not old_second:
+                centre = self._view_centre()
+                if centre is not None:
+                    low, high = self.x_range()
+                    beside = centre + (high - low) / 10
+                    snapped = self._snap(beside)
+                    # Both on one sample would hide one line behind the other.
+                    self.cursor_time[1] = beside if snapped == self.cursor_time[0] else snapped
+        was_syncing, self._syncing = self._syncing, True
+        try:
+            for cursor, shown in enumerate((first, second)):
+                for line in self._cursors[cursor]:
+                    line.setValue(self.cursor_time[cursor])
+                    line.setVisible(shown)
+        finally:
+            self._syncing = was_syncing
+        self._update_delta()
+        self.cursor_mode_changed.emit(mode)
 
     def _view_centre(self) -> float | None:
         """Middle of the time axis on screen, or ``None`` when nothing is plotted."""
@@ -975,10 +970,8 @@ class GraphPanel(QWidget):
         either end the cursor sits off-centre. The trace follows through :attr:`cursor_moved`.
         """
         seconds = float(seconds)
-        if not self._visible_cursors[0]:
-            self._visible_cursors[0] = True
-            for line in self._cursors[0]:
-                line.setVisible(True)
+        if self.cursor_mode() == "none":
+            self.set_cursor_mode("one", place=False)
         low, high = self.x_range()
         if high > low:
             half = (high - low) / 2
@@ -987,15 +980,26 @@ class GraphPanel(QWidget):
         self.cursor_moved.emit(seconds)
 
     def restore_cursors(self, first: float, second: float, measure: bool) -> None:
-        """Put both cursors and the measure mode back, e.g. from a workspace."""
-        self._measuring = measure
-        self._visible_cursors[1] = measure
+        """Put both cursors and the measure mode back, e.g. from a workspace.
+
+        ``measure`` shows t2 as well; without it t2 is hidden and t1 keeps being shown or hidden.
+        """
         self.cursor_time[1] = second
         for line in self._cursors[1]:
             line.setValue(second)
-            line.setVisible(measure)
+        if measure:
+            self.set_cursor_mode("two", place=False)
+        elif self.cursor_mode() == "two":
+            self.set_cursor_mode("one", place=False)
         self.set_cursor(first)
-        self.measuring_changed.emit(measure)
+
+    def restore_cursor_state(self, first: float, second: float, mode: str) -> None:
+        """Take over the cursors of another page: both times and the mode, nothing centred or announced."""
+        self.cursor_time[1] = second
+        for line in self._cursors[1]:
+            line.setValue(second)
+        self.set_cursor_mode(mode, place=False)
+        self.set_cursor(first)
 
     def selected_series(self):
         """The series the change-jump buttons act on, set by the signal panel."""
@@ -1028,7 +1032,7 @@ class GraphPanel(QWidget):
             self._show_notice("Select one signal in the list to step through its samples.")
             return False
         if not self._visible_cursors[0]:
-            self._show_notice("Show cursor 1 first.")
+            self._show_notice("Turn on Cursor first.")
             return False
         target = series.step_sample(self.cursor_time[0], forward=forward)
         if target is None:

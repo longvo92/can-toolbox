@@ -179,26 +179,24 @@ def test_the_scroll_bar_moves_the_view_along_the_log(window):
     assert graph.x_range() == pytest.approx((600.0, 650.0))
 
 
-def test_shortcuts_switch_between_one_two_and_no_cursor(window):
+def test_the_two_cursor_buttons_exclude_each_other_and_none_is_allowed(window):
     graph = window.graph
-    assert window.cursor_mode_one_action.shortcut().toString() == "Ctrl+."
-    assert window.cursor_mode_two_action.shortcut().toString() == "Ctrl+,"
-    assert graph.cursor_mode() == "one"
-    window.cursor_mode_two_action.trigger()
-    assert graph.cursor_mode() == "two" and window.cursor2_action.isChecked() and graph.measuring
-    window.cursor_mode_one_action.trigger()
-    assert graph.cursor_mode() == "one" and not window.cursor2_action.isChecked()
-    window.cursor_mode_one_action.trigger()
-    assert graph.cursor_mode() == "none"
-    assert not window.cursor1_action.isChecked() and not window.cursor2_action.isChecked()
-    window.cursor_mode_two_action.trigger()
-    window.cursor_mode_two_action.trigger()
-    assert graph.cursor_mode() == "none"
-    # Cursor 2 alone is no shortcut mode: Ctrl+, brings both, it does not hide them.
-    window.cursor2_action.setChecked(True)
-    assert graph.cursor_mode() == "second"
-    window.cursor_mode_two_action.trigger()
-    assert graph.cursor_mode() == "two" and window.cursor1_action.isChecked()
+    _plot(window, RPM)  # a lane gives the cursors their lines
+    one, two = window.cursor_action, window.cursors_action
+    assert one.shortcut().toString() == "Ctrl+." and two.shortcut().toString() == "Ctrl+,"
+    assert (one.text(), two.text()) == ("Cursor", "2 Cursors")
+    assert graph.cursor_mode() == "one" and one.isChecked() and not two.isChecked()
+    two.trigger()  # 2 Cursors on: both lines show and Cursor is unticked
+    assert graph.cursor_mode() == "two" and two.isChecked() and not one.isChecked() and graph.measuring
+    one.trigger()  # and back: t2 goes
+    assert graph.cursor_mode() == "one" and one.isChecked() and not two.isChecked()
+    one.trigger()  # the ticked one switched off: no cursor
+    assert graph.cursor_mode() == "none" and not one.isChecked() and not two.isChecked()
+    two.trigger()
+    two.trigger()
+    assert graph.cursor_mode() == "none" and not one.isChecked() and not two.isChecked()
+    two.trigger()  # from no cursor straight to two: both lines
+    assert graph.cursor_mode() == "two" and graph._cursors[0][0].isVisible() and graph._cursors[1][0].isVisible()
 
 
 def test_graph_settings_change_the_initial_window_and_fit_limit(window, settings, long_log):
@@ -411,7 +409,7 @@ def test_the_toolbar_reads_t1_t2_and_delta_for_the_cursors_that_are_shown(window
     graph.set_cursor(12.5)
     assert graph.cursor_mode() == "one"
     assert graph.delta_label.text() == "t1 = 12.500 s"
-    window.cursor_mode_two_action.trigger()
+    window.cursors_action.trigger()
     first, second = graph.cursor_time
     assert graph.delta_label.text() == f"t1 = {first:.3f} s   t2 = {second:.3f} s   Δt = {second - first:.3f} s"
     graph.set_cursor(20.0)  # the keys, the buttons and Go to Time all end here
@@ -419,13 +417,13 @@ def test_the_toolbar_reads_t1_t2_and_delta_for_the_cursors_that_are_shown(window
     assert f"Δt = {second - 20.0:.3f} s" in graph.delta_label.text()
     graph._cursors[1][0].setValue(30.0)  # a drag of cursor 2
     assert graph.delta_label.text() == "t1 = 20.000 s   t2 = 30.000 s   Δt = 10.000 s"
-    window.cursor_mode_one_action.trigger()
+    window.cursor_action.trigger()
     assert graph.delta_label.text() == "t1 = 20.000 s"
-    window.cursor_mode_one_action.trigger()
+    window.cursor_action.trigger()
     assert graph.cursor_mode() == "none" and graph.delta_label.text() == ""
-    window.cursor2_action.setChecked(True)
+    window.cursors_action.trigger()
     # Switching a cursor on brings it to the middle of the view.
-    assert graph.cursor_mode() == "second" and graph.delta_label.text() == f"t2 = {graph.cursor_time[1]:.3f} s"
+    assert graph.cursor_mode() == "two" and graph.delta_label.text().startswith("t1 = ")
 
 
 # -- cursor value label ---------------------------------------------------------------------
@@ -577,7 +575,7 @@ def test_resting_near_cursor_2_shows_its_value_and_a_hidden_cursor_shows_none(wi
     first = int(low) + 5.0
     second = int(low) + 40.8  # held sample at x.5 below it: an odd index
     graph.set_cursor(first)
-    graph.set_measuring(True)
+    graph.set_cursor_mode("two")
     graph._cursors[1][0].setValue(second)
     view = graph._order[0]
     _rest(graph, _cursor_pos(view, second, 3))
@@ -585,15 +583,15 @@ def test_resting_near_cursor_2_shows_its_value_and_a_hidden_cursor_shows_none(wi
     assert graph.cursor_label.isVisible()
     assert graph.cursor_label_text().splitlines()[1] == f"{1984 + (index % 256) / 4:g} rpm"
     # Near the right edge the label flips to the left of the line, so it stays on screen.
-    graph.set_measuring(False)
-    graph.set_measuring(True)
+    graph.set_cursor_mode("one")
+    graph.set_cursor_mode("two")
     edge = view.plot.vb.mapSceneToView(QPointF(view.plot.vb.sceneBoundingRect().right() - 10, 0)).x()
     graph._cursors[1][0].setValue(edge)
     _rest(graph, _cursor_pos(view, edge, -3))
     rect, line_x = graph.cursor_label.sceneBoundingRect(), _cursor_pos(view, edge).x()
     assert graph.cursor_label.isVisible() and rect.right() <= line_x + 1
 
-    graph.set_measuring(False)
+    graph.set_cursor_mode("one")
     _rest(graph, _cursor_pos(view, second, 3))
     assert not graph.cursor_label.isVisible()
 
@@ -629,7 +627,7 @@ def test_go_to_centres_the_view_on_the_time_and_keeps_its_width(window):
 def test_go_to_shows_cursor_1_when_it_was_hidden(window):
     graph = window.graph
     _plot(window, RPM)
-    window.cursor_mode_one_action.trigger()
+    window.cursor_action.trigger()
     assert graph.cursor_mode() == "none"
     graph.go_to(300.0)
     assert graph.cursor_mode() == "one" and graph._cursors[0][0].isVisible()
@@ -1067,7 +1065,7 @@ def test_a_narrow_graph_keeps_the_cursor_times_and_shows_what_its_toolbar_hides(
         window.statistics_dock.show()
         window.resize(1280, 720)
         _plot(window, RPM)
-        graph.set_cursor_visible(1, True)
+        graph.set_cursor_mode("two")
         graph.setMaximumWidth(300)  # as narrow as the docks leave it on a small screen
         app.processEvents()
         label = graph.delta_label
@@ -1109,7 +1107,7 @@ def test_the_cursor_readout_uses_the_timestamp_decimals(window):
 def test_moving_a_cursor_never_moves_the_canvas_or_wraps_the_readout(window, width):
     graph = window.graph
     _plot(window, RPM)
-    window.cursor_mode_two_action.trigger()
+    window.cursors_action.trigger()
     window.setMinimumWidth(0)
     window.resize(width, 800)
     QApplication.processEvents()

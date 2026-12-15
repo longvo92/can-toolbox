@@ -59,21 +59,19 @@ def test_a_tab_takes_over_the_time_range_and_cursors(window):
     first = window.pages.current
     _plot(window, RPM)
     first.graph.set_x_range(1000.0, 1100.0)
-    first.graph.set_measuring(True)
+    first.graph.set_cursor_mode("two")
     first.graph.set_cursor(1050.0)
     second = window.pages.add()
     assert second.graph.x_range() == pytest.approx(first.graph.x_range())
     assert second.graph.cursor_time[0] == pytest.approx(1050.0)
     assert second.graph.measuring
-    assert window.cursor2_action.isChecked()
+    assert window.cursors_action.isChecked() and not window.cursor_action.isChecked()
+    assert second.graph.cursor_mode() == "two"
 
 
 def test_settings_reach_every_page_and_the_last_page_stays(window):
-    from can_toolbox.ui.settings_dialog import LINE_WIDTH_KEY
-
     second = window.pages.add()
-    window._settings.setValue(LINE_WIDTH_KEY, 4)
-    window.apply_graph_settings()
+    window.set_line_width(4)  # View → Line Width
     assert [page.graph.line_width() for page in window.pages.pages] == [4, 4]
     assert window.pages.remove(second)
     assert window.pages.remove(window.pages.pages[0]) is False  # the last page cannot be closed
@@ -148,7 +146,7 @@ def test_cursor_1_handed_to_a_tab_keeps_the_trace_on_it(window):
     _plot(window, RPM)
     second = window.pages.add()
     _plot(window, GEAR)
-    second.graph.set_cursor_visible(0, False)
+    second.graph.set_cursor_mode("none", place=False)
     window.pages.set_current(first)
     first.graph.set_cursor(1457.0)
     window.pages.set_current(second)

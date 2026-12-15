@@ -289,7 +289,7 @@ def test_graph_plots_signals_and_syncs_cursor_with_trace(window, log_files):
     assert _cell(window, 0, 0) == "0.020"
     assert _value(panel, 1, 1) == "Park"
 
-    window.cursor2_action.setChecked(True)
+    window.cursors_action.setChecked(True)
     assert window.graph.measuring
     window.graph._cursors[1][0].setValue(0.1)
     assert window.graph.delta_label.text() == "t1 = 0.025 s   t2 = 0.100 s   Δt = 0.075 s"
@@ -469,7 +469,7 @@ def test_workspace_restores_log_dbcs_trace_settings_and_plots(app, window, legac
         assert [series.ref.signal for series in other.graph.series] == ["Gear"]
         assert [entry.ref.signal for entry in other.signals.entries()] == ["Gear"]
         assert other.graph.cursor_time == [0.05, 0.2] and other.graph.measuring
-        assert other.cursor2_action.isChecked()
+        assert other.cursors_action.isChecked()
 
         missing = tmp_path / "missing.cantoolbox.json"
         missing.write_text(saved.read_text(encoding="utf-8").replace("drive.blf", "gone.blf"), encoding="utf-8")
@@ -557,9 +557,9 @@ def test_fit_x_covers_the_log_and_fit_y_follows_the_visible_window(window, log_f
     window.zoom_out_action.trigger()
     assert (window.graph.x_range()[1] - window.graph.x_range()[0]) == pytest.approx(high - low, rel=0.01)
 
-    window.cursor1_action.setChecked(False)
+    window.cursor_action.setChecked(False)
     assert not window.graph._cursors[0][0].isVisible()
-    window.cursor1_action.setChecked(True)
+    window.cursor_action.setChecked(True)
     assert window.graph._cursors[0][0].isVisible()
     window.hide()
 
@@ -574,13 +574,13 @@ def test_switching_a_cursor_on_brings_it_to_the_middle_of_the_view(window, log_f
     low, high = window.graph.x_range()
     centre = (low + high) / 2
 
-    window.cursor1_action.setChecked(False)
-    window.cursor1_action.setChecked(True)
+    window.cursor_action.setChecked(False)
+    window.cursor_action.setChecked(True)
     assert window.graph.cursor_time[0] == pytest.approx(centre)
     # The trace follows the cursor the way it follows a drag.
     assert _cell(window, 0, 0) == "0.390"
 
-    window.cursor2_action.setChecked(True)
+    window.cursors_action.setChecked(True)
     assert window.graph.cursor_time[1] == pytest.approx(centre + (high - low) / 10)
     assert window.graph.cursor_time[1] != window.graph.cursor_time[0]
     window.hide()
@@ -1192,9 +1192,9 @@ def test_snapping_never_pulls_a_cursor_off_screen_or_onto_the_other(window, log_
     # Cursor 2 lands beside cursor 1, never on the same sample.
     graph._plots[0].setXRange(0.0, 0.01, padding=0)
     graph.set_cursor(0.0)
-    window.cursor2_action.setChecked(True)
+    window.cursors_action.setChecked(True)
     assert graph.cursor_time[1] != graph.cursor_time[0]
-    window.cursor2_action.setChecked(False)
+    window.cursor_action.setChecked(True)  # 2 Cursors off by choosing Cursor again
 
     # Real arrow keys on the plot step cursor 1; a hidden cursor stays put.
     graph._plots[0].setXRange(0.0, 0.4, padding=0)
@@ -1207,7 +1207,7 @@ def test_snapping_never_pulls_a_cursor_off_screen_or_onto_the_other(window, log_
     QTest.keyClick(graph.canvas, Qt.Key.Key_Left)
     QTest.keyClick(graph.canvas, Qt.Key.Key_Left)
     assert graph.cursor_time[0] == pytest.approx(0.09)
-    window.cursor1_action.setChecked(False)
+    window.cursor_action.setChecked(False)
     assert not graph.step_sample(forward=True) and graph.cursor_time[0] == pytest.approx(0.09)
 
 
@@ -1777,11 +1777,11 @@ def test_go_to_time_shows_cursor_1_again_and_updates_the_signal_values(window, l
 
     _load(window, log_files[0])
     window.plot_signal(SignalRef(1, 0x100, "Engine", "Gear"))
-    window.cursor_mode_one_action.trigger()  # hides cursor 1
-    assert not window.cursor1_action.isChecked()
+    window.cursor_action.trigger()  # switches Cursor off
+    assert not window.cursor_action.isChecked()
     _answer_go_to(monkeypatch, "0.0251")
     window.go_to_time_action.trigger()
-    assert window.cursor1_action.isChecked() and window.graph.cursor_mode() == "one"
+    assert window.cursor_action.isChecked() and window.graph.cursor_mode() == "one"
     assert _value(window.signal_panel, 0, 1) == "Park"  # frame 2 at 20 ms: Gear = 0
     _answer_go_to(monkeypatch, "0.035")
     window.go_to_time_action.trigger()

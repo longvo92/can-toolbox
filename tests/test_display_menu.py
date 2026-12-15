@@ -44,10 +44,10 @@ def test_graph_actions_live_on_the_toolbar_and_keep_their_shortcuts(window, log_
     from tests.test_logview_window import _load
 
     view = window.view_menu.actions()
+    cursors = (window.cursor_action, window.cursors_action)
     for action in window.graph_actions:
-        assert action not in view and action in window.actions()
-    for action in (window.cursor_mode_one_action, window.cursor_mode_two_action,
-                   window.default_all_y_action, window.go_to_time_action):
+        assert (action in view) == (action in cursors) and action in window.actions()
+    for action in (*cursors, window.default_all_y_action, window.go_to_time_action):
         assert action in view
     _load(window, log_files[0])
     window.show()

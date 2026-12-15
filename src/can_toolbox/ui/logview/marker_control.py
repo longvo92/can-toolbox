@@ -236,8 +236,6 @@ class MarkerController:
             return
         if window.view is None:
             return
-        if not window.cursor1_action.isChecked():
-            window.cursor1_action.setChecked(True)
         window.graph.go_to(self.seconds_of(marker.time_ns))
         window._update_signal_values()
 
@@ -261,7 +259,6 @@ class MarkerController:
         except MarkerError:
             return
         t_a, t_b = sorted((self.seconds_of(a.time_ns), self.seconds_of(b.time_ns)))
-        window.cursor1_action.setChecked(True)
         window.graph.restore_cursors(t_a, t_b, True)
         window._cursor_moved(t_a)
         window._update_signal_values()
