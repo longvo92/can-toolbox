@@ -401,6 +401,7 @@ SHELL_VI = {
     "Command Palette…": "Bảng lệnh…",
     "Type a command, a log or a signal": "Gõ lệnh, log hoặc signal",
     "Search commands (Ctrl+K)": "Tìm lệnh (Ctrl+K)",
+    "Copy Runtime Info": "Sao chép thông tin phiên bản",
     "No match": "Không tìm thấy",
     "Add DBC…": "Thêm DBC…",
     "Main Toolbar": "Thanh công cụ chính",

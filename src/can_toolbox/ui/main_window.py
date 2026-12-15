@@ -125,9 +125,7 @@ class MainWindow(LogViewerWindow):
             )
         )
         release_note_action.triggered.connect(self._show_release_note)
-        about_action.triggered.connect(lambda: self._show_help_document(
-            "About", "help/about_vi.md" if self.gui_language == "vi" else "help/about.md",
-        ))
+        about_action.triggered.connect(self._show_about)
         self.busy_changed.connect(self._on_viewer_busy)
 
     def _update_extra_language(self) -> None:
@@ -239,6 +237,22 @@ class MainWindow(LogViewerWindow):
             QMessageBox.critical(self, title, self._tr("Unable to open help file: {error}", error=exc))
             return
         self._show_markdown(title, content)
+
+    def _show_about(self) -> None:
+        from PySide6.QtGui import QIcon
+
+        from can_toolbox.ui.about_dialog import build_about_dialog
+
+        title = self._tr("About")
+        name = "help/about_vi.md" if self.gui_language == "vi" else "help/about.md"
+        try:
+            content = _read_resource_text(name)
+        except OSError as exc:
+            QMessageBox.critical(self, title, self._tr("Unable to open help file: {error}", error=exc))
+            return
+        dialog = build_about_dialog(self, self.markdown_viewer(content), self.gui_language,
+                                    QIcon(str(resource_path("app.ico"))))
+        dialog.exec()
 
     def _show_release_note(self) -> None:
         title = self._tr("Release note")
