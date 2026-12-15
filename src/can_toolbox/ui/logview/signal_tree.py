@@ -126,7 +126,17 @@ class SignalTree(QTreeWidget):
             parent.setExpanded((searching or message is not None) and visible > 0)
 
     def selected_refs(self) -> list[SignalRef]:
-        return [ref for item in self.selectedItems() if (ref := item.data(0, Qt.ItemDataRole.UserRole))]
+        """The signals to add: each selected signal, and every signal of a selected message (the ones a search
+        hides too), top to bottom and once each."""
+        found: list[SignalRef] = []
+        for item in self._selected_in_order():
+            if item.data(0, OWNER_ROLE):
+                children = (item.child(index) for index in range(item.childCount()))
+                refs = [child.data(0, Qt.ItemDataRole.UserRole) for child in children]
+            else:
+                refs = [item.data(0, Qt.ItemDataRole.UserRole)]
+            found.extend(ref for ref in refs if ref and ref not in found)
+        return found
 
     # -- copy ----------------------------------------------------------------------------
 

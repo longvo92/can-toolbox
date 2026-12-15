@@ -290,3 +290,28 @@ def test_the_browser_menu_copies_nothing_without_a_selection(browser):
     QApplication.clipboard().setText("before")
     browser._show_menu(browser.tree.rect().center())
     assert QApplication.clipboard().text() == "before"
+
+
+# -- Add to Graph from a message ---------------------------------------------------------
+
+
+def test_a_selected_message_stands_for_all_its_signals(browser):
+    tree = browser.tree
+    brake, engine = tree.topLevelItem(0), tree.topLevelItem(1)
+    engine.setSelected(True)
+    assert [ref.signal for ref in tree.selected_refs()] == ["Rpm", "Gear"]
+    # a signal of the same message too: no duplicate, and the order is the list's
+    engine.setExpanded(True)
+    engine.child(1).setSelected(True)
+    brake.setSelected(True)
+    assert [ref.signal for ref in tree.selected_refs()] == ["Pressure", "Rpm", "Gear"]
+
+
+def test_a_message_adds_the_signals_a_search_hides_too(browser):
+    tree = browser.tree
+    tree.apply_filter("rpm")
+    engine = next(tree.topLevelItem(i) for i in range(tree.topLevelItemCount())
+                  if tree.topLevelItem(i).text(SIGNAL_COLUMN).startswith("Engine"))
+    assert engine.child(1).isHidden()  # Gear does not match
+    engine.setSelected(True)
+    assert [ref.signal for ref in tree.selected_refs()] == ["Rpm", "Gear"]
