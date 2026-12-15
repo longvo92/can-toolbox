@@ -1206,3 +1206,28 @@ def test_resting_near_a_marker_line_shows_its_name_and_the_lane_values(window):
     graph.set_cursor(seconds)
     _rest(graph, _cursor_pos(rpm_view, seconds, 2))
     assert graph.cursor_label_text().splitlines()[0] == "Rpm (Engine, CAN 1) [rpm]"
+
+
+def test_2_cursors_works_after_go_to_switched_cursor_back_on(window):
+    _plot(window, RPM)
+    graph = window.graph
+    window.cursor_action.trigger()  # Cursor off: no cursor
+    assert graph.cursor_mode() == "none"
+    graph.go_to(300.0)  # a trace double-click, a marker or Go to Time brings t1 back
+    assert graph.cursor_mode() == "one" and window.cursor_action.isChecked()
+    window.cursors_action.trigger()
+    assert graph.cursor_mode() == "two"
+    assert window.cursors_action.isChecked() and not window.cursor_action.isChecked()
+    window.cursor_action.trigger()
+    assert graph.cursor_mode() == "one" and not window.cursors_action.isChecked()
+
+
+def test_the_readout_has_room_for_a_cursor_in_the_padding_past_the_log(window):
+    _plot(window, RPM)
+    graph = window.graph
+    graph.set_x_range(-5.0, 99999.0)  # a wide view: times of five digits
+    narrow = graph._readout_width()
+    graph.set_time_bounds(10.0)
+    graph.set_cursor(10.05)
+    assert graph._readout_width() >= narrow - 40  # sized from the view as well as the log
+    assert graph.delta_label.fontMetrics().horizontalAdvance(graph.delta_label.text()) <= graph.delta_label.width()

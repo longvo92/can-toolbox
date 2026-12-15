@@ -176,24 +176,26 @@ def stage_gui(_workdir: Path) -> None:
             raise AssertionError("Graphics is not the central widget")
         if window.graph_splitter.widget(0) is not window.signal_panel:
             raise AssertionError("the signal panel is not beside the graph")
-        if not window.browser_window.windowTitle():
-            raise AssertionError("the signal browser window has no title")
-        if window.trace_window.widget is not window.trace_panel or not window.trace_window.windowTitle():
-            raise AssertionError("the trace is not in its own titled window")
+        if not window.browser_dock.windowTitle() or window.browser_dock.widget() is not window.signal_browser:
+            raise AssertionError("the signal browser dock has no title")
+        if window.trace_dock.widget() is not window.trace_panel or not window.trace_dock.windowTitle():
+            raise AssertionError("the trace is not in its own titled dock")
         if any(action.icon().isNull() for action in window.graph_actions):
             raise AssertionError("a toolbar action lost its icon")
         window.show()
         app.processEvents()
-        if not window.trace_window.isVisible():
-            raise AssertionError("the trace window did not open with the viewer")
+        if not window.trace_dock.isVisible() or window.trace_dock.isFloating():
+            raise AssertionError("the trace is not docked in the viewer")
+        if any(dock.isVisible() or not dock.isFloating() for dock in window.panel_docks):
+            raise AssertionError("a panel is not floating and hidden at start")
         tools = []
         for key in (COMPARE_TOOL,):
             tool = window.open_tool(key)
             tools.append(tool.windowTitle())
             tool.close()
         app.processEvents()
-        print(f"gui: docks {titles}, browser '{window.browser_window.windowTitle()}', "
-              f"trace '{window.trace_window.windowTitle()}', tools {tools}")
+        print(f"gui: docks {titles}, browser '{window.browser_dock.windowTitle()}', "
+              f"trace '{window.trace_dock.windowTitle()}', tools {tools}")
     finally:
         window.close()
         window.deleteLater()

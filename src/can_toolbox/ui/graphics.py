@@ -647,7 +647,9 @@ class GraphPanel(QWidget):
     def _readout_width(self) -> int:
         """Pixels the readout needs for the widest text of the shown cursors, at the decimals and log length set."""
         digits = self._time_digits
-        whole = max(len(str(int(self._duration))), 1)
+        # A cursor may sit in the padding past either end of the log.
+        low, high = self.x_range()
+        whole = max(len(str(int(max(self._duration, abs(low), abs(high))))), 1)
         widest = float("-" + "8" * whole + "." + "8" * digits)
         mode = self.cursor_mode()
         template = cursor_readout_text(mode if mode != "none" else "one", widest, widest, digits, self._binder.tr)
@@ -1686,7 +1688,8 @@ class GraphPanel(QWidget):
         mark = self.mark_near(self._bar.seconds_at(self._bar.mapFromScene(scene_pos).x()))
         if mark is None:
             return None
-        values = marker_value_text("", self.series, mark.seconds, self._binder.tr) if self.series else ""
+        shown = [series for view in self._order for _entry, series in view.members]  # the lanes on screen
+        values = marker_value_text("", shown, mark.seconds, self._binder.tr) if shown else ""
         return f"{mark.tooltip}\n\n{values}" if values else mark.tooltip
 
     def cursor_near(self, scene_pos) -> tuple[int, _LaneView] | None:

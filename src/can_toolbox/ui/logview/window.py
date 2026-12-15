@@ -951,7 +951,7 @@ class LogViewerWindow(QMainWindow):
         self.zoom_out_action.triggered.connect(lambda: self.graph.zoom(1 / ZOOM_STEP))
         # toggled, not triggered: ticking a button by code (a marker, a workspace) has to act too.
         for action in (self.cursor_action, self.cursors_action):
-            action.toggled.connect(lambda _on: self.set_cursor_mode(self._ticked_cursor_mode()))
+            action.toggled.connect(self._cursor_button_toggled)
         self.go_to_time_action.triggered.connect(self._choose_go_to_time)
         self._wire_markers()
         self._wire_pins()
@@ -1827,15 +1827,25 @@ class LogViewerWindow(QMainWindow):
             return 0.0
         return (int(view.frames.time_ns[view.order[-1]]) - view.origin_ns) / 1e9
 
+    def _cursor_button_toggled(self, _on: bool) -> None:
+        if not getattr(self, "_ticking_cursors", False):
+            self.set_cursor_mode(self._ticked_cursor_mode())
+
     def _ticked_cursor_mode(self) -> str:
         return "one" if self.cursor_action.isChecked() else "two" if self.cursors_action.isChecked() else "none"
 
     def _tick_cursor_actions(self, mode: str) -> None:
-        """Show the graph's cursor mode on the two buttons without running them again."""
-        for action, shown in ((self.cursor_action, mode == "one"), (self.cursors_action, mode == "two")):
-            action.blockSignals(True)
-            action.setChecked(shown)
-            action.blockSignals(False)
+        """Show the graph's cursor mode on the two buttons without running them again.
+
+        A flag, not ``blockSignals``: the action group follows its buttons through their ``changed`` signal, and a
+        blocked button would leave it believing another one is on.
+        """
+        self._ticking_cursors = True
+        try:
+            for action, shown in ((self.cursor_action, mode == "one"), (self.cursors_action, mode == "two")):
+                action.setChecked(shown)
+        finally:
+            self._ticking_cursors = False
 
     def _cursor_mode_changed(self, graph, mode: str) -> None:
         if graph is self.graph:

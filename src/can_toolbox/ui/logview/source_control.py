@@ -284,7 +284,6 @@ class SourceController:
         if self.batch_status is not None:
             status, self.batch_status = self.batch_status, None
             self.window._set_status(status[0], **status[1])
-        self.window.show_log_info()
 
     def on_build_failed(self, message: str) -> None:
         opening = self.window.workspace_control.deferred is not None
