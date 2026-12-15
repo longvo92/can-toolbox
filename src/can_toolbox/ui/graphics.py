@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
     QMenu,
     QPushButton,
     QScrollBar,
+    QSizePolicy,
     QToolBar,
     QToolButton,
     QToolTip,
@@ -45,6 +46,7 @@ MESSAGE_MIME = "application/x-can-toolbox-message"
 # One lane per signal at most: a page holds MAX_SIGNALS signals.
 MAX_PLOTS = MAX_SIGNALS
 NOTICE_MS = 3000
+READOUT_MARGINS = (8, 2, 8, 2)  # the cursor readout's contents margins: left, top, right, bottom
 # A one-lane group draws at most this many signals over each other; the rest stay in the list.
 MAX_CURVES_PER_LANE = 16
 # A press on a marker flag becomes a drag after the mouse moved this many pixels.
@@ -253,6 +255,22 @@ def lane_title(series) -> str:
 
 def _value_text(series, seconds: float, tr) -> str:
     return tr("no sample") if series.value_at(seconds) is None else series.text_at(seconds)
+
+
+def cursor_readout_text(mode: str, first: float, second: float, digits: int, tr) -> str:
+    """The cursor times as the toolbar and a saved image show them: t1, t2 and Δt of the shown cursors.
+
+    ``mode`` is the graph's cursor mode: ``"one"`` reads t1, ``"two"`` reads t1, t2 and Δt, anything
+    else reads nothing (``"second"``, the old t2-alone mode, reads t2 until the modes are exclusive).
+    """
+    parts = []
+    if mode in ("one", "two"):
+        parts.append(tr("t1 = {t1} s", t1=f"{first:.{digits}f}"))
+    if mode in ("two", "second"):
+        parts.append(tr("t2 = {t2} s", t2=f"{second:.{digits}f}"))
+    if mode == "two":
+        parts.append(tr("Δt = {delta} s", delta=f"{second - first:.{digits}f}"))
+    return "   ".join(parts)
 
 
 def cursor_value_text(series_list, seconds: float, tr) -> str:
@@ -612,24 +630,58 @@ class GraphPanel(QWidget):
         row.setSpacing(0)
         row.setColumnStretch(0, 1)
         row.addWidget(self.toolbar, 0, 0)
-        self.delta_label.setContentsMargins(8, 2, 8, 2)
-        self.delta_label.setWordWrap(True)  # narrower than all three times: two lines, never cut
+        self.delta_label.setContentsMargins(*READOUT_MARGINS)
+        # One line whose width is reserved from the widest text it can show (see _update_readout_geometry), so a
+        # time changing while a cursor is dragged never moves the row, resizes the canvas or shifts the time axis.
+        self.delta_label.setWordWrap(False)
         self.delta_label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        self.delta_label.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Preferred)
         self._readout_below = False
         row.addWidget(self.delta_label, 0, 1)
         return row
 
-    def _place_readout(self) -> None:
-        text = self.delta_label.fontMetrics().horizontalAdvance(self.delta_label.text()) + 16  # and its margins
-        below = self.toolbar.sizeHint().width() + text > self.width()
+    def _readout_width(self) -> int:
+        """Pixels the readout needs for the widest text of the shown cursors, at the decimals and log length set."""
+        digits = self._time_digits
+        whole = max(len(str(int(self._duration))), 1)
+        widest = float("-" + "8" * whole + "." + "8" * digits)
+        mode = self.cursor_mode()
+        template = cursor_readout_text(mode if mode != "none" else "one", widest, widest, digits, self._binder.tr)
+        margins = READOUT_MARGINS[0] + READOUT_MARGINS[2]
+        return self.delta_label.fontMetrics().horizontalAdvance(template) + margins + 4
+
+    def _update_readout_geometry(self) -> None:
+        """Reserve the readout's width and pick its row: beside the buttons, or under them when too narrow.
+
+        Runs when the panel is resized or a setting changes (cursor mode, decimals, language, log length), never
+        while a cursor moves.
+        """
+        label = self.delta_label
+        reserved = self._readout_width()
+        below = self.toolbar.sizeHint().width() + reserved > self.width()
         if below != self._readout_below:
             self._readout_below = below
-            self._toolbar_row.removeWidget(self.delta_label)
-            self._toolbar_row.addWidget(self.delta_label, *((1, 0, 1, 2) if below else (0, 1)))
+            self._toolbar_row.removeWidget(label)
+            self._toolbar_row.addWidget(label, *((1, 0, 1, 2) if below else (0, 1)))
+        unlimited = 16_777_215
+        # Only a panel too narrow for even one line gets a second one, and then at a height fixed by the widest text.
+        lines = 1 if not below or reserved <= self.width() else -(-reserved // max(self.width(), 1))
+        label.setWordWrap(lines > 1)
+        if below:
+            label.setMinimumWidth(0)
+            label.setMaximumWidth(unlimited)
+        else:
+            label.setFixedWidth(reserved)
+        line = label.fontMetrics().lineSpacing()
+        if lines > 1:
+            label.setFixedHeight(lines * line + READOUT_MARGINS[1] + READOUT_MARGINS[3])
+        else:
+            label.setMinimumHeight(0)
+            label.setMaximumHeight(unlimited)
 
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
-        self._place_readout()
+        self._update_readout_geometry()
         self._mark_overflow()
 
     def _update_icons(self) -> None:
@@ -748,6 +800,7 @@ class GraphPanel(QWidget):
         if high > low and self._clamped(low, high) != (low, high):  # setting the same range still costs every lane
             self.set_x_range(low, high)
         self._update_scrollbar()
+        self._update_readout_geometry()  # a longer log needs wider times
 
     def _padding(self) -> float:
         return EDGE_PADDING * min(self._duration, self._fit_limit)
@@ -1060,6 +1113,7 @@ class GraphPanel(QWidget):
         self._bar.configure(self._display_marks(), *self._marker_colors())
         self._style_cursor_label()
         self._rebuild_all()
+        self._update_readout_geometry()
 
     def set_languages(self) -> None:
         self._update_language()
@@ -1754,20 +1808,13 @@ class GraphPanel(QWidget):
         """
         first, second = self.cursor_time
         shown_first, shown_second = self._visible_cursors
-        tr = self._binder.tr
-        digits = self._time_digits
-        parts = []
-        if shown_first:
-            parts.append(tr("t1 = {t1} s", t1=f"{first:.{digits}f}"))
-        if shown_second:
-            parts.append(tr("t2 = {t2} s", t2=f"{second:.{digits}f}"))
-        if shown_first and shown_second:
-            parts.append(tr("Δt = {delta} s", delta=f"{second - first:.{digits}f}"))
-        self._delta_text = "   ".join(parts)
+        self._delta_text = cursor_readout_text(
+            self.cursor_mode(), first, second, self._time_digits, self._binder.tr)
         self.hide_cursor_label()
         self._notice_timer.stop()
         self.delta_label.setText(self._delta_text)
-        self._place_readout()
+        self.delta_label.setToolTip("")
+        self._update_readout_geometry()
         cursors = (first, second, shown_first, shown_second)
         if cursors != self._reported_cursors:  # new lanes are no news about the cursors
             self._reported_cursors = cursors
@@ -1777,8 +1824,10 @@ class GraphPanel(QWidget):
         """Say why a step did nothing: in place of the t1/t2 text for a few seconds, never a dialog."""
         text = self._binder.tr(key)
         self.delta_label.setText(text)
+        self.delta_label.setToolTip(text)  # the label keeps its width: a long notice is cut, the tooltip has it all
         self._notice_timer.start()
         self.notice.emit(text)
 
     def _refresh_delta_text(self) -> None:
         self.delta_label.setText(getattr(self, "_delta_text", ""))
+        self.delta_label.setToolTip("")

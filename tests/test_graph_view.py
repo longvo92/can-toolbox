@@ -1103,3 +1103,29 @@ def test_the_cursor_readout_uses_the_timestamp_decimals(window):
     assert graph.time_digits() == 3 and graph.delta_label.text() == "t1 = 1.500 s"
     graph.set_time_digits(9)
     assert graph.delta_label.text() == "t1 = 1.500000000 s"
+
+
+@pytest.mark.parametrize("width", [560, 760, 1100])
+def test_moving_a_cursor_never_moves_the_canvas_or_wraps_the_readout(window, width):
+    graph = window.graph
+    _plot(window, RPM)
+    window.cursor_mode_two_action.trigger()
+    window.setMinimumWidth(0)
+    window.resize(width, 800)
+    QApplication.processEvents()
+    line = graph._cursors[0][0]
+    label = graph.delta_label
+    needed = graph._readout_width()
+    assert label.wordWrap() == (needed > graph.width())  # one line whenever the panel has room for it
+    wrapped = label.wordWrap()
+    canvas, below, height, label_width = graph.canvas.geometry(), graph._readout_below, label.height(), label.width()
+    for seconds in (1.5, 12.25, 123.125, 999.0, 1499.5, 3.0):
+        line.setValue(seconds)
+        graph._cursor_dragged(0, line)
+        QApplication.processEvents()
+        assert graph.canvas.geometry() == canvas
+        assert graph._readout_below == below
+        assert label.height() == height and label.width() == label_width and label.wordWrap() == wrapped
+        if not wrapped:
+            text_width = label.fontMetrics().horizontalAdvance(label.text())
+            assert text_width + label.contentsMargins().left() + label.contentsMargins().right() <= label.width()
