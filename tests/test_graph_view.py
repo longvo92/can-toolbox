@@ -1127,3 +1127,26 @@ def test_moving_a_cursor_never_moves_the_canvas_or_wraps_the_readout(window, wid
         if not wrapped:
             text_width = label.fontMetrics().horizontalAdvance(label.text())
             assert text_width + label.contentsMargins().left() + label.contentsMargins().right() <= label.width()
+
+
+def test_a_saved_image_carries_the_cursor_times(window):
+    graph = window.graph
+    _plot(window, RPM)
+    graph.set_cursor(1.5)
+    plots = graph.canvas.grab().toImage()
+    ratio = plots.devicePixelRatio()
+    assert graph.image_caption() == "t1 = 1.500 s"
+    image = graph.image()
+    assert image.width() == plots.width() and image.height() > plots.height()
+    background = QColor(graph._theme.plot_bg)
+    band = image.copy(0, 0, image.width(), image.height() - plots.height())
+    assert any(band.pixelColor(x, y) != background for x in range(band.width()) for y in range(band.height()))
+    window.cursors_action.trigger()
+    first, second = graph.cursor_time
+    caption = graph.image_caption()
+    assert caption == f"t1 = {first:.3f} s   t2 = {second:.3f} s   Δt = {second - first:.3f} s"
+    graph.set_time_digits(6)
+    assert graph.image_caption().startswith(f"t1 = {first:.6f} s")
+    window.cursors_action.trigger()  # no cursor: the picture is the canvas as before
+    assert graph.image_caption() == ""
+    assert graph.image().size() == plots.size() and ratio >= 1

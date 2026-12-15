@@ -20,6 +20,7 @@ for the procedure.
 - **A narrow graph** shows the cursor times under its toolbar, and the button to the hidden tools is easy to see.
 - **Line Width and Timestamp Decimals moved to the View menu** and apply at once; Settings no longer lists them. Timestamps show **3 decimals** by default (was 6), and the cursor times beside the graph follow the same choice.
 - **Cursor and 2 Cursors replace Cursor 1 and Cursor 2.** They exclude each other: turning one on shows its lines and turns the other off, turning the lit one off leaves no cursor (Ctrl+. and Ctrl+, do the same). Cursor 2 alone no longer exists.
+- **Copy and Save Image add the cursor times**: with Cursor on the picture says t1, with 2 Cursors t1, t2 and Δt, with the Timestamp Decimals you chose. With no cursor the picture is as before.
 - **The cursor times stay on one line and stay put**: t1, t2 and Δt no longer wrap or change the row while a cursor moves, so dragging t1 is smooth.
 - **The main toolbar can always be brought back**: **View → Main Toolbar** switches it on again, even with every window hidden.
 - **The online measurement stays responsive with many signals and messages.** Redrawing the graph and the Statistics tables costs much less, and when a screen is slow to draw, the display updates less often instead of lagging behind clicks. No frame is lost.

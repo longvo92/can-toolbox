@@ -9,8 +9,8 @@ from dataclasses import dataclass
 
 import numpy as np
 import pyqtgraph as pg
-from PySide6.QtCore import QEvent, QMimeData, QPointF, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QAction, QColor, QImage, QKeySequence
+from PySide6.QtCore import QEvent, QMimeData, QPointF, QRectF, QSize, Qt, QTimer, Signal
+from PySide6.QtGui import QAction, QColor, QFontMetrics, QImage, QKeySequence, QPainter
 from PySide6.QtWidgets import (
     QApplication,
     QFileDialog,
@@ -1061,9 +1061,33 @@ class GraphPanel(QWidget):
         self._request_refresh()
         self.samples_toggled.emit(shown)
 
+    def image_caption(self) -> str:
+        """What a saved image says about the cursors: their times, empty when no cursor is shown."""
+        return cursor_readout_text(self.cursor_mode(), *self.cursor_time, self._time_digits, self._binder.tr)
+
     def image(self) -> QImage:
-        """The plots as they are on screen, at the canvas' own size."""
-        return self.canvas.grab().toImage()
+        """The plots as they are on screen, at the canvas' own size, under a line with the cursor times if shown."""
+        plots = self.canvas.grab().toImage()
+        caption = self.image_caption()
+        if not caption:
+            return plots
+        theme = self._theme
+        font = self.delta_label.font()
+        scale = plots.devicePixelRatio()
+        band = round((QFontMetrics(font).height() + 12) * scale)
+        image = QImage(plots.width(), plots.height() + band, QImage.Format.Format_ARGB32)
+        image.setDevicePixelRatio(scale)
+        image.fill(QColor(theme.plot_bg))
+        painter = QPainter(image)
+        try:
+            painter.setFont(font)
+            painter.setPen(QColor(theme.text))
+            painter.drawText(QRectF(8, 0, plots.width() / scale - 16, band / scale),
+                             int(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter), caption)
+            painter.drawImage(0, band / scale, plots)
+        finally:
+            painter.end()
+        return image
 
     def copy_image(self) -> None:
         if self.series:
