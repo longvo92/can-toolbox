@@ -211,3 +211,30 @@ def test_log_info_comes_after_a_load_and_not_after_a_rebuild_of_open_logs():
     # Ticking a source or changing a DBC rebuilds the merged view: that is no load, and Log Info stays closed.
     assert "show_log_info" not in inspect.getsource(SourceController.on_built)
     assert "show_log_info" in inspect.getsource(SourceController.on_loaded)
+
+
+def test_log_info_comes_up_in_the_middle_of_the_main_window(tmp_path):
+    window = _open(tmp_path / "s.ini")
+    window.resize(700, 500)  # inside the offscreen screen, which clamps a panel that would leave it
+    window.move(40, 40)
+    _pump()
+    window.show_log_info()
+    _pump()
+    dock = window.info_dock
+    assert dock.isFloating() and not dock.isHidden()
+    centre, wanted = dock.frameGeometry().center(), window.frameGeometry().center()
+    assert abs(centre.x() - wanted.x()) <= 12 and abs(centre.y() - wanted.y()) <= 12
+    window.close()
+
+
+def test_the_palette_and_new_graphics_are_not_in_the_view_menu_but_keep_their_shortcuts(tmp_path):
+    window = _open(tmp_path / "s.ini")
+    menu = window.view_menu.actions()
+    assert window.palette_action not in menu and window.new_graphics_action not in menu
+    assert window.palette_action in window.actions() and window.new_graphics_action in window.actions()
+    assert window.palette_action.shortcut().toString() == "Ctrl+K"
+    assert window.new_graphics_action.shortcut().toString() == "Ctrl+T"
+    before = len(window.pages.pages)
+    window.new_graphics_action.trigger()
+    assert len(window.pages.pages) == before + 1
+    window.close()

@@ -630,6 +630,10 @@ QLineEdit#commandSearchField {
     padding: 0 8px;
 }
 QLineEdit#commandSearchField:hover { border: 1px solid $control_border; }
+/* The popup's field is laid over the search field and is as low as it: no vertical padding, or the text is cut. */
+QLineEdit#paletteField {
+    padding: 0 8px;
+}
 QToolTip {
     background: $surface;
     color: $text;

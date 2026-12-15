@@ -22,9 +22,14 @@ for the procedure.
 - **Cursor and 2 Cursors replace Cursor 1 and Cursor 2.** They exclude each other: turning one on shows its lines and turns the other off, turning the lit one off leaves no cursor (Ctrl+. and Ctrl+, do the same). Cursor 2 alone no longer exists.
 - **Copy and Save Image add the cursor times**: with Cursor on the picture says t1, with 2 Cursors t1, t2 and Δt, with the Timestamp Decimals you chose. With no cursor the picture is as before.
 - **The main window is the Trace and Graphics.** Logs, DBC Files, Markers, Statistics, Log Info and the Signal Browser open from the **View** menu as windows of their own (drag one into the main window to dock it). The Trace is docked on the left of the main window; drag it out to get a window. Saved window layouts reset once.
-- **Log Info opens after every load** as a small window that never takes the focus; close it with its x and open it again from **View → Log Info**.
+- **Log Info opens after every load** as a small window in the middle of the window that never takes the focus; close it with its x and open it again from **View → Log Info**.
 - **A search field in the middle of the menu bar** opens the command list right under it (click it, or press Ctrl+K), instead of a popup over the window. The **Detail View** is now a button at the end of the Trace's filter row, and its panel opens inside the Trace.
 - **Add to Graph on a message adds all its signals.**
+- **A load shows its real progress**: the bar follows the file from its first block (small logs moved only at the very end before) and then sorting and the DBCs; work that cannot say how far it is shows a busy bar.
+- **The command search no longer cuts its text** when it opens.
+- **Command Palette and New Graphics left the View menu**: the search field and the + after the last Graphics tab are always on screen, and Ctrl+K and Ctrl+T still work.
+- **Moving a signal in the list no longer folds every group**, and a group you closed stays closed when the list changes.
+- **Mean and Std round to a setting**: **Settings → Graph → Mean and Std decimals** (0 to 9, 3 by default; they showed six significant digits before).
 - **The User Guide has pictures** (English and Vietnamese) and is shorter: tables and short steps in place of long paragraphs, and every changed screen described.
 - **A compact About window** with the app icon, the version and links, and a line with the Python, Qt and Windows versions you can copy into a bug report.
 - **Hovering a marker shows the signal values at its time**: on the flag, a tooltip with every plotted signal; resting on its line inside a lane, a label with the marker's name and that lane's values, as a cursor does.
@@ -34,7 +39,7 @@ for the procedure.
 
 ### Added
 
-- **Command palette** (Ctrl+K, or **View → Command Palette…**): type a few words to run a command, open a recent log or plot a signal.
+- **Command palette** (Ctrl+K, or the search field in the menu bar): type a few words to run a command, open a recent log or plot a signal.
 - **A freeze of the window is recorded** in `%LOCALAPPDATA%\CAN Toolbox\ui-stalls.log` (code locations only, no log or signal names).
 
 ## [2.12.0] - 2026-12-12

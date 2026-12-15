@@ -103,8 +103,7 @@ class SourceController:
         self.window.worker.succeeded.connect(partial(self.on_loaded, read))
         self.window.worker.failed.connect(partial(self.on_failed, read))
         self.window.worker.finished.connect(partial(self.on_worker_finished, self.window.worker))
-        self.window.progress.setValue(0)
-        self.window.progress.show()
+        self.window.start_progress(known=not read.rebuild)
         self.window.cancel_button.show()
         self.window._set_status(status, name=Path(key).name)
         self.window.worker.start()
@@ -255,8 +254,7 @@ class SourceController:
         self.window.worker.succeeded.connect(lambda view: self.on_built(generation, view))
         self.window.worker.failed.connect(self.on_build_failed)
         self.window.worker.finished.connect(partial(self.on_worker_finished, self.window.worker))
-        self.window.progress.setValue(0)
-        self.window.progress.show()
+        self.window.start_progress(known=False)  # merging cannot say how far it is
         self.window.cancel_button.show()
         self.window._set_status("Merging {count} logs…", count=len(self.window.logs.enabled_entries()))
         self.building = True

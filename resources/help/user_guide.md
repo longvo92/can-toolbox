@@ -10,7 +10,7 @@ list on the right.
 | **File**, **View**, **Measurement** | Everything about a log; **View** also opens every other panel |
 | **Tools → Export…** | Writes the result |
 | **Tools → DBC Compare…** | The DBC comparison, in its own window |
-| **Settings → Settings…** | Language, theme (follow Windows, Light or Dark), cursor width, MATLAB executable |
+| **Settings → Settings…** | Language, theme (follow Windows, Light or Dark), cursor width, graph limits and the decimals of Mean and Std, MATLAB executable |
 | Search field in the menu bar | Any command, recent log or signal (Ctrl+K) |
 
 ## Quick start
@@ -40,7 +40,7 @@ The main window shows only the Trace and Graphics. **View** opens the others, ea
   The **Trace** is docked at the start: drag it out for a window of its own, and bring it back with **View → Trace**.
 - **View → Main Toolbar** brings the toolbar back if you hid it.
 - A narrow window folds away the docked panels (not the Trace) and brings them back when widened.
-- **Log Info** pops up after every load without taking the focus. Close it with its **×**; open it again from
+- **Log Info** pops up in the middle of the window after every load without taking the focus. Close it with its **×**; open it again from
   **View → Log Info**.
 
 ## Opening logs and DBC files
@@ -167,8 +167,8 @@ graph draws). Drag rows to reorder them or move them between groups.
   **Store Current Scaling** and **Restore** bring a range back after zooming; **View → Default All Y** sets every
   lane back to Auto.
 - **View → Line Width** sets the curve thickness for every tab (1 to 4 px).
-- **View → New Graphics** (Ctrl+T) adds a tab with its own signals, groups and layout. Double-click a tab to
-  rename it; **×** or a middle click closes it. Cursors, markers and the time range are shared by all tabs.
+- The **+** after the last Graphics tab (Ctrl+T) adds a tab with its own signals, groups and layout. Double-click a
+  tab to rename it; **×** or a middle click closes it. Cursors, markers and the time range are shared by all tabs.
 - **Bus load** of a channel plots as a signal too: **Statistics → Channels →** right-click → **Plot Bus Load**
   (needs the channel's bitrate, see *Bitrates*).
 
@@ -196,7 +196,7 @@ graph draws). Drag rows to reorder them or move them between groups.
 - **Image ▾** adds the cursor times (t1, or t1, t2 and Δt) above the plots; with no cursor the picture is just
   the plots.
 - A log opens on its last 50 s with t1 on its last frame. The scroll bar under the graph moves along the log;
-  zooming out stops at 1000 s (**Settings → Graph** changes both).
+  zooming out stops at 1000 s (**Settings → Graph** changes both, and how many decimals **Mean** and **Std** show).
 - A dashed stretch of curve means samples went missing: the value was held for more than 1.5 send periods.
   Signals sent on event are never dashed.
 

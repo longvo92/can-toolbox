@@ -508,7 +508,8 @@ class LogViewerWindow(QMainWindow):
         self._sync_dock_titles()
 
     def _panel_visibility(self, dock: QDockWidget, shown: bool) -> None:
-        """A floating panel opens beside the main window the first time, not wherever Qt dropped it."""
+        """A floating panel opens beside the main window (Log Info: over its middle) the first time, not wherever Qt
+        dropped it."""
         if shown and dock.isFloating() and not dock.property("placed"):
             self._place_panel(dock)
 
@@ -519,9 +520,14 @@ class LogViewerWindow(QMainWindow):
         dock.resize(width, height)
         frame = self.frameGeometry()
         screen = (self.screen() or QApplication.primaryScreen()).availableGeometry()
-        step = 28 * self.panel_docks.index(dock)
-        x = min(max(frame.left() + 80 + step, screen.left()), max(screen.right() - width, screen.left()))
-        y = min(max(frame.top() + 100 + step, screen.top()), max(screen.bottom() - height, screen.top()))
+        if dock is self.info_dock:  # the notice that comes up after a load: in the middle of the window
+            left = frame.left() + (frame.width() - width) // 2
+            top = frame.top() + (frame.height() - height) // 2
+        else:
+            step = 28 * self.panel_docks.index(dock)
+            left, top = frame.left() + 80 + step, frame.top() + 100 + step
+        x = min(max(left, screen.left()), max(screen.right() - width, screen.left()))
+        y = min(max(top, screen.top()), max(screen.bottom() - height, screen.top()))
         dock.move(x, y)
 
     def _queue_dock_titles(self) -> None:
@@ -748,7 +754,10 @@ class LogViewerWindow(QMainWindow):
 
         self.view_menu = self.menuBar().addMenu("")
         self._binder.bind(self.view_menu.setTitle, "View")
-        self.view_menu.addAction(self.palette_action)
+        # Their buttons are always on screen (the search field, the + after the last Graphics tab), so neither is in
+        # the menu; the window still owns them for their shortcuts.
+        self.addAction(self.palette_action)
+        self.addAction(self.new_graphics_action)
         for dock, key in ((self.trace_dock, "Trace"), (self.logs_dock, "Logs"),
                           (self.markers_dock, "Markers"), (self.dbc_dock, "DBC Files"),
                           (self.statistics_dock, "Statistics"), (self.info_dock, "Log Info")):
@@ -756,7 +765,6 @@ class LogViewerWindow(QMainWindow):
             self._binder.bind(action.setText, key)
             self.view_menu.addAction(action)
         self.view_menu.addAction(self.signal_browser_action)
-        self.view_menu.addAction(self.new_graphics_action)
         # The toolbar's own switch lives here too: with every window hidden nothing else can bring it back.
         self.view_menu.addAction(self.main_toolbar.toggleViewAction())
         self.view_menu.addSeparator()
@@ -2113,6 +2121,7 @@ class LogViewerWindow(QMainWindow):
 
         for page in self.pages.pages:
             page.graph.set_cursor_width(cursor_width(self._settings))
+            page.panel.refresh_values()  # Mean and Std decimals
         self.graph.set_time_bounds(self.duration(), fit_limit_s(self._settings))
 
     def set_line_width(self, width: int) -> None:
@@ -2436,6 +2445,12 @@ class LogViewerWindow(QMainWindow):
             dialog.deleteLater()
         self.start_export(job, view)
 
+    def start_progress(self, known: bool = True) -> None:
+        """Show the progress bar from 0 %; ``known=False`` is for work that cannot say how far it is (a busy bar)."""
+        self.progress.setRange(0, 1000 if known else 0)
+        self.progress.setValue(0)
+        self.progress.show()
+
     def start_export(self, job, view=None) -> None:
         """Run one export job off the GUI thread; the engine log goes to Log Info."""
         from can_toolbox.canlog.export import run_export
@@ -2452,8 +2467,7 @@ class LogViewerWindow(QMainWindow):
         self.worker.succeeded.connect(self._on_exported)
         self.worker.failed.connect(lambda message: self._set_status("Export failed: {error}", error=message))
         self.worker.finished.connect(partial(self.source_control.on_worker_finished, self.worker))
-        self.progress.setValue(0)
-        self.progress.show()
+        self.start_progress()
         self.cancel_button.show()
         self._set_status("Exporting {name}…", name=job.base_name)
         self.worker.start()
@@ -2921,7 +2935,7 @@ class LogViewerWindow(QMainWindow):
         """What the command palette lists: the menu and graph actions, then the signals of the log's DBCs."""
         graph = self.graph
         graph_actions = [*self.graph_actions, *graph.toolbar.actions(), graph.save_image_action,
-                         graph.copy_image_action]
+                         graph.copy_image_action, self.new_graphics_action]
         items = action_items(self, [*((self._tr("Graphics"), action) for action in graph_actions),
                                     (self._tr("Trace"), self.detail_action)],
                              skip=(self.palette_action,))

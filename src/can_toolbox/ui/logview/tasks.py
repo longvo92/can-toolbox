@@ -23,6 +23,7 @@ class Task(QThread):
         self._work = work
         self.cancelled = threading.Event()
         self._delivered = False
+        self._reported = -1
         # First, so that by the time any later ``finished`` slot runs this worker no longer counts as active.
         self.finished.connect(self.mark_delivered)
 
@@ -42,7 +43,14 @@ class Task(QThread):
         self._delivered = True
 
     def report(self, done: int, total: int) -> None:
-        self.progress.emit(int(1000 * done / total) if total else 0)
+        self.report_fraction(done / total if total else 0.0)
+
+    def report_fraction(self, fraction: float) -> None:
+        """Tell the window how far the work is (0-1); the same value twice is not sent again."""
+        value = max(0, min(1000, int(1000 * fraction)))
+        if value != self._reported:
+            self._reported = value
+            self.progress.emit(value)
 
     def run(self) -> None:
         try:
@@ -77,6 +85,9 @@ def decode_series(source, refs, task: Task | None = None) -> tuple[dict, dict]:
     return decoded, errors
 
 
+READ_SHARE = 0.9  # of a load's progress bar that reading the file takes
+
+
 @dataclass(frozen=True, eq=False)
 class LoadedLog:
     """One log as read (``log``, logged channel numbers) and the view the window shows of it."""
@@ -90,8 +101,15 @@ def load_view(path: Path, assignments, task: Task | None = None, *, offset_ns: i
     from can_toolbox.canlog import open_log
 
     cancel = task.cancelled.is_set if task else None
-    log = open_log(path, progress=task.report if task else None, cancel=cancel)
-    return rebuild_view(log, assignments, task, offset_ns=offset_ns)
+    # Reading is most of the work; sorting and attaching the DBCs take the last tenth of the bar.
+    reading = (lambda done, total: task.report_fraction(READ_SHARE * done / total if total else 0.0)) if task else None
+    log = open_log(path, progress=reading, cancel=cancel)
+    if task:
+        task.report_fraction(READ_SHARE)
+    loaded = rebuild_view(log, assignments, task, offset_ns=offset_ns)
+    if task:
+        task.report_fraction(1.0)
+    return loaded
 
 
 def build_merged_view(measurement, assignments, task: Task | None = None):

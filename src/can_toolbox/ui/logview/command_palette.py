@@ -227,6 +227,7 @@ class CommandPalette(QDialog):
         self.items = items
         self._focus_back = QApplication.focusWidget()
         self.field = QLineEdit(self)
+        self.field.setObjectName("paletteField")
         self.field.setPlaceholderText(tr("Type a command, a log or a signal"))
         self.field.installEventFilter(self)
         self.results = QListWidget(self)

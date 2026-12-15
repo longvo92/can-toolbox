@@ -214,3 +214,15 @@ def test_a_click_on_the_search_field_opens_the_palette(app, window):
     palettes = [child for child in window.findChildren(CommandPalette) if child.isVisible()]
     assert len(palettes) == 1
     palettes[0].close()
+
+
+def test_the_typed_text_fits_in_the_popup_field(window, app):
+    palette = window.open_command_palette()
+    app.processEvents()
+    field = palette.field
+    metrics = field.fontMetrics()
+    assert field.height() >= metrics.height() + 2  # the line and a frame fit: nothing is cut above or below
+    QTest.keyClicks(field, "Type")
+    assert field.text() == "Type"
+    assert palette.field.contentsRect().height() >= metrics.height()
+    palette.close()

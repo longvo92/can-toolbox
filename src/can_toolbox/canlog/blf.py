@@ -236,8 +236,10 @@ def read_blf(
             pending_size += len(data)
             if pending_size >= _CHUNK_BYTES:
                 flush()
-                if progress is not None:
-                    progress(stream.tell(), total)
+            if progress is not None:
+                # Per container, not per chunk: a log under one chunk still moves the bar. The reader reports the
+                # file position, which runs a little ahead of the decoding.
+                progress(stream.tell(), total)
 
         try:
             while True:

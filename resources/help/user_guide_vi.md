@@ -9,7 +9,7 @@ CAN Toolbox mở ra với **Log Viewer**: **Trace** của log ở bên trái, **
 | **File**, **Hiển thị**, **Measurement** | Mọi thao tác với log; **Hiển thị** còn mở các panel khác |
 | **Công cụ → Export…** | Ghi kết quả ra file |
 | **Công cụ → So sánh DBC…** | So sánh DBC trong cửa sổ riêng |
-| **Cài đặt → Cài đặt…** | Ngôn ngữ, chủ đề (theo Windows, Sáng hoặc Tối), độ dày cursor, đường dẫn MATLAB |
+| **Cài đặt → Cài đặt…** | Ngôn ngữ, chủ đề (theo Windows, Sáng hoặc Tối), độ dày cursor, giới hạn đồ thị và số thập phân của Mean, Std, đường dẫn MATLAB |
 | Ô tìm kiếm trên thanh menu | Mọi lệnh, log gần đây hoặc signal (Ctrl+K) |
 
 ## Bắt đầu nhanh
@@ -39,7 +39,7 @@ Cửa sổ chính chỉ hiện Trace và Graphics. **Hiển thị** mở các pa
   **Trace** lúc đầu được gắn vào cửa sổ chính: kéo ra để có cửa sổ riêng, và đưa về bằng **Hiển thị → Trace**.
 - **Hiển thị → Thanh công cụ chính** hiện lại thanh công cụ nếu bạn đã ẩn nó.
 - Cửa sổ hẹp tự thu các panel đã gắn (trừ Trace) và mở lại khi rộng ra.
-- **Thông tin log** tự hiện sau mỗi lần nạp log mà không chiếm focus. Đóng bằng nút **×**; mở lại từ
+- **Thông tin log** tự hiện ở giữa cửa sổ sau mỗi lần nạp log mà không chiếm focus. Đóng bằng nút **×**; mở lại từ
   **Hiển thị → Thông tin log**.
 
 ## Mở log và file DBC
@@ -163,7 +163,7 @@ vẽ). Kéo dòng để sắp xếp lại hoặc chuyển giữa các nhóm.
   hiện tại** và **Khôi phục** đưa dải đã lưu trở lại sau khi zoom; **Hiển thị → Y tự động cho tất cả** đặt mọi lane
   về Tự động.
 - **Hiển thị → Độ dày đường** chọn độ dày đường vẽ cho mọi tab (1 đến 4 px).
-- **Hiển thị → Đồ thị mới** (Ctrl+T) thêm một tab với signal, nhóm và bố cục riêng. Nhấp đúp vào tab để đổi tên;
+- Nút **+** sau tab Graphics cuối (Ctrl+T) thêm một tab với signal, nhóm và bố cục riêng. Nhấp đúp vào tab để đổi tên;
   **×** hoặc nhấp chuột giữa để đóng. Cursor, marker và khoảng thời gian dùng chung cho mọi tab.
 - **Bus load** của một channel cũng vẽ được như một signal: **Thống kê → Channels →** chuột phải → **Vẽ bus load**
   (cần bitrate của channel, xem *Bitrate*).
@@ -192,7 +192,7 @@ vẽ). Kéo dòng để sắp xếp lại hoặc chuyển giữa các nhóm.
 - **Ảnh ▾** thêm thời gian của cursor (t1, hoặc t1, t2 và Δt) phía trên các plot; không có cursor thì ảnh chỉ gồm
   các plot.
 - Log mở ra ở 50 s cuối với t1 tại frame cuối; thanh cuộn dưới đồ thị di chuyển dọc log, và thu nhỏ dừng ở 1000 s
-  (**Cài đặt → Đồ thị** đổi cả hai).
+  (**Cài đặt → Đồ thị** đổi cả hai, và số thập phân mà **Mean**, **Std** hiện).
 - Đoạn đường nét đứt nghĩa là mất sample: giá trị bị giữ quá 1,5 chu kỳ gửi. Signal gửi theo sự kiện không bao giờ
   bị nét đứt.
 
