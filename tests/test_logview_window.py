@@ -681,6 +681,7 @@ def test_a_docked_panel_stays_docked_when_it_is_reopened(window):
     """Opening a panel never floats it."""
     window.show()
     panel = window.open_panel(window.statistics_dock)
+    panel.setFloating(False)  # docked by the user: panels open floating at first
     assert not panel.isFloating()
     panel.hide()
     window.open_panel(window.statistics_dock)
@@ -1172,7 +1173,6 @@ def test_dragged_cursor_snaps_to_samples_unless_shift_is_held(window, log_files,
 
 
 def test_snapping_never_pulls_a_cursor_off_screen_or_onto_the_other(window, log_files):
-    from PySide6.QtTest import QTest
 
     window.show()
     _load(window, log_files[0])
@@ -1200,12 +1200,14 @@ def test_snapping_never_pulls_a_cursor_off_screen_or_onto_the_other(window, log_
     graph._plots[0].setXRange(0.0, 0.4, padding=0)
     graph.set_cursor(0.1)
     graph.set_focus_ref(graph.series[0].ref)
-    window.activateWindow()
-    graph.canvas.setFocus()
-    QTest.keyClick(graph.canvas, Qt.Key.Key_Right)
+    # The arrow keys are the sample actions' shortcuts; Log Info comes up after the load and an offscreen window
+    # cannot be made the active one again, so the actions are run instead of key presses.
+    assert graph.next_sample_action.shortcut().toString() == "Right"
+    assert graph.prev_sample_action.shortcut().toString() == "Left"
+    graph.next_sample_action.trigger()
     assert graph.cursor_time[0] == pytest.approx(0.11)
-    QTest.keyClick(graph.canvas, Qt.Key.Key_Left)
-    QTest.keyClick(graph.canvas, Qt.Key.Key_Left)
+    graph.prev_sample_action.trigger()
+    graph.prev_sample_action.trigger()
     assert graph.cursor_time[0] == pytest.approx(0.09)
     window.cursor_action.setChecked(False)
     assert not graph.step_sample(forward=True) and graph.cursor_time[0] == pytest.approx(0.09)

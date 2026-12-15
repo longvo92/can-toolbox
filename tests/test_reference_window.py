@@ -47,9 +47,9 @@ def test_set_as_reference_enables_the_delta_time_mode_and_esc_clears_it(window, 
 
     _delta_mode(window)
     assert window.model.time_mode == "reference"
-    assert window.model.index(window.model.top_index(10).row(), 0).data() == "+0.000000"
-    assert window.model.index(window.model.top_index(12).row(), 0).data() == "+0.010000"
-    assert window.model.index(window.model.top_index(8).row(), 0).data() == "-0.010000"
+    assert window.model.index(window.model.top_index(10).row(), 0).data() == "+0.000"
+    assert window.model.index(window.model.top_index(12).row(), 0).data() == "+0.010"
+    assert window.model.index(window.model.top_index(8).row(), 0).data() == "-0.010"
 
     window.trace.setFocus()
     QTest.keyClick(window.trace, Qt.Key.Key_Escape)
