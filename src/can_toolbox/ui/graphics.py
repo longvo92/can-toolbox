@@ -60,6 +60,7 @@ NEXT_STEPS = {
 }
 LINE_WIDTHS = (1, 2, 3, 4)
 DEFAULT_LINE_WIDTH = 2
+DEFAULT_TIME_DIGITS = 3  # decimals of the cursor times; the window passes the View menu's choice
 # The cursor lines keep their own width: a curve and a measurement line are read differently.
 CURSOR_WIDTHS = (1, 2, 3, 4)
 DEFAULT_CURSOR_WIDTH = 2
@@ -429,6 +430,7 @@ class GraphPanel(QWidget):
         self._measuring = False
         self._visible_cursors = [True, False]
         self._line_width = DEFAULT_LINE_WIDTH
+        self._time_digits = DEFAULT_TIME_DIGITS
         self._cursor_width = DEFAULT_CURSOR_WIDTH
         self.plotted: list = []  # (Entry, SignalSeries) pairs in display order, lane by lane
         self._plans: list[LanePlan] = []
@@ -1028,6 +1030,16 @@ class GraphPanel(QWidget):
             return
         self._line_width = width
         self._rebuild_all()
+
+    def time_digits(self) -> int:
+        return self._time_digits
+
+    def set_time_digits(self, digits: int) -> None:
+        """Decimals of the cursor times (the Timestamp Decimals choice of the View menu)."""
+        if digits == self._time_digits:
+            return
+        self._time_digits = digits
+        self._update_delta()
 
     def cursor_width(self) -> int:
         return self._cursor_width
@@ -1743,13 +1755,14 @@ class GraphPanel(QWidget):
         first, second = self.cursor_time
         shown_first, shown_second = self._visible_cursors
         tr = self._binder.tr
+        digits = self._time_digits
         parts = []
         if shown_first:
-            parts.append(tr("t1 = {t1} s", t1=f"{first:.6f}"))
+            parts.append(tr("t1 = {t1} s", t1=f"{first:.{digits}f}"))
         if shown_second:
-            parts.append(tr("t2 = {t2} s", t2=f"{second:.6f}"))
+            parts.append(tr("t2 = {t2} s", t2=f"{second:.{digits}f}"))
         if shown_first and shown_second:
-            parts.append(tr("Δt = {delta} s", delta=f"{second - first:.6f}"))
+            parts.append(tr("Δt = {delta} s", delta=f"{second - first:.{digits}f}"))
         self._delta_text = "   ".join(parts)
         self.hide_cursor_label()
         self._notice_timer.stop()

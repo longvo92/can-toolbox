@@ -42,7 +42,7 @@ DEFAULT_FIT_LIMIT_S = 1000
 GRAPH_SECONDS = (1, 1_000_000)
 TIME_DIGITS_KEY = "trace/time_digits"
 TIME_DIGITS = (3, 6, 9)
-DEFAULT_TIME_DIGITS = 6
+DEFAULT_TIME_DIGITS = 3
 
 
 def migrate_tool_settings(settings: QSettings) -> None:
@@ -152,11 +152,9 @@ class SettingsDialog(QDialog):
         report_language: str,
         mode: str,
         matlab: str,
-        width: int = DEFAULT_LINE_WIDTH,
         cursor: int = DEFAULT_CURSOR_WIDTH,
         initial_window: int = DEFAULT_INITIAL_WINDOW_S,
         fit_limit: int = DEFAULT_FIT_LIMIT_S,
-        digits: int = DEFAULT_TIME_DIGITS,
     ) -> None:
         super().__init__(parent)
         self._binder = binder
@@ -183,12 +181,9 @@ class SettingsDialog(QDialog):
             current=mode,
         )
         self._row(appearance_form, 0, "Theme", self.theme_input)
-        self.line_width_input = self._combo(*((f"{width} px", str(width)) for width in LINE_WIDTHS),
-                                            current=str(width))
-        self._row(appearance_form, 1, "Line width", self.line_width_input)
         self.cursor_width_input = self._combo(*((f"{size} px", str(size)) for size in CURSOR_WIDTHS),
                                               current=str(cursor))
-        self._row(appearance_form, 2, "Cursor width", self.cursor_width_input)
+        self._row(appearance_form, 1, "Cursor width", self.cursor_width_input)
         layout.addWidget(appearance_card)
 
         graph_card, graph_form = section(binder, "Graph")
@@ -202,12 +197,6 @@ class SettingsDialog(QDialog):
         graph_hint.setWordWrap(True)
         graph_form.addWidget(graph_hint, 2, 0, 1, 3)
         layout.addWidget(graph_card)
-
-        trace_card, trace_form = section(binder, "Trace")
-        self.time_digits_input = self._combo(*((tr_digits(count), str(count)) for count in TIME_DIGITS),
-                                             current=str(digits))
-        self._row(trace_form, 0, "Timestamp decimals", self.time_digits_input)
-        layout.addWidget(trace_card)
 
         matlab_card, matlab_form = section(binder, "MATLAB")
         self.matlab_input = QLineEdit(matlab)
@@ -278,12 +267,10 @@ class SettingsDialog(QDialog):
             "gui_language": str(self.gui_input.currentData()),
             "report_language": str(self.report_input.currentData()),
             "theme": str(self.theme_input.currentData()),
-            "line_width": str(self.line_width_input.currentData()),
             "cursor_width": str(self.cursor_width_input.currentData()),
             "matlab": self.matlab_input.text().strip(),
             "initial_window": str(self.initial_window_input.value()),
             "fit_limit": str(self.fit_limit_input.value()),
-            "time_digits": str(self.time_digits_input.currentData()),
         }
 
     # -- MATLAB --------------------------------------------------------------------
@@ -352,9 +339,8 @@ def open_settings(
     dialog = SettingsDialog(
         parent, binder, gui_language=gui_language, report_language=report_language,
         mode=theme_mode(settings), matlab=matlab_executable(settings),
-        width=line_width(settings), cursor=cursor_width(settings),
+        cursor=cursor_width(settings),
         initial_window=initial_window_s(settings), fit_limit=fit_limit_s(settings),
-        digits=time_digits(settings),
     )
     try:
         if dialog.exec() != QDialog.DialogCode.Accepted:
@@ -364,11 +350,9 @@ def open_settings(
         dialog.deleteLater()
     settings.setValue(MATLAB_KEY, values["matlab"])
     settings.setValue(THEME_KEY, values["theme"])
-    settings.setValue(LINE_WIDTH_KEY, int(values["line_width"]))
     settings.setValue(CURSOR_WIDTH_KEY, int(values["cursor_width"]))
     settings.setValue(INITIAL_WINDOW_KEY, int(values["initial_window"]))
     settings.setValue(FIT_LIMIT_KEY, int(values["fit_limit"]))
-    settings.setValue(TIME_DIGITS_KEY, int(values["time_digits"]))
     application = QApplication.instance()
     if application is not None:
         app_theme.configure_appearance(application, values["theme"])

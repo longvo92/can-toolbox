@@ -410,22 +410,22 @@ def test_the_toolbar_reads_t1_t2_and_delta_for_the_cursors_that_are_shown(window
     _plot(window, RPM)  # a lane gives the cursors their lines to drag
     graph.set_cursor(12.5)
     assert graph.cursor_mode() == "one"
-    assert graph.delta_label.text() == "t1 = 12.500000 s"
+    assert graph.delta_label.text() == "t1 = 12.500 s"
     window.cursor_mode_two_action.trigger()
     first, second = graph.cursor_time
-    assert graph.delta_label.text() == f"t1 = {first:.6f} s   t2 = {second:.6f} s   Δt = {second - first:.6f} s"
+    assert graph.delta_label.text() == f"t1 = {first:.3f} s   t2 = {second:.3f} s   Δt = {second - first:.3f} s"
     graph.set_cursor(20.0)  # the keys, the buttons and Go to Time all end here
-    assert graph.delta_label.text().startswith("t1 = 20.000000 s   t2 = ")
-    assert f"Δt = {second - 20.0:.6f} s" in graph.delta_label.text()
+    assert graph.delta_label.text().startswith("t1 = 20.000 s   t2 = ")
+    assert f"Δt = {second - 20.0:.3f} s" in graph.delta_label.text()
     graph._cursors[1][0].setValue(30.0)  # a drag of cursor 2
-    assert graph.delta_label.text() == "t1 = 20.000000 s   t2 = 30.000000 s   Δt = 10.000000 s"
+    assert graph.delta_label.text() == "t1 = 20.000 s   t2 = 30.000 s   Δt = 10.000 s"
     window.cursor_mode_one_action.trigger()
-    assert graph.delta_label.text() == "t1 = 20.000000 s"
+    assert graph.delta_label.text() == "t1 = 20.000 s"
     window.cursor_mode_one_action.trigger()
     assert graph.cursor_mode() == "none" and graph.delta_label.text() == ""
     window.cursor2_action.setChecked(True)
     # Switching a cursor on brings it to the middle of the view.
-    assert graph.cursor_mode() == "second" and graph.delta_label.text() == f"t2 = {graph.cursor_time[1]:.6f} s"
+    assert graph.cursor_mode() == "second" and graph.delta_label.text() == f"t2 = {graph.cursor_time[1]:.3f} s"
 
 
 # -- cursor value label ---------------------------------------------------------------------
@@ -612,7 +612,7 @@ def test_go_to_centres_the_view_on_the_time_and_keeps_its_width(window):
     new_low, new_high = graph.x_range()
     assert (new_low + new_high) / 2 == pytest.approx(700.0) and new_high - new_low == pytest.approx(width)
     assert graph.cursor_time[0] == 700.0 and moved == [700.0]
-    assert graph.delta_label.text() == "t1 = 700.000000 s"
+    assert graph.delta_label.text() == "t1 = 700.000 s"
     assert graph.time_scrollbar.value() == round(new_low * 1000)
 
     # Near either end the view stays inside the log, so the cursor sits off-centre.
@@ -633,7 +633,7 @@ def test_go_to_shows_cursor_1_when_it_was_hidden(window):
     assert graph.cursor_mode() == "none"
     graph.go_to(300.0)
     assert graph.cursor_mode() == "one" and graph._cursors[0][0].isVisible()
-    assert graph.cursor_time[0] == 300.0 and graph.delta_label.text() == "t1 = 300.000000 s"
+    assert graph.cursor_time[0] == 300.0 and graph.delta_label.text() == "t1 = 300.000 s"
 
 
 def test_go_to_works_before_any_signal_is_plotted(window):
@@ -1094,3 +1094,12 @@ def test_a_narrow_graph_keeps_the_cursor_times_and_shows_what_its_toolbar_hides(
     finally:
         app_theme.configure_appearance(app, "light")
 
+
+
+def test_the_cursor_readout_uses_the_timestamp_decimals(window):
+    graph = window.graph
+    _plot(window, RPM)
+    graph.set_cursor(1.5)
+    assert graph.time_digits() == 3 and graph.delta_label.text() == "t1 = 1.500 s"
+    graph.set_time_digits(9)
+    assert graph.delta_label.text() == "t1 = 1.500000000 s"

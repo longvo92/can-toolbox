@@ -18,6 +18,7 @@ for the procedure.
 - **The signal list keeps names and values readable**: the name takes the free width; in a narrow list Min and Max are hidden before the name is shortened, and a number is never cut. A name column width you drag still wins.
 - **A low graph lane writes its signal name beside its axis** instead of cut off; lane lines and grid are quieter.
 - **A narrow graph** shows the cursor times under its toolbar, and the button to the hidden tools is easy to see.
+- **Line Width and Timestamp Decimals moved to the View menu** and apply at once; Settings no longer lists them. Timestamps show **3 decimals** by default (was 6), and the cursor times beside the graph follow the same choice.
 - **The main toolbar can always be brought back**: **View → Main Toolbar** switches it on again, even with every window hidden.
 - **The online measurement stays responsive with many signals and messages.** Redrawing the graph and the Statistics tables costs much less, and when a screen is slow to draw, the display updates less often instead of lagging behind clicks. No frame is lost.
 

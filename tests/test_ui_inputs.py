@@ -241,15 +241,12 @@ class GuiInputTests(unittest.TestCase):
 
         def choose(dialog, accepted):
             self.assertEqual(dialog.windowTitle(), "Settings")
-            gui, report, theme, width, cursor, digits = dialog.findChildren(QComboBox)
-            self.assertEqual(digits.currentData(), "6")
-            self.assertEqual((gui.currentData(), report.currentData(), theme.currentData(),
-                              width.currentData(), cursor.currentData()),
-                             ("en", "gui", "system", "2", "2"))
+            gui, report, theme, cursor = dialog.findChildren(QComboBox)
+            self.assertEqual((gui.currentData(), report.currentData(), theme.currentData(), cursor.currentData()),
+                             ("en", "gui", "system", "2"))
             gui.setCurrentIndex(gui.findData("vi"))
             report.setCurrentIndex(report.findData("en"))
             theme.setCurrentIndex(theme.findData("dark"))
-            width.setCurrentIndex(width.findData("3"))
             cursor.setCurrentIndex(cursor.findData("4"))
             return QDialog.DialogCode.Accepted if accepted else QDialog.DialogCode.Rejected
 
@@ -268,7 +265,6 @@ class GuiInputTests(unittest.TestCase):
         self.assertEqual(self.settings.value("gui_language"), "vi")
         self.assertEqual(self.settings.value("report_language"), "en")
         self.assertEqual(self.settings.value("theme"), "dark")
-        self.assertEqual(self.settings.value("graph/line_width", type=int), 3)
         self.assertEqual(self.settings.value("graph/cursor_width", type=int), 4)
         self.assertEqual(app_theme.manager.theme.name, "dark")
         self.assertIn(app_theme.DARK.window, self.app.styleSheet())

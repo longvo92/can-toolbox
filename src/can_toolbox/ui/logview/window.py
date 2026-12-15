@@ -352,6 +352,7 @@ class LogViewerWindow(QMainWindow):
         signals = SignalSet(self)
         graph = GraphPanel(self._binder, actions=self.graph_actions)
         graph.set_line_width(line_width(self._settings))
+        graph.set_time_digits(self.model.time_digits)
         graph.set_cursor_width(cursor_width(self._settings))
         graph.set_show_samples(show_samples(self._settings))
         panel = SignalPanel(signals, self._binder, self._settings)
@@ -755,6 +756,7 @@ class LogViewerWindow(QMainWindow):
         self.view_menu.addSeparator()
         self._build_display_menu()
         self.view_menu.addMenu(self.display_menu)
+        self._build_appearance_menus()
 
         self.measurement_menu = self.menuBar().addMenu("")
         self._binder.bind(self.measurement_menu.setTitle, "Measurement")
@@ -802,6 +804,36 @@ class LogViewerWindow(QMainWindow):
                 self.display_menu.addAction(action)
                 self._display_actions[(field, value)] = action
                 action.triggered.connect(partial(self._display_chosen, field, value))
+
+    def _build_appearance_menus(self) -> None:
+        """Line Width and Timestamp Decimals: one radio choice each, applied to every page and the trace."""
+        from PySide6.QtGui import QActionGroup
+
+        from can_toolbox.ui.settings_dialog import LINE_WIDTHS, TIME_DIGITS, line_width, time_digits, tr_digits
+
+        self._line_width_actions: dict[int, QAction] = {}
+        self._time_digits_actions: dict[int, QAction] = {}
+        for title, choices, current, label, store, setter in (
+            ("Line Width", LINE_WIDTHS, line_width(self._settings), lambda count: f"{count} px",
+             self._line_width_actions, self.set_line_width),
+            ("Timestamp Decimals", TIME_DIGITS, time_digits(self._settings), tr_digits,
+             self._time_digits_actions, self.set_time_digits),
+        ):
+            menu = QMenu(self)
+            self._binder.bind(menu.setTitle, title)
+            group = QActionGroup(self)
+            for value in choices:
+                action = QAction(label(value), self)
+                action.setCheckable(True)
+                action.setChecked(value == current)
+                group.addAction(action)
+                menu.addAction(action)
+                action.triggered.connect(partial(self._appearance_chosen, setter, value))
+                store[value] = action
+            self.view_menu.addMenu(menu)
+
+    def _appearance_chosen(self, setter, value: int, _checked: bool = False) -> None:
+        setter(value)
 
     def _display_chosen(self, field: str, value: bool, _checked: bool = False) -> None:
         self._set_display(dataclasses.replace(self.model.display, **{field: value}))
@@ -2040,13 +2072,35 @@ class LogViewerWindow(QMainWindow):
 
     def apply_graph_settings(self) -> None:
         """The fit limit changed in Settings: bound the time axis again."""
-        from can_toolbox.ui.settings_dialog import cursor_width, fit_limit_s, line_width, time_digits
+        from can_toolbox.ui.settings_dialog import cursor_width, fit_limit_s
 
         for page in self.pages.pages:
-            page.graph.set_line_width(line_width(self._settings))
             page.graph.set_cursor_width(cursor_width(self._settings))
         self.graph.set_time_bounds(self.duration(), fit_limit_s(self._settings))
-        self.model.set_time_digits(time_digits(self._settings))
+
+    def set_line_width(self, width: int) -> None:
+        """View → Line Width: every Graphics page draws its curves with it."""
+        from can_toolbox.ui.settings_dialog import LINE_WIDTH_KEY
+
+        self._settings.setValue(LINE_WIDTH_KEY, width)
+        for page in self.pages.pages:
+            page.graph.set_line_width(width)
+        action = self._line_width_actions.get(width)
+        if action is not None:
+            action.setChecked(True)
+
+    def set_time_digits(self, digits: int) -> None:
+        """View → Timestamp Decimals: the trace, the pinned strip and every cursor readout use it."""
+        from can_toolbox.ui.settings_dialog import TIME_DIGITS_KEY
+
+        self._settings.setValue(TIME_DIGITS_KEY, digits)
+        self.model.set_time_digits(digits)
+        self.pinned_panel.model.set_time_digits(digits)
+        for page in self.pages.pages:
+            page.graph.set_time_digits(digits)
+        action = self._time_digits_actions.get(digits)
+        if action is not None:
+            action.setChecked(True)
 
     def set_cursor_mode(self, mode: str) -> None:
         """Ctrl+. shows cursor 1 alone, Ctrl+, both; asking for the mode already on hides both."""
