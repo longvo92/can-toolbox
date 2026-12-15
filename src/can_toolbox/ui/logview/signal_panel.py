@@ -35,6 +35,7 @@ from can_toolbox.ui import theme as app_theme
 from can_toolbox.ui.graphics import MESSAGE_MIME, messages_from_mime, refs_from_mime, refs_to_mime
 from can_toolbox.ui.logview.dialogs import YRangeDialog
 from can_toolbox.ui.logview.signal_set import Entry, Group, SignalSet
+from can_toolbox.ui.settings_dialog import stat_digits
 from can_toolbox.ui.widgets import TextBinder
 
 COLUMNS = ("Signal", "Value", "y", "Value2", "Min", "Max", "Delta", "Mean", "Std")
@@ -431,6 +432,12 @@ class SignalPanel(QWidget):
         layout.addWidget(self.view)
 
         signals.changed.connect(self._rebuild)
+        # A model reset collapses every group in the view: whoever resets (a drop does, inside its own reset) gets
+        # the groups back as the user left them, and what the user opens or closes is remembered in the group.
+        self._restoring = False
+        self.model.modelReset.connect(self._restore_expansion)
+        self.view.expanded.connect(lambda index: self._expanded_by_user(index, True))
+        self.view.collapsed.connect(lambda index: self._expanded_by_user(index, False))
         self.view.selectionModel().selectionChanged.connect(self._selection_changed)
         app_theme.manager.changed.connect(self.model.apply_theme)
         self.update_language()
@@ -470,12 +477,23 @@ class SignalPanel(QWidget):
         self._range = (low, high)
         self.refresh_values()
 
+    def _restore_expansion(self) -> None:
+        self._restoring = True
+        try:
+            for row, group in enumerate(self.signals.groups):
+                self.view.setExpanded(self.model.index(row, 0), group.expanded)
+        finally:
+            self._restoring = False
+
+    def _expanded_by_user(self, index, expanded: bool) -> None:
+        owner = index.internalPointer() if index.isValid() else None
+        if not self._restoring and isinstance(owner, Group):
+            owner.expanded = expanded
+
     def _rebuild(self) -> None:
         self._widest.clear()
         self.model.beginResetModel()
-        self.model.endResetModel()
-        for row, group in enumerate(self.signals.groups):
-            self.view.setExpanded(self.model.index(row, 0), group.expanded)
+        self.model.endResetModel()  # modelReset puts the groups back open or closed
         # Resetting the model clears the view's selection without saying so, which
         # would make the next Ctrl+click start from nothing. Put it back silently.
         chosen = self.signals.selection()
@@ -512,6 +530,7 @@ class SignalPanel(QWidget):
                     delta = f"{stop - start:.6g}"
             extrema = series.extrema(low, high) if high > low else None
             statistics = series.mean_std(low, high) if high > low else None
+            digits = stat_digits(self._settings)
             values[id(entry)] = (
                 series.text_at(first),
                 # y is the plain number behind Value, which may read as a named value.
@@ -520,8 +539,8 @@ class SignalPanel(QWidget):
                 f"{extrema[0]:.6g}" if extrema else "",
                 f"{extrema[1]:.6g}" if extrema else "",
                 delta,
-                f"{statistics[0]:.6g}" if statistics else "",
-                f"{statistics[1]:.6g}" if statistics else "",
+                f"{statistics[0]:.{digits}f}" if statistics else "",
+                f"{statistics[1]:.{digits}f}" if statistics else "",
             )
         self.model.values = values
         self.model.missing = missing

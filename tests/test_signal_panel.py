@@ -310,14 +310,31 @@ def test_mean_and_std_follow_the_range_and_are_hidden_until_enabled(panel, signa
     assert panel.view.isColumnHidden(7) and panel.view.isColumnHidden(8)  # off by default
     index = panel.model.index_of(entry)
     mean, std = (panel.model.data(index.siblingAtColumn(column)) for column in (7, 8))
-    assert mean == "16.25" and std == "9.60143"  # population std of 10, 20, 5, 30
+    assert mean == "16.250" and std == "9.601"  # population std of 10, 20, 5, 30, to 3 decimals
     panel.view.setColumnHidden(7, False)
     assert not panel.view.isColumnHidden(7)
     # Measuring narrows the statistics to the span between the cursors, as it does Min and Max.
     panel.set_cursors(1.0, 2.5, True)
-    assert panel.model.data(index.siblingAtColumn(7)) == "12.5"  # 20 and 5
-    assert panel.model.data(index.siblingAtColumn(8)) == "7.5"
+    assert panel.model.data(index.siblingAtColumn(7)) == "12.500"  # 20 and 5
+    assert panel.model.data(index.siblingAtColumn(8)) == "7.500"
     assert [panel.model.headerData(column, Qt.Orientation.Horizontal) for column in (7, 8)] == ["Mean", "Std"]
+
+
+def test_mean_and_std_are_rounded_to_the_decimals_of_the_setting(panel, signals):
+    from can_toolbox.ui.settings_dialog import STAT_DIGITS_KEY, stat_digits
+
+    entry = signals.add(RPM)
+    series = _series(RPM, [0.0, 1.0, 2.0, 3.0], [10.0, 20.0, 5.0, 30.0], unit="rpm")
+    panel.set_series_lookup(lambda ref: series if ref == RPM else None)
+    panel.set_range(0.0, 3.0)
+    index = panel.model.index_of(entry)
+    for digits, mean, std in ((0, "16", "10"), (1, "16.2", "9.6"), (5, "16.25000", "9.60143")):
+        panel._settings.setValue(STAT_DIGITS_KEY, digits)
+        assert stat_digits(panel._settings) == digits
+        panel.refresh_values()
+        assert (panel.model.data(index.siblingAtColumn(7)), panel.model.data(index.siblingAtColumn(8))) == (mean, std)
+    panel._settings.setValue(STAT_DIGITS_KEY, 42)  # out of range: back to the default
+    assert stat_digits(panel._settings) == 3
 
 
 def test_a_signal_without_samples_leaves_mean_and_std_empty(panel, signals):
@@ -794,3 +811,37 @@ def test_saving_the_header_does_not_refit_in_the_middle(app, themed, panel, sign
     assert squeezed and sorted(panel._squeezed) == squeezed
     assert all(panel.view.isColumnHidden(column) for column in squeezed)
 
+
+
+def _group_rows_open(panel, signals):
+    return [panel.view.isExpanded(panel.model.index(row, 0)) for row in range(len(signals.groups))]
+
+
+def test_moving_a_signal_keeps_every_group_open_or_closed_as_it_was(panel, signals):
+    from PySide6.QtCore import QModelIndex
+
+    panel.resize(400, 400)
+    panel.show()
+    first, second = signals.new_group("Engine"), signals.new_group("Body")
+    signals.add(RPM, first)
+    signals.add(GEAR, first)
+    signals.add(CODE, second)
+    QApplication.processEvents()
+    assert _group_rows_open(panel, signals) == [True, True]
+
+    # A drop inside the list resets the model; no group may fold up because of it.
+    target = panel.model.index(1, 0)  # "Body"
+    assert panel.model.dropMimeData(refs_to_mime([GEAR]), Qt.DropAction.MoveAction, -1, 0, target)
+    QApplication.processEvents()
+    assert _group_rows_open(panel, signals) == [True, True]
+    assert [entry.ref for entry in second.entries] == [CODE, GEAR]
+
+    # A group the user closed stays closed through the next move, and comes back open when they open it.
+    panel.view.collapse(panel.model.index(0, 0))
+    assert first.expanded is False
+    assert panel.model.dropMimeData(refs_to_mime([CODE]), Qt.DropAction.MoveAction, 0, 0, QModelIndex()) in (True, False)
+    signals.add(SignalRef(1, 0x300, "Misc", "Temp"), second)
+    QApplication.processEvents()
+    assert _group_rows_open(panel, signals) == [False, True]
+    panel.view.expand(panel.model.index(0, 0))
+    assert first.expanded is True
