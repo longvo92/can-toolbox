@@ -11,7 +11,7 @@ from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
 from functools import partial
 
-from PySide6.QtCore import QEvent, QPoint, QRect, QSize, Qt, QTimer
+from PySide6.QtCore import QEvent, QObject, QPoint, QRect, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QAction, QColor, QFontMetrics, QKeySequence
 from PySide6.QtWidgets import (
     QApplication,
@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
     QListWidget,
     QListWidgetItem,
     QMainWindow,
+    QMenuBar,
     QStyle,
     QStyledItemDelegate,
     QVBoxLayout,
@@ -31,8 +32,11 @@ from can_toolbox.ui import theme as app_theme
 
 RESULT_LIMIT = 50
 SHOWN_ROWS = 10
-PALETTE_WIDTH = 620
-TOP_OFFSET = 64
+PALETTE_MIN_WIDTH = 400  # narrower than the search field never happens, a tiny field still gets a usable list
+SEARCH_WIDTH = 520
+SEARCH_GAP = 16  # between the last menu and the search field
+SEARCH_MIN_WIDTH = 160  # less room than this and the field stays away (Ctrl+K still opens the list)
+PALETTE_MARGIN = 4
 _ITEM_ROLE = Qt.ItemDataRole.UserRole
 _HINT_GAP = 24
 _SEPARATOR = " ▸ "
@@ -159,8 +163,63 @@ class _HintDelegate(QStyledItemDelegate):
         return QSize(0, app_theme.row_height() + 8)
 
 
+class CommandSearchField(QLineEdit):
+    """The field in the middle of the menu bar: it only starts the palette, which lays its own field over it."""
+
+    activated = Signal()
+
+    def __init__(self, parent: QWidget) -> None:
+        super().__init__(parent)
+        self.setObjectName("commandSearchField")
+        self.setReadOnly(True)
+        self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setAlignment(Qt.AlignmentFlag.AlignCenter)
+
+    def mousePressEvent(self, event) -> None:
+        if event.button() == Qt.MouseButton.LeftButton:
+            self.activated.emit()
+            event.accept()
+            return
+        super().mousePressEvent(event)
+
+
+class MenuBarSearch(QObject):
+    """Keeps a :class:`CommandSearchField` centred in the menu row, right of the last menu."""
+
+    def __init__(self, bar: QMenuBar) -> None:
+        super().__init__(bar)
+        self.bar = bar
+        self.field = CommandSearchField(bar)
+        bar.installEventFilter(self)
+        self.place()
+
+    def place(self) -> None:
+        """Width ``SEARCH_WIDTH`` or what is free; hidden when less than ``SEARCH_MIN_WIDTH`` is."""
+        bar, field = self.bar, self.field
+        used = max((bar.actionGeometry(action).right() for action in bar.actions() if action.isVisible()), default=0)
+        left = used + SEARCH_GAP
+        free = bar.width() - left - SEARCH_GAP
+        if free < SEARCH_MIN_WIDTH:
+            field.hide()
+            return
+        width = min(SEARCH_WIDTH, free)
+        # Centred on the bar when the menus leave room for it, else pushed right of the last menu.
+        x = max((bar.width() - width) // 2, left)
+        height = max(bar.height() - 6, 20)
+        field.setGeometry(x, (bar.height() - height) // 2, width, height)
+        field.show()
+
+    def eventFilter(self, watched, event) -> bool:
+        if watched is self.bar and event.type() in (QEvent.Type.Resize, QEvent.Type.LayoutRequest,
+                                                    QEvent.Type.Show, QEvent.Type.LanguageChange,
+                                                    QEvent.Type.ActionChanged, QEvent.Type.ActionAdded):
+            QTimer.singleShot(0, self.place)  # after the bar has laid its menus out
+        return super().eventFilter(watched, event)
+
+
 class CommandPalette(QDialog):
-    """A popup over the top centre of ``parent``: type to filter, arrows and Enter to run, Esc to close."""
+    """A popup under the search field of the menu bar: type to filter, arrows and Enter to run, Esc to close."""
 
     def __init__(self, parent: QWidget, items: list[PaletteItem], tr) -> None:
         super().__init__(parent, Qt.WindowType.Popup)
@@ -179,8 +238,8 @@ class CommandPalette(QDialog):
         self.empty = QLabel(tr("No match"), self)
         self.empty.setObjectName("hintLabel")
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(8, 8, 8, 8)
-        layout.setSpacing(4)
+        layout.setContentsMargins(PALETTE_MARGIN, PALETTE_MARGIN, PALETTE_MARGIN, PALETTE_MARGIN)
+        layout.setSpacing(2)
         layout.addWidget(self.field)
         layout.addWidget(self.results)
         layout.addWidget(self.empty)
@@ -203,12 +262,31 @@ class CommandPalette(QDialog):
         self.results.setFixedHeight(height * min(count, SHOWN_ROWS) + 2 * self.results.frameWidth())
         self.adjustSize()
 
-    def open_over(self, window: QWidget) -> None:
-        width = min(PALETTE_WIDTH, window.width() - 40)
-        self.setFixedWidth(width)
-        self.move(window.mapToGlobal(QPoint((window.width() - width) // 2, TOP_OFFSET)))
+    def open_below(self, anchor: QWidget | None, window: QWidget) -> None:
+        """Lay the palette's field exactly over ``anchor`` with the list directly under it.
+
+        Without a shown anchor it opens at the top centre of ``window``, under its menu bar.
+        """
+        if anchor is not None and anchor.isVisible():
+            self.field.setFixedHeight(anchor.height())
+            self.layout().activate()
+            inset = self.field.mapTo(self, QPoint(0, 0))  # margin and the frame the style draws
+            field_width = max(anchor.width(), PALETTE_MIN_WIDTH - 2 * inset.x())
+            self.setFixedWidth(field_width + 2 * inset.x())
+            # A field wider than the anchor (a very small one) grows to both sides.
+            self.move(anchor.mapToGlobal(QPoint(0, 0)) - inset - QPoint((field_width - anchor.width()) // 2, 0))
+        else:
+            width = min(SEARCH_WIDTH + 2 * PALETTE_MARGIN, window.width() - 40)
+            self.setFixedWidth(width)
+            top = window.menuBar().height() if isinstance(window, QMainWindow) else 0
+            self.move(window.mapToGlobal(QPoint((window.width() - width) // 2, top)))
         self.adjustSize()
         self.show()
+        if anchor is not None and anchor.isVisible():
+            # The style's frame is only known once the popup is polished: close any gap left over.
+            shift = anchor.mapToGlobal(QPoint(0, 0)) - self.field.mapToGlobal(QPoint(0, 0))
+            if not shift.isNull():
+                self.move(self.pos() + shift)
         self.field.setFocus()
 
     def _step(self, by: int) -> None:

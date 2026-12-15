@@ -136,15 +136,17 @@ def test_find_actions_and_shortcuts(app, window, log_files):
     assert window.find_action.shortcut().toString() == "Ctrl+F"
     assert window.find_next_action.shortcut().toString() == "F3"
     assert window.find_previous_action.shortcut().toString() == "Shift+F3"
-    window.trace_window.close()
+    window.trace_dock.close()
     window.find_action.trigger()
     app.processEvents()
-    # Find opens the Trace window and puts the search field in focus.
-    assert window.trace_window.isVisible()
-    assert window.trace_window.focusWidget() is window.filters.search_input
-    # The menus' keys work in the Trace window too.
-    assert window.find_action in window.trace_window.actions()
-    assert window.find_next_action in window.trace_window.actions()
+    # Find shows the Trace panel and puts the search field in focus.
+    assert not window.trace_dock.isHidden()
+    assert window.trace_dock.focusWidget() is window.filters.search_input
+    # The menus' keys work in a floating Trace panel too.
+    assert window.find_action in window.trace_dock.actions()
+    assert window.find_next_action in window.trace_dock.actions()
+    window.trace_dock.setFloating(True)
+    window.find_next_action.trigger()  # the same actions: nothing is ambiguous
 
 
 def test_a_typed_but_not_entered_text_does_not_join_the_applied_condition(window, log_files):

@@ -55,6 +55,9 @@ def migrate_tool_settings(settings: QSettings) -> None:
     # 2.4 kept a frame cache with these settings; the cache is gone.
     for key in ("cache/enabled", "cache/limit_gb"):
         settings.remove(key)
+    # The Trace and the Signal Browser were windows of their own; they are docks now, saved with the window state.
+    for key in ("tools/trace/geometry", "tools/signals/geometry", "logview/trace/visible"):
+        settings.remove(key)
 
 
 def matlab_executable(settings: QSettings) -> str:

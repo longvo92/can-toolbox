@@ -284,8 +284,7 @@ class SourceController:
         if self.batch_status is not None:
             status, self.batch_status = self.batch_status, None
             self.window._set_status(status[0], **status[1])
-        if view.log.warnings or view.log.issues:
-            self.window._show_log_notes()
+        self.window.show_log_info()
 
     def on_build_failed(self, message: str) -> None:
         opening = self.window.workspace_control.deferred is not None
@@ -442,8 +441,7 @@ class SourceController:
             self.queue_build()
         if not self.reads.queue:
             self.window.workspace_control.finish_pending()
-        if view.log.warnings or view.database.errors:
-            self.window._show_log_notes()
+        self.window.show_log_info()
 
     def relocated(self, missing: MissingSource, path: str) -> None:
         """A missing log was read from ``path``: it is no longer missing, and pins and the reference follow it."""

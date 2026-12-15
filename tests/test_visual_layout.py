@@ -30,9 +30,10 @@ def window(tmp_path):
     window.close()
 
 
-def test_signal_list_takes_about_a_fifth(window):
+def test_signal_list_takes_a_share_of_the_graphics_tab_not_most_of_it(window):
+    # The Trace is docked beside Graphics, so the tab is narrower than the window: the list keeps its own width.
     sizes = window.pages.current.splitter.sizes()
-    assert 0.15 <= sizes[0] / sum(sizes) <= 0.24
+    assert 0.15 <= sizes[0] / sum(sizes) <= 0.32
 
 
 def test_y_column_is_hidden_and_the_old_header_state_dropped(window):
@@ -67,6 +68,8 @@ def test_a_tabbed_dock_shows_its_name_once(window):
     assert window.logs_dock.titleBarWidget() is None  # alone: its own title
     for dock in (window.statistics_dock, window.info_dock):
         window.open_panel(dock)
+        dock.setFloating(False)
+    window.tabifyDockWidget(window.statistics_dock, window.info_dock)
     pump()
     assert window.statistics_dock.titleBarWidget() is not None
     window.info_dock.setFloating(True)

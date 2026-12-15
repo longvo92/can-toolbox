@@ -136,3 +136,20 @@ def test_the_source_field_names_the_log_even_when_only_the_second_one_is_shown(w
     _chronological(window)
     window.trace.setCurrentIndex(window.model.top_index(0))
     assert _field(window, "Source") in (first.name, second.name)
+
+
+def test_the_detail_view_is_a_button_in_the_trace_and_not_in_the_view_menu(window, log_files):
+    from PySide6.QtWidgets import QToolButton
+
+    _load(window, log_files[0])
+    button = window.detail_button
+    assert isinstance(button, QToolButton) and button.defaultAction() is window.detail_action
+    assert window.trace_panel.isAncestorOf(button) and not button.icon().isNull()
+    assert window.detail_action not in window.view_menu.actions()
+    assert window.detail_panel.isHidden()
+    button.click()  # the panel opens inside the Trace and the choice is remembered
+    assert not window.detail_panel.isHidden() and window.trace_panel.isAncestorOf(window.detail_panel)
+    assert window._settings.value(DETAIL_VISIBLE_KEY, False, type=bool) is True
+    button.click()
+    assert window.detail_panel.isHidden()
+    assert any(item.label == "Detail View" for item in window.command_items())

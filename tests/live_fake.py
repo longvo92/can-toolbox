@@ -167,6 +167,8 @@ def live_run(*, frames: int = FRAMES, messages: int = MESSAGES, signals: int = S
             window.show_trace()
             window.statistics_dock.show()
             window.statistics_dock.raise_()
+            for _ in range(5):
+                app.processEvents()  # the docks take their sizes before the measurement starts
             window.filters.mode_input.setCurrentIndex(0)  # chronological
             window.start_measurement()
             assert window.is_online(), "the fake measurement did not start"

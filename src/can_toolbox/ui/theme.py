@@ -621,6 +621,14 @@ QDialog#commandPalette {
 QListWidget#paletteResults {
     border: none;
 }
+QLineEdit#commandSearchField {
+    background: $surface;
+    border: 1px solid $border_soft;
+    border-radius: 6px;
+    color: $subtle;
+    padding: 0 8px;
+}
+QLineEdit#commandSearchField:hover { border: 1px solid $control_border; }
 QToolTip {
     background: $surface;
     color: $text;

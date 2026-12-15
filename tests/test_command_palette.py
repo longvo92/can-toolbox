@@ -156,3 +156,61 @@ def test_a_signal_is_plotted_on_the_page_on_screen(window):
     assert items[0].label == "Rpm" and "Engine" in items[0].hint
     items[0].run()
     assert plotted[0].signal == "Rpm" and plotted[0].follows
+
+
+def _search_field(window):
+    return window.command_search.field
+
+
+def test_the_search_field_sits_in_the_middle_of_the_menu_row(app, window):
+    window.resize(2000, 800)
+    app.processEvents()
+    app.processEvents()
+    bar, field = window.menuBar(), _search_field(window)
+    assert field.parent() is bar and field.isVisible() and field.isReadOnly()
+    assert bar.rect().contains(field.geometry())
+    last_menu = max(bar.actionGeometry(action).right() for action in bar.actions())
+    assert field.x() > last_menu  # right of the last menu
+    assert abs(field.geometry().center().x() - bar.width() // 2) <= 2  # and centred when the menus leave room
+    assert field.placeholderText() == "Search commands (Ctrl+K)"
+
+
+def test_a_narrow_window_hides_the_field_and_ctrl_k_still_opens_under_the_menu_bar(app, window):
+    window.setMinimumWidth(0)
+    window.resize(300, 800)
+    app.processEvents()
+    app.processEvents()
+    assert not _search_field(window).isVisible()
+    palette = window.open_command_palette()
+    app.processEvents()
+    assert palette.isVisible() and palette.field.hasFocus()
+    top = window.mapToGlobal(window.menuBar().rect().bottomLeft()).y()
+    assert palette.y() >= top - 1
+    palette.close()
+
+
+def test_the_palette_lays_its_field_over_the_search_field_with_the_list_below(app, window):
+    window.move(100, 100)  # a popup never opens above the top of the screen
+    window.resize(1400, 800)
+    app.processEvents()
+    app.processEvents()
+    anchor = _search_field(window)
+    palette = window.open_command_palette()
+    app.processEvents()
+    assert palette.field.mapToGlobal(palette.field.rect().topLeft()) == anchor.mapToGlobal(anchor.rect().topLeft())
+    assert palette.field.size() == anchor.size()
+    assert palette.results.mapToGlobal(palette.results.rect().topLeft()).y() >= \
+        anchor.mapToGlobal(anchor.rect().bottomLeft()).y()
+    assert palette.field.hasFocus()
+    palette.close()
+
+
+def test_a_click_on_the_search_field_opens_the_palette(app, window):
+    window.resize(1400, 800)
+    app.processEvents()
+    app.processEvents()
+    QTest.mouseClick(_search_field(window), Qt.MouseButton.LeftButton)
+    app.processEvents()
+    palettes = [child for child in window.findChildren(CommandPalette) if child.isVisible()]
+    assert len(palettes) == 1
+    palettes[0].close()

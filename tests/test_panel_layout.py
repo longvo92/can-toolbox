@@ -38,34 +38,66 @@ def _resize(window, width):
     _pump()
 
 
-def test_panels_sit_left_and_right_and_never_below_the_graph(tmp_path):
+def _dock(window, dock, area=None):
+    """Put a floating panel into the main window, as a user dragging it there would."""
+    window.open_panel(dock)
+    dock.setFloating(False)
+    if area is not None:
+        window.addDockWidget(area, dock)
+    _pump()
+
+
+def test_the_main_window_shows_the_trace_and_every_other_panel_floats_hidden(tmp_path):
     from PySide6.QtWidgets import QDockWidget
 
     window = _open(tmp_path / "s.ini")
     left, right = Qt.DockWidgetArea.LeftDockWidgetArea, Qt.DockWidgetArea.RightDockWidgetArea
-    assert window.dockWidgetArea(window.logs_dock) == left == window.dockWidgetArea(window.dbc_dock)
-    assert not window.logs_dock.isHidden() and not window.dbc_dock.isHidden()
+    assert window.dockWidgetArea(window.trace_dock) == left and window.trace_dock.isVisible()
+    assert window.trace_dock.widget() is window.trace_panel and window.trace_dock.windowTitle() == "Trace"
+    assert not window.trace_dock.isFloating() and window.trace_action in window.view_menu.actions()
+    assert window.trace_dock.width() > window.width() * 0.3  # a share of the window, not a sliver
+    assert set(window.panel_docks) == {window.logs_dock, window.dbc_dock, window.markers_dock,
+                                       window.statistics_dock, window.info_dock, window.browser_dock}
     for dock in window.panel_docks:
-        assert dock.isHidden()
-        window.open_panel(dock)
-        _pump()
-        assert not dock.isFloating() and window.dockWidgetArea(dock) == right
-    assert set(window.tabifiedDockWidgets(window.statistics_dock)) >= {window.info_dock, window.markers_dock}
+        assert dock.isHidden() and dock.isFloating(), dock.objectName()
     for dock in window.findChildren(QDockWidget):
         assert dock.allowedAreas() == left | right, dock.objectName()
-        assert dock.isAreaAllowed(right) and not dock.isAreaAllowed(Qt.DockWidgetArea.BottomDockWidgetArea)
+        assert not dock.isAreaAllowed(Qt.DockWidgetArea.BottomDockWidgetArea)
         assert not dock.isAreaAllowed(Qt.DockWidgetArea.TopDockWidgetArea)
-        assert window.dockWidgetArea(dock) in (left, right)
-    # The trace is a window of its own, shown from the start.
-    assert window.trace_window.isVisible() and window.trace_window.isWindow()
-    assert window.trace_panel not in [dock.widget() for dock in window.findChildren(QDockWidget)]
     window.close()
-    assert not window.trace_window.isVisible()  # closing the viewer closes its trace
+
+
+def test_a_panel_opens_floating_inside_the_screen_and_can_be_docked(tmp_path):
+    window = _open(tmp_path / "s.ini")
+    right = Qt.DockWidgetArea.RightDockWidgetArea
+    screen = window.screen().availableGeometry()
+    for dock in window.panel_docks:
+        window.open_panel(dock)
+        _pump()
+        assert dock.isVisible() and dock.isFloating() and dock.isWindow(), dock.objectName()
+        assert screen.contains(dock.frameGeometry().topLeft()), dock.objectName()
+    window.statistics_dock.setFloating(False)
+    window.addDockWidget(right, window.statistics_dock)
+    _pump()
+    assert not window.statistics_dock.isFloating() and window.dockWidgetArea(window.statistics_dock) == right
+    window.close()
+
+
+def test_every_panel_has_a_view_menu_toggle_and_the_menus_keys(tmp_path):
+    window = _open(tmp_path / "s.ini")
+    entries = {action.text(): action for action in window.view_menu.actions()}
+    for name in ("Trace", "Logs", "Markers", "DBC Files", "Statistics", "Log Info", "Signal Browser"):
+        assert name in entries, name
+    entries["Statistics"].trigger()
+    _pump()
+    assert window.statistics_dock.isVisible() and entries["Statistics"].isChecked()
+    assert window.find_action in window.statistics_dock.actions()  # Ctrl+F also works from a floating panel
+    window.close()
 
 
 def test_a_layout_saved_by_an_older_version_is_dropped_once(tmp_path):
     window = _open(tmp_path / "old.ini")
-    old_state = window.saveState(5)  # 5: the trace was a dock below the graph
+    old_state = window.saveState(6)  # 6: the trace was a window of its own
     window.close()
     window = _open(tmp_path / "s.ini", state=old_state)
     assert not window._restored_layout
@@ -75,48 +107,55 @@ def test_a_layout_saved_by_an_older_version_is_dropped_once(tmp_path):
     window.close()
 
 
+def test_the_obsolete_window_settings_are_removed(tmp_path):
+    from can_toolbox.ui.settings_dialog import migrate_tool_settings
+
+    settings = QSettings(str(tmp_path / "s.ini"), QSettings.Format.IniFormat)
+    for key in ("tools/trace/geometry", "tools/signals/geometry", "logview/trace/visible"):
+        settings.setValue(key, "x")
+    migrate_tool_settings(settings)
+    assert not any(settings.contains(key) for key in
+                   ("tools/trace/geometry", "tools/signals/geometry", "logview/trace/visible"))
+
+
 def test_a_hidden_trace_stays_hidden(tmp_path):
     window = _open(tmp_path / "s.ini")
     window.trace_action.trigger()
     _pump()
-    assert not window.trace_window.isVisible()
+    assert not window.trace_dock.isVisible()
     window.close()
     window = _open(tmp_path / "s.ini")
-    assert not window.trace_window.isVisible() and not window.trace_action.isChecked()
+    assert not window.trace_dock.isVisible() and not window.trace_action.isChecked()
     window.trace_action.trigger()
     window.close()
     window = _open(tmp_path / "s.ini")
-    assert window.trace_window.isVisible()
+    assert window.trace_dock.isVisible()
     window.close()
 
 
-def test_a_small_window_collapses_the_side_docks_and_brings_them_back(tmp_path):
+def test_a_small_window_collapses_the_docked_panels_but_never_the_trace(tmp_path):
     window = _open(tmp_path / "s.ini")
-    window.open_panel(window.statistics_dock)
+    left = Qt.DockWidgetArea.LeftDockWidgetArea
+    _dock(window, window.statistics_dock, Qt.DockWidgetArea.RightDockWidgetArea)
+    _dock(window, window.logs_dock, left)
+    window.open_panel(window.dbc_dock)  # stays floating: a small window leaves it alone
     _resize(window, 1000)
-    assert window.logs_dock.isHidden() and window.dbc_dock.isHidden() and window.statistics_dock.isHidden()
-    assert window.trace_window.isVisible()
+    assert window.logs_dock.isHidden() and window.statistics_dock.isHidden()
+    assert window.dbc_dock.isVisible() and window.trace_dock.isVisible()
     _resize(window, 1600)
-    assert not any(d.isHidden() for d in (window.logs_dock, window.dbc_dock, window.statistics_dock))
+    assert not window.logs_dock.isHidden() and not window.statistics_dock.isHidden()
     assert window.info_dock.isHidden()
     _resize(window, 1000)
     window.logs_dock.show()
     _resize(window, 1100)
     assert not window.logs_dock.isHidden()
     window.close()
-    window = _open(tmp_path / "s.ini", width=1600)
-    assert not window.dbc_dock.isHidden() and not window.statistics_dock.isHidden()
-    window.close()
-
-
-def test_a_first_show_in_a_narrow_window_folds_the_left_column(tmp_path):
-    window = _open(tmp_path / "s.ini", width=1000)
-    assert window.logs_dock.isHidden() and window.dbc_dock.isHidden()
-    window.close()
 
 
 def test_a_dock_closed_by_hand_while_narrow_stays_closed(tmp_path):
     window = _open(tmp_path / "s.ini")
+    _dock(window, window.logs_dock, Qt.DockWidgetArea.LeftDockWidgetArea)
+    _dock(window, window.markers_dock, Qt.DockWidgetArea.RightDockWidgetArea)
     _resize(window, 1000)
     toggle = window.logs_dock.toggleViewAction()
     toggle.trigger()
@@ -124,16 +163,24 @@ def test_a_dock_closed_by_hand_while_narrow_stays_closed(tmp_path):
     _pump()
     assert window.logs_dock.isHidden()
     _resize(window, 1600)
-    assert window.logs_dock.isHidden() and not window.dbc_dock.isHidden()
+    assert window.logs_dock.isHidden() and not window.markers_dock.isHidden()
     window.close()
 
 
-def test_log_notes_do_not_take_the_front_from_statistics(tmp_path):
+def test_log_info_comes_up_after_every_load_without_taking_the_focus(tmp_path):
     window = _open(tmp_path / "s.ini")
-    window.open_panel(window.statistics_dock)
+    window.activateWindow()
+    dock = window.info_dock
+    assert dock.isHidden()
+    window.show_log_info()
     _pump()
-    window._show_log_notes()
+    assert dock.isVisible() and dock.isFloating()
+    assert dock.testAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
+    window.show_log_info()  # already open: nothing changes
+    dock.close()  # its x
     _pump()
-    assert not window.info_dock.isHidden()
-    assert not window.statistics_tabs.visibleRegion().isEmpty()
+    assert dock.isHidden()
+    window.show_log_info()  # the next load brings it back
+    _pump()
+    assert dock.isVisible()
     window.close()
