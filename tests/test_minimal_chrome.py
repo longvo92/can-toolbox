@@ -112,3 +112,16 @@ def test_an_unchecked_radio_button_and_a_spin_box_have_a_visible_outline_in_dark
             assert colour in pixels, type(widget).__name__
     finally:
         app_theme.configure_appearance(app, "light")
+
+
+def test_the_view_menu_brings_back_a_hidden_main_toolbar(app, window):
+    toggle = window.main_toolbar.toggleViewAction()
+    assert toggle in window.view_menu.actions()
+    toggle.trigger()
+    app.processEvents()
+    assert not window.main_toolbar.isVisible()
+    assert not toggle.isChecked()
+    toggle.trigger()
+    app.processEvents()
+    assert window.main_toolbar.isVisible()
+    assert toggle.isChecked()

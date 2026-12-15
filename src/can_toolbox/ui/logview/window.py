@@ -176,8 +176,8 @@ class LogViewerWindow(QMainWindow):
         self._build_widgets()
         self._build_docks()
         self._build_status_bar()
-        self._build_menus()
         self._build_toolbar()
+        self._build_menus()
         self._build_extra_menus()
         self._wire_events()
         self._update_language()
@@ -737,6 +737,8 @@ class LogViewerWindow(QMainWindow):
         self.view_menu.addAction(self.signal_browser_action)
         self.view_menu.addAction(self.new_graphics_action)
         self.view_menu.addAction(self.detail_action)
+        # The toolbar's own switch lives here too: with every window hidden nothing else can bring it back.
+        self.view_menu.addAction(self.main_toolbar.toggleViewAction())
         self.view_menu.addSeparator()
         for action in (self.expand_all_action, self.collapse_all_action, self.find_action,
                        self.find_next_action, self.find_previous_action):
