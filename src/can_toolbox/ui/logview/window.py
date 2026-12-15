@@ -87,7 +87,7 @@ DETAIL_VISIBLE_KEY = "logview/trace/detail_visible"
 # and hidden, so an older saved layout (Trace as a window of its own, tab groups on the right) is not restored.
 STATE_VERSION = 7
 # The share of the main window the docked Trace takes at first.
-TRACE_SHARE = 0.45
+TRACE_SHARE = 0.4
 # What a floating panel measures the first time it opens (width, height), by dock object name.
 PANEL_SIZES = {
     "logsDock": (360, 420), "dbcDock": (420, 420), "markersDock": (420, 360), "statisticsDock": (560, 460),
@@ -244,7 +244,7 @@ class LogViewerWindow(QMainWindow):
         self.detail_button.setDefaultAction(self.detail_action)
         self.detail_button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly)
         self.detail_button.setIconSize(QSize(16, 16))
-        self.detail_button.setAutoRaise(True)
+        self.detail_button.setFixedSize(28, 28)
         filter_row.addWidget(self.detail_button)
         trace_layout.addLayout(filter_row)
         # The pinned events sit above the trace and show only while something is pinned.

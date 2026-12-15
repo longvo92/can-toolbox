@@ -268,6 +268,7 @@ class MainWindow(LogViewerWindow):
         theme = current_theme()
         viewer = QTextBrowser()
         viewer.setOpenExternalLinks(True)
+        viewer.setSearchPaths([str(resource_path("help"))])  # the guide's pictures: images/<language>/...
         viewer.document().setDefaultStyleSheet(
             f"a {{ color: {theme.link}; }}"
             f"code, pre {{ background-color: {theme.code_bg}; color: {theme.text}; }}"
@@ -280,7 +281,7 @@ class MainWindow(LogViewerWindow):
     def _show_markdown(self, title: str, content: str) -> None:
         dialog = QDialog(self)
         dialog.setWindowTitle(title)
-        dialog.resize(720, 560)
+        dialog.resize(940, 720)
         layout = QVBoxLayout(dialog)
         viewer = self.markdown_viewer(content)
         buttons = dialog_buttons(self.gui_language, QDialogButtonBox.StandardButton.Close)

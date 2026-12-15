@@ -2,6 +2,10 @@
 
     python scripts/screenshots.py [--out docs]
     python scripts/screenshots.py --sample examples/sample
+    python scripts/screenshots.py --guide [--language en|vi]    # the pictures of the user guide
+
+--guide writes resources/help/images/<language>/*.png (both languages unless --language is given): one picture
+per main task of the guide, at the size the help window shows them (at most 880 px wide).
 
 Needs a real display (the default Qt platform plugin): the offscreen plugin has no fonts, so the text would be
 boxes. The script uses its own settings file and a generated log and DBC, so the result does not depend on the
@@ -22,6 +26,9 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
 IMAGE = (2160, 1640)  # pixels of the pictures in docs/
+GUIDE_WIDTH = 880  # the widest picture of the user guide, in pixels: the help window's text column
+GUIDE_WINDOW = (1000, 640)  # the main window of the guide pictures, logical pixels
+GUIDE_KB = 250
 DURATION_S = 60.0
 CYCLE_S = 12.0  # one pull-away-and-stop, repeated over the log
 START = 1_700_000_000.0
@@ -108,12 +115,126 @@ def settle(app, window, timeout: float = 30.0) -> None:
         quiet = quiet + 1 if not window.is_busy() and not window.is_decoding() else 0
 
 
+def _fit(picture):
+    """A picture no wider than the guide's text column (smooth, so the text stays readable)."""
+    from PySide6.QtCore import Qt
+
+    if picture.width() <= GUIDE_WIDTH:
+        return picture
+    return picture.scaledToWidth(GUIDE_WIDTH, Qt.TransformationMode.SmoothTransformation)
+
+
+def guide_pictures(language: str, out: Path) -> int:
+    """Write the pictures of the user guide for ``language`` into ``out``."""
+    from PySide6.QtCore import QPoint, QRect, QSettings
+    from PySide6.QtGui import QPixmap
+    from PySide6.QtWidgets import QApplication
+
+    from can_toolbox.canlog.refs import SignalRef
+    from can_toolbox.ui.logview.export_dialog import ExportDialog
+    from can_toolbox.ui.main_window import COMPARE_TOOL, MainWindow
+    from can_toolbox.ui.settings_dialog import THEME_KEY
+
+    app = QApplication.instance() or QApplication([])
+    out.mkdir(parents=True, exist_ok=True)
+    written: list[Path] = []
+
+    def save(name: str, picture) -> None:
+        if not isinstance(picture, QPixmap):
+            picture = QPixmap.fromImage(picture)
+        target = out / f"{name}.png"
+        _fit(picture.toImage()).save(str(target), "PNG")
+        written.append(target)
+        print("wrote", target)
+
+    with tempfile.TemporaryDirectory() as scratch:
+        folder = Path(scratch)
+        log_path, dbc_path = write_inputs(folder)
+        settings = QSettings(str(folder / "guide.ini"), QSettings.Format.IniFormat)
+        settings.setValue(THEME_KEY, "light")
+        settings.setValue("gui_language", language)
+        window = MainWindow(settings, legacy=QSettings(str(folder / "legacy.ini"), QSettings.Format.IniFormat))
+        window.move(40, 40)
+        window.show()
+        window.resize(*GUIDE_WINDOW)
+        window.dbc_assignments = [(str(dbc_path), 0)]
+        window.open_log(str(log_path))
+        settle(app, window)
+        for signal, message, key in (("EngSpeed", "Engine", 256), ("VehSpeed", "Vehicle", 512),
+                                     ("BrakePressure", "Brake", 768)):
+            window.plot_signal(SignalRef(1, key, message, signal), quiet=True)
+            settle(app, window)
+        window.activateWindow()
+        window.graph.show_initial(40.0)
+        window.graph.restore_cursors(20.0, 33.0, True)
+        window.marker_control.add_at(12.0, "Pull away")
+        window.marker_control.add_at(41.0, "Brake")
+        settle(app, window)
+        splitter = window.pages.current.splitter
+        splitter.setSizes([round(splitter.width() * 0.4), splitter.width() - round(splitter.width() * 0.4)])
+        settle(app, window)
+        save("main_window", window.grab())
+        # The toolbar with the readout of 2 Cursors beside it needs a wider graph than the picture above.
+        window.resize(1500, GUIDE_WINDOW[1])
+        settle(app, window)
+        graph = window.graph
+        save("graph_toolbar_two_cursors", graph.grab(QRect(0, 0, graph.width(), graph.toolbar.height() + 8)))
+        window.resize(*GUIDE_WINDOW)
+        settle(app, window)
+
+        for name, dock in (("signal_browser", window.browser_dock), ("log_info", window.info_dock),
+                           ("dbc_files", window.dbc_dock), ("markers", window.markers_dock)):
+            window.open_panel(dock)
+            settle(app, window)
+            save(name, dock.grab())
+            dock.hide()
+
+        # The command search: the popup is a window of its own, so it comes from the screen.
+        window.raise_()
+        window.activateWindow()
+        app.processEvents()
+        palette = window.open_command_palette()
+        palette.field.setText("cursor")
+        for _ in range(10):  # no long waits: a popup closes when the window loses the focus
+            app.processEvents()
+        origin = window.mapToGlobal(QPoint(0, 0))
+        area = QRect(origin.x(), origin.y(), window.width(), palette.geometry().bottom() - origin.y() + 12)
+        save("command_search", window.screen().grabWindow(0, area.x(), area.y(), area.width(), area.height()))
+        palette.close()
+        settle(app, window)
+
+        entry = window.logs.current
+        dialog = ExportDialog(window, window._binder, settings=settings, duration=entry.duration,
+                              cursors=tuple(window.graph.cursor_time), filtered_count=len(entry.view.rows),
+                              total_count=len(entry.view.order), folder=str(folder), base_name="city_drive_cut",
+                              dbc_paths=((dbc_path, 0),))
+        dialog.show()
+        settle(app, window)
+        save("export_dialog", dialog.grab())
+        dialog.close()
+        dialog.deleteLater()
+
+        compare = window.open_tool(COMPARE_TOOL)
+        settle(app, window)
+        save("compare", compare.grab())
+        compare.close()
+        window.close()
+        window.deleteLater()
+    too_big = [path.name for path in written if path.stat().st_size > GUIDE_KB * 1024]
+    if too_big:
+        print(f"over {GUIDE_KB} KB: {', '.join(too_big)}", file=sys.stderr)
+        return 1
+    return 0
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--out", type=Path, default=ROOT / "docs", help="folder for the PNG files")
     parser.add_argument("--size", help="window size WxH in logical pixels (default: the docs picture size)")
     parser.add_argument("--empty", action="store_true", help="open no log or DBC")
     parser.add_argument("--sample", type=Path, help="only write the sample log and DBC into this folder")
+    parser.add_argument("--guide", action="store_true", help="write the pictures of the user guide")
+    parser.add_argument("--language", choices=("en", "vi"), help="with --guide: one language only")
     args = parser.parse_args()
     if args.sample:
         args.sample.mkdir(parents=True, exist_ok=True)
@@ -122,7 +243,7 @@ def main() -> int:
         return 0
     size = tuple(int(part) for part in args.size.lower().split("x")) if args.size else None
     # Docs pictures: sharp text, the window sized to IMAGE in pixels. --size: exactly that many pixels.
-    os.environ.setdefault("QT_SCALE_FACTOR", "1" if size else "2")
+    os.environ.setdefault("QT_SCALE_FACTOR", "1" if size else "1.5")  # a 1440x1093 window: room for the docked Trace
     suffix = f"_{args.size.lower()}" if size else ""
     if args.empty:
         suffix = "_empty" + suffix
@@ -130,6 +251,13 @@ def main() -> int:
     if os.environ.get("QT_QPA_PLATFORM") == "offscreen":
         print("The offscreen platform has no fonts; unset QT_QPA_PLATFORM.", file=sys.stderr)
         return 2
+
+    if args.guide:
+        os.environ["QT_SCALE_FACTOR"] = "1"  # pictures at the size the help window shows them
+        status = 0
+        for language in ((args.language,) if args.language else ("en", "vi")):
+            status = max(status, guide_pictures(language, ROOT / "resources" / "help" / "images" / language))
+        return status
 
     from PySide6.QtCore import QSettings, Qt
     from PySide6.QtWidgets import QApplication

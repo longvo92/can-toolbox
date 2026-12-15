@@ -319,15 +319,16 @@ QTabBar::tab:selected {
 }
 QTabBar::tab:hover:!selected { background: $hover; }
 QTabBar::tab:selected:focus { border-bottom-width: 3px; }
-QToolButton#graphAddButton {
+QToolButton#graphAddButton, QToolButton#detailButton {
     background: transparent;
     border: 1px solid transparent;
     border-radius: 6px;
     padding: 0;
 }
-QToolButton#graphAddButton:hover { background: $hover; }
-QToolButton#graphAddButton:pressed { background: $pressed; }
-QToolButton#graphAddButton:focus { border-color: $accent; }
+QToolButton#graphAddButton:hover, QToolButton#detailButton:hover { background: $hover; }
+QToolButton#graphAddButton:pressed, QToolButton#detailButton:pressed,
+QToolButton#detailButton:checked { background: $pressed; }
+QToolButton#graphAddButton:focus, QToolButton#detailButton:focus { border-color: $accent; }
 QToolButton#filterMenuButton { padding: 0 20px 0 8px; }
 QPushButton#compactButton {
     padding: 4px 0;
