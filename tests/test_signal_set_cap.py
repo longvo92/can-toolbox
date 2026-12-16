@@ -128,3 +128,19 @@ def test_only_a_list_past_the_cap_leaves_unticked_signals_undecoded():
     assert len(signals.refs_to_decode()) == 3  # a short list shows the values of every row
     signals = _full(5)
     assert signals.refs_to_decode() == [entry.ref for entry in signals.visible_entries()]
+
+
+def test_a_batch_reports_once_however_many_signals_it_adds():
+    signals = SignalSet()
+    changes, capped = _heard(signals.changed), _heard(signals.capped)
+    with signals.batch():
+        group = signals.new_group("Engine")
+        for ref in _refs(MAX_SIGNALS + 30):
+            signals.add(ref, group)
+        with signals.batch():
+            signals.set_layout(group, "one_lane")
+        assert not changes and not capped
+    assert len(changes) == 1 and len(capped) == 1 and len(signals) == MAX_SIGNALS + 30
+    with signals.batch():
+        signals.remove([signals.entries()[0]])
+    assert len(changes) == 2 and len(capped) == 1

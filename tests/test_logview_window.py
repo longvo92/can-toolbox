@@ -273,6 +273,7 @@ def test_graph_plots_signals_and_syncs_cursor_with_trace(window, log_files):
     tree.setCurrentItem(gear_item)
     gear_item.setSelected(True)
     window.signal_browser.add_button.click()
+    wait_until(lambda: not window.is_decoding())  # one rebuild, and one decode, for the whole selection
     assert [series.ref.signal for series in window.graph.series] == ["Rpm", "Gear"]
     window.plot_signal(rpm_item.data(0, Qt.ItemDataRole.UserRole))
     assert len(window.graph.series) == 2 and "already in the list" in window.status_label.text()
@@ -2309,7 +2310,10 @@ def test_a_workspace_page_with_more_than_twenty_signals_ticks_the_first_twenty(w
     late = SignalGroup("Late", (PlottedSignal(SignalRef(1, 0x100, "Engine", "Late")),))
     page = GraphicsPage(groups=(SignalGroup("First", grouped), late), signals=loose)
     workspace = replace(window.current_workspace(), graphics=(page,))
+    rebuilds = []
+    window.signals.changed.connect(lambda: rebuilds.append(True))
     window.workspace_control.restore_view_settings(workspace)
+    assert len(rebuilds) <= 2, "one rebuild for the page (and one for plot mode), not one per signal"
     names = [entry.ref.signal for entry in window.signals.entries()]
     assert names == [f"G{number}" for number in range(22)] + ["Late", "S0", "S1", "S2"]  # all of them listed
     assert [entry.ref.signal for entry in window.signals.visible_entries()] == names[:MAX_SIGNALS]

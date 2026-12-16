@@ -358,30 +358,31 @@ class WorkspaceController:
 
     def restore_page(self, page: GraphPage, stored_page, missing: list[str]) -> None:
         signals = page.signals
-        signals.clear()
+        with signals.batch():  # one rebuild, however many signals the page stored
+            signals.clear()
 
-        def restore(plotted, group) -> None:
-            # A signal stored on a channel (before 2.9) follows its message like one added now; two channels
-            # of one signal become one entry.
-            ref = plotted.ref.follow()
-            added = signals.add(ref, group, visible=plotted.visible, color_index=plotted.color,
-                                y_range=plotted.y_range)
-            if added is None and ref is not plotted.ref:
-                self.window._add_session_note(self.window._tr(
-                    "{signal} ({message}) was stored for several channels; it is listed once and follows its "
-                    "message.", signal=ref.signal, message=ref.message))
-            if not self.window._in_log(ref) and ref.signal not in missing:
-                missing.append(ref.signal)
+            def restore(plotted, group) -> None:
+                # A signal stored on a channel (before 2.9) follows its message like one added now; two channels
+                # of one signal become one entry.
+                ref = plotted.ref.follow()
+                added = signals.add(ref, group, visible=plotted.visible, color_index=plotted.color,
+                                    y_range=plotted.y_range)
+                if added is None and ref is not plotted.ref:
+                    self.window._add_session_note(self.window._tr(
+                        "{signal} ({message}) was stored for several channels; it is listed once and follows its "
+                        "message.", signal=ref.signal, message=ref.message))
+                if not self.window._in_log(ref) and ref.signal not in missing:
+                    missing.append(ref.signal)
 
-        for stored in stored_page.groups:
-            group = signals.new_group(stored.name)
-            group.expanded = stored.expanded
-            signals.set_layout(group, stored.layout)
-            signals.set_y_range(group, stored.y_range)
-            for plotted in stored.signals:
-                restore(plotted, group)
-        for plotted in stored_page.signals:
-            restore(plotted, None)
+            for stored in stored_page.groups:
+                group = signals.new_group(stored.name)
+                group.expanded = stored.expanded
+                signals.set_layout(group, stored.layout)
+                signals.set_y_range(group, stored.y_range)
+                for plotted in stored.signals:
+                    restore(plotted, group)
+            for plotted in stored_page.signals:
+                restore(plotted, None)
         if stored_page.plot_mode:
             # The checkboxes mean nothing in plot mode, so hand the panel the
             # rows that were drawn; a rebuild must not be able to lose them.

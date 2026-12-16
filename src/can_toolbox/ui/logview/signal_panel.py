@@ -362,11 +362,12 @@ class SignalTreeModel(QAbstractItemModel):
             position = max(0, position - len(self.signals.groups))
         self.beginResetModel()
         try:
-            if known:
-                self.signals.move(known, group, position)
-            for ref in refs:
-                if self.signals.entry_for(ref) is None:
-                    self.signals.add(ref, group)
+            with self.signals.batch():
+                if known:
+                    self.signals.move(known, group, position)
+                for ref in refs:
+                    if self.signals.entry_for(ref) is None:
+                        self.signals.add(ref, group)
         finally:
             self.endResetModel()
         return True

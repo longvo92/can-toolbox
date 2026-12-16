@@ -6,6 +6,7 @@ and nothing here imports a widget.
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 
 from PySide6.QtCore import QObject, Signal
@@ -79,6 +80,28 @@ class SignalSet(QObject):
         # per-signal checkboxes are left alone, all of them ticked.
         self.plot_mode = False
         self._selected: list[Entry] = []
+        self._cap_reported = False  # something was capped since the running batch began
+
+    def _report_cap(self) -> None:
+        self._cap_reported = True
+        self.capped.emit()
+
+    @contextmanager
+    def batch(self):
+        """One ``changed`` (and at most one ``capped``) for a run of edits: each ``changed`` rebuilds the list and
+        the graph, so hundreds of signals added one by one would cost that hundreds of times."""
+        if self.signalsBlocked():
+            yield  # inside another batch, which reports at its end
+            return
+        self._cap_reported = False
+        self.blockSignals(True)
+        try:
+            yield
+        finally:
+            self.blockSignals(False)
+            self.changed.emit()
+            if self._cap_reported:
+                self.capped.emit()
 
     # -- reading -------------------------------------------------------------------
 
@@ -173,7 +196,7 @@ class SignalSet(QObject):
         target.append(entry)
         self.changed.emit()
         if visible and not ticked:
-            self.capped.emit()
+            self._report_cap()
         return entry
 
     def add_message(self, name: str, refs) -> tuple[Group | None, list[Entry]]:
@@ -199,7 +222,7 @@ class SignalSet(QObject):
             added.append(entry)
         self.changed.emit()
         if len(fresh) > room:
-            self.capped.emit()
+            self._report_cap()
         return group, added
 
     def remove(self, entries) -> None:
@@ -226,7 +249,7 @@ class SignalSet(QObject):
         if entry.visible == visible:
             return
         if visible and self.is_full():
-            self.capped.emit()
+            self._report_cap()
             return
         entry.visible = visible
         self.changed.emit()
@@ -244,7 +267,7 @@ class SignalSet(QObject):
         if wanted[:room]:
             self.changed.emit()
         if len(wanted) > room:
-            self.capped.emit()
+            self._report_cap()
 
     def set_layout(self, group: Group, layout: str) -> None:
         """Draw the group's visible signals in lanes of their own or all in one lane."""
@@ -289,7 +312,7 @@ class SignalSet(QObject):
         self.plot_mode = enabled
         self.changed.emit()
         if enabled and len(self._selected) > MAX_SIGNALS:
-            self.capped.emit()
+            self._report_cap()
 
     def set_selection(self, entries) -> None:
         """What the panel has selected; it only matters in plot mode."""
@@ -300,7 +323,7 @@ class SignalSet(QObject):
         if self.plot_mode:
             self.selection_changed.emit()
             if len(selected) > MAX_SIGNALS:
-                self.capped.emit()
+                self._report_cap()
 
     def unique_group_name(self, base: str) -> str:
         if self.group_named(base) is None:

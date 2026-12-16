@@ -2946,8 +2946,9 @@ class LogViewerWindow(QMainWindow):
         self.signals.add(ref, self.signal_panel.current_group())
 
     def _plot_refs(self, refs) -> None:
-        for ref in refs:
-            self.plot_signal(ref)
+        with self.signals.batch():
+            for ref in refs:
+                self.plot_signal(ref)
 
     def _plot_messages(self, drops) -> None:
         """Messages dragged from the trace: each one's signals go into a group named after it."""
@@ -2955,14 +2956,15 @@ class LogViewerWindow(QMainWindow):
 
         if self.view is None:
             return
-        for drop in drops:
-            refs = [SignalRef(drop.channel, drop.key, drop.message, name).follow() for name in drop.signals]
-            wanted = [ref for ref in refs if self._in_log(ref)]
-            _group, added = self.signals.add_message(drop.message, wanted)
-            if not added:
-                self._set_status("All signals of {message} are already in the list.", message=drop.message)
-            elif all(entry.visible for entry in added):  # otherwise the status says how many can be drawn
-                self._set_status("Added {count} signals of {message}.", count=len(added), message=drop.message)
+        with self.signals.batch():
+            for drop in drops:
+                refs = [SignalRef(drop.channel, drop.key, drop.message, name).follow() for name in drop.signals]
+                wanted = [ref for ref in refs if self._in_log(ref)]
+                _group, added = self.signals.add_message(drop.message, wanted)
+                if not added:
+                    self._set_status("All signals of {message} are already in the list.", message=drop.message)
+                elif all(entry.visible for entry in added):  # otherwise the status says how many can be drawn
+                    self._set_status("Added {count} signals of {message}.", count=len(added), message=drop.message)
 
     def _plot_selected(self) -> None:
         self._plot_refs(self.signal_browser.selected_refs())
