@@ -416,6 +416,10 @@ SHELL_VI = {
     "MAT signals and Simulink Dataset decode the cut with the DBC files assigned in the viewer.":
         "MAT signals và Simulink Dataset decode đoạn cắt bằng các file DBC đã gán trong viewer.",
     "Signal definitions": "Định nghĩa signal",
+    "DBC files: {count} assigned in the Log Viewer": "File DBC: {count} file đã gán trong Log Viewer",
+    "Output formats": "Định dạng đầu ra",
+    "Output folder": "Thư mục đầu ra",
+    "File name": "Tên file",
     "Use a definitions file": "Dùng file định nghĩa",
     "Definitions file": "File định nghĩa",
     "Optional: Excel, CSV, YAML, JSON or TXT": "Tùy chọn: Excel, CSV, YAML, JSON hoặc TXT",

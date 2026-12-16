@@ -350,7 +350,7 @@ interfaces:
 ```
 
 Nếu file dùng CAN Signal hoặc Message không có trong DBC đã gán, **Export** liệt kê chúng trước: **Tiếp tục** ghi
-các element đó bằng 0, **Cancel** không export gì.
+các element đó bằng 0, **Hủy** không export gì.
 
 ## So sánh DBC
 
