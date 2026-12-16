@@ -1,3 +1,19 @@
+# CAN Toolbox signal definitions, version 3
+# name: Name of the interface in the MATLAB file (letters, digits and _).
+# element: Name of the signal inside the interface (letters, digits and _).
+# can_signal: Signal name in the DBC. Blank: the element is not read from CAN.
+# message: Optional DBC message of the CAN signal. Blank: the message with the most samples in the exported range.
+# dtype: double (also when blank), single, boolean, int8, uint8 ... uint64.
+# formula: Calculation on the value x, for example /10 or x*2+1. In Excel write x*-1, not -x.
+# value_map: CAN=model pairs, for example 0=1, 4=2. CAN values not listed are kept.
+# constant: A fixed value for the whole export, used instead of a CAN signal.
+# enabled: FALSE leaves the element out. Blank means TRUE.
+# - Order of processing: CAN value, then Value Map, then Formula, then Datatype.
+# - Constant cannot be combined with CAN Signal, Message, Value Map or Formula: the file is refused. Neither one overrides the other; clear one of them.
+# - Message, Value Map and Formula need a CAN Signal.
+# - Without CAN Signal and Constant the element holds 0 (false).
+# - A CAN Signal or Message that is not in the DBC files is listed before the export; the element then holds 0.
+# - An input whose first sample comes after 0 s starts with a 0 at t = 0.
 version: 3
 interfaces:
 - name: VehicleInputs

@@ -14,7 +14,7 @@ for the procedure.
 
 - **CSV signal definitions**, a **Message** column that picks which DBC message a CAN signal is decoded from, a
   **Use a definitions file** switch, and a check that lists CAN signals and messages the DBCs do not have before
-  anything is exported.
+  anything is exported. Example files explain their columns and rules in Excel (**Help** sheet), YAML and TXT.
 
 ### Changed
 

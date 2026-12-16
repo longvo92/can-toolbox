@@ -10,11 +10,14 @@ from __future__ import annotations
 import csv
 import io
 import math
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 from can_toolbox.blf_mat.definitions import (
     DTYPES,
+    FIELD_NOTES,
+    FIELD_RULES,
     Builder,
     ConfigError,
     Definitions,
@@ -37,12 +40,6 @@ COLUMNS = (
 )
 SIDE_COLUMN = ("Side", "side")
 _WIDTHS = (22, 24, 26, 22, 12, 14, 22, 12, 10)
-_NOTES = {
-    "CAN Signal": "Signal name in the DBC. Blank: the element is not read from CAN.",
-    "Message": "Optional: the DBC message the CAN signal is decoded from. Blank: the message with the most "
-               "samples of that signal in the export.",
-    "Value Map": "CAN=model pairs, for example 0=1, 4=2. Values not listed are kept. Applied before Formula.",
-}
 EXCEL_MAX_ROWS = 1_048_576
 # Cell texts an Excel formula error leaves behind: blank.
 _BLANK = frozenset({"", "#N/A", "#NA"})
@@ -145,7 +142,28 @@ def _rows(definitions: Definitions, side: str) -> list[list[Any]]:
     return rows
 
 
-def write_xlsx(path: Path, definitions: Definitions) -> Path:
+def _write_help(book, tr: Callable[[str], str]) -> None:
+    """A sheet the reader ignores: what each column means and the rules between them."""
+    from openpyxl.styles import Alignment, Font
+
+    sheet = book.create_sheet("Help")
+    sheet.append([tr("Column"), tr("Meaning")])
+    for title, _key, note in FIELD_NOTES:
+        sheet.append([title, tr(note)])
+    sheet.append([])
+    sheet.append([tr("Rules")])
+    for rule in FIELD_RULES:
+        sheet.append([None, tr(rule)])
+    sheet.column_dimensions["A"].width = 16
+    sheet.column_dimensions["B"].width = 100
+    for row in sheet.iter_rows():
+        for item in row:
+            item.alignment = Alignment(wrap_text=True, vertical="top")
+    for item in (*sheet[1], sheet.cell(row=len(FIELD_NOTES) + 3, column=1)):
+        item.font = Font(bold=True)
+
+
+def write_xlsx(path: Path, definitions: Definitions, tr: Callable[[str], str] = str) -> Path:
     from openpyxl import Workbook
     from openpyxl.comments import Comment
     from openpyxl.styles import Font, PatternFill
@@ -156,6 +174,7 @@ def write_xlsx(path: Path, definitions: Definitions) -> Path:
     if any(len(rows) + 1 > EXCEL_MAX_ROWS for rows in sheets.values()):
         raise ConfigError(f"{path.name}: more elements than the Excel row limit; write CSV instead.")
     titles = [title for title, _key in COLUMNS]
+    notes = {title: note for title, _key, note in FIELD_NOTES}
     letters = {title: get_column_letter(index) for index, title in enumerate(titles, start=1)}
     # Text cells stay text while the user edits: "+5" is not a number. The column too, for rows added later.
     text_columns = [titles.index("Formula"), titles.index("Value Map")]
@@ -168,8 +187,7 @@ def write_xlsx(path: Path, definitions: Definitions) -> Path:
             header = sheet.cell(row=1, column=index)
             header.font = Font(bold=True)
             header.fill = PatternFill("solid", fgColor="EEF2FB")
-            if title in _NOTES:
-                header.comment = Comment(_NOTES[title], "CAN Toolbox")
+            header.comment = Comment(tr(notes[title]), "CAN Toolbox", width=260, height=90)
             sheet.column_dimensions[letters[title]].width = _WIDTHS[index - 1]
         for column in text_columns:
             sheet.column_dimensions[letters[titles[column]]].number_format = "@"
@@ -183,6 +201,7 @@ def write_xlsx(path: Path, definitions: Definitions) -> Path:
             sheet.add_data_validation(validation)
             validation.add(f"{letters[title]}2:{letters[title]}{last}")
         sheet.freeze_panes = "A2"
+    _write_help(book, tr)
     path.parent.mkdir(parents=True, exist_ok=True)
     book.save(path)
     book.close()

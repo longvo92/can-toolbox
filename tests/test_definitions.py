@@ -9,6 +9,8 @@ import pytest
 from can_toolbox.blf_mat import definition_dbc, definition_tables
 from can_toolbox.blf_mat.definitions import (
     DEFINITION_SUFFIXES,
+    FIELD_NOTES,
+    FIELD_RULES,
     ConfigError,
     Definitions,
     Element,
@@ -59,7 +61,8 @@ def _yaml(tmp_path: Path, elements: str, extra: str = "") -> Path:
     ("      - {element: A, message: Msg}\n", "'message' needs a 'can_signal'"),
     ("      - {element: A, formula: '*2'}\n", "'formula' needs a 'can_signal'"),
     ("      - {element: A, value_map: {0: 1}}\n", "'value_map' needs a 'can_signal'"),
-    ("      - {element: A, can_signal: S, constant: 1}\n", "either 'can_signal' or 'constant'"),
+    ("      - {element: A, can_signal: S, constant: 1}\n", "'constant' cannot be combined with 'can_signal'"),
+    ("      - {element: A, formula: '*2', constant: 1}\n", "'constant' cannot be combined with 'formula'"),
     ("      - {element: A, can_signal: S, status_mapping: {0: 1}}\n", "unknown key 'status_mapping'"),
     ("      - {element: A, value: 1}\n", "unknown key 'value'"),
     ("      - {element: A, can_signal: S, formula: \"__import__('os')\"}\n", "Invalid signal formula"),
@@ -240,6 +243,57 @@ def test_a_sheet_past_the_excel_row_limit_is_refused(tmp_path, monkeypatch):
     with pytest.raises(ConfigError, match="row limit"):
         write_definitions(tmp_path / "big.xlsx", SAMPLE)
     assert not (tmp_path / "big.xlsx").exists()
+
+
+# -- notes for the person filling the file in --------------------------------------------
+
+
+def test_a_workbook_explains_every_column_and_the_rules(tmp_path):
+    from openpyxl import load_workbook
+
+    path = tmp_path / "defs.xlsx"
+    write_definitions(path, SAMPLE)
+    book = load_workbook(path)
+    assert book.sheetnames == ["Inputs", "Outputs", "Help"] and book.active.title == "Inputs"
+    assert all(cell.comment is not None for cell in book["Inputs"][1])
+    text = "\n".join(str(cell.value) for row in book["Help"].iter_rows() for cell in row if cell.value)
+    for title, _key, note in FIELD_NOTES:
+        assert title in text and note in text
+    for rule in FIELD_RULES:
+        assert rule in text
+    _same(load_definitions(path), SAMPLE)  # the Help sheet is not read
+
+
+@pytest.mark.parametrize("suffix", [".yaml", ".txt"])
+def test_formats_with_comments_explain_every_key_and_the_rules(tmp_path, suffix):
+    path = tmp_path / f"defs{suffix}"
+    write_definitions(path, SAMPLE)
+    comments = "\n".join(line for line in path.read_text(encoding="utf-8").splitlines() if line.startswith("#"))
+    for _title, key, note in FIELD_NOTES:
+        assert f"# {key}: {note}" in comments
+    for rule in FIELD_RULES:
+        assert rule in comments
+
+
+@pytest.mark.parametrize("suffix", [".yaml", ".txt", ".xlsx"])
+def test_the_notes_follow_the_translator(tmp_path, suffix):
+    path = tmp_path / f"defs{suffix}"
+    write_definitions(path, SAMPLE, tr=lambda text: f"<{text}>")
+    if suffix == ".xlsx":
+        from openpyxl import load_workbook
+
+        written = str(load_workbook(path)["Help"]["B2"].value)
+    else:
+        written = path.read_text(encoding="utf-8")
+    assert f"<{FIELD_NOTES[0][2]}>" in written
+    _same(load_definitions(path), SAMPLE)
+
+
+def test_every_note_has_a_vietnamese_text():
+    from can_toolbox.i18n import VI
+
+    missing = [text for text in (*(note for _title, _key, note in FIELD_NOTES), *FIELD_RULES) if text not in VI]
+    assert not missing
 
 
 # -- against the DBCs ------------------------------------------------------------------

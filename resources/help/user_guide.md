@@ -342,6 +342,9 @@ and where each value comes from. It is one file: Excel (`.xlsx`), CSV, YAML, JSO
 | `Constant` | `constant` | A fixed value instead of a CAN signal |
 | `Enabled` | `enabled` | `FALSE` skips the row |
 
+`Constant` cannot be used together with `CAN Signal`, `Message`, `Value Map` or `Formula`: the file is refused,
+nothing is overridden. Excel example files explain this on their **Help** sheet, YAML and TXT in their comments.
+
 Excel has the sheets **Inputs** and **Outputs**. A CSV file has one table with an extra `Side` column (`input` or
 `output`); where Excel on your computer splits columns at `;`, open a `,` CSV through **Data → From Text/CSV**.
 In YAML, JSON and TXT the side belongs to the interface:

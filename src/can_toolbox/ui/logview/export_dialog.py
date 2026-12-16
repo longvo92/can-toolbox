@@ -259,7 +259,7 @@ class ExportDialog(QDialog):
             target = target.with_name(target.name + kinds.get(chosen, ".xlsx"))
         QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
         try:
-            write_definitions(target, example_definitions([dbc for dbc, _channel in self._dbc_paths]))
+            write_definitions(target, example_definitions([dbc for dbc, _channel in self._dbc_paths]), self._tr)
         except (OSError, RuntimeError, ValueError) as exc:
             self.error_label.setText(str(exc))
             return

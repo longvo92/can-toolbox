@@ -337,6 +337,9 @@ trị lấy từ đâu. Chỉ một file: Excel (`.xlsx`), CSV, YAML, JSON hoặ
 | `Constant` | `constant` | Giá trị cố định thay cho signal CAN |
 | `Enabled` | `enabled` | `FALSE` bỏ qua dòng |
 
+`Constant` không dùng chung với `CAN Signal`, `Message`, `Value Map` hoặc `Formula`: file bị từ chối, không bên nào
+ghi đè bên nào. File mẫu Excel giải thích ở sheet **Help**, YAML và TXT giải thích trong comment.
+
 Excel có hai sheet **Inputs** và **Outputs**. File CSV là một bảng có thêm cột `Side` (`input` hoặc `output`); nếu
 Excel trên máy tách cột bằng `;`, mở CSV dấu `,` qua **Data → From Text/CSV**. Trong YAML, JSON và TXT, phía nằm ở
 interface:

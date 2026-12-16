@@ -33,7 +33,7 @@ from __future__ import annotations
 import json
 import math
 import re
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -61,6 +61,30 @@ ELEMENT_KEYS = ("element", "dtype", "can_signal", "message", "formula", "value_m
 
 # The keys that make an entry say something; all blank (and no interface) is an unused template entry.
 _FILLED_KEYS = ("element", "can_signal", "message", "formula", "value_map", "constant")
+
+# What a column of a table and the key of a text document mean: (column title, key, note). The written files
+# carry these notes, in the language of ``tr``.
+FIELD_NOTES = (
+    ("Interface", "name", "Name of the interface in the MATLAB file (letters, digits and _)."),
+    ("Data Element", "element", "Name of the signal inside the interface (letters, digits and _)."),
+    ("CAN Signal", "can_signal", "Signal name in the DBC. Blank: the element is not read from CAN."),
+    ("Message", "message", "Optional DBC message of the CAN signal. Blank: the message with the most samples "
+                           "in the exported range."),
+    ("Datatype", "dtype", "double (also when blank), single, boolean, int8, uint8 ... uint64."),
+    ("Formula", "formula", "Calculation on the value x, for example /10 or x*2+1. In Excel write x*-1, not -x."),
+    ("Value Map", "value_map", "CAN=model pairs, for example 0=1, 4=2. CAN values not listed are kept."),
+    ("Constant", "constant", "A fixed value for the whole export, used instead of a CAN signal."),
+    ("Enabled", "enabled", "FALSE leaves the element out. Blank means TRUE."),
+)
+FIELD_RULES = (
+    "Order of processing: CAN value, then Value Map, then Formula, then Datatype.",
+    "Constant cannot be combined with CAN Signal, Message, Value Map or Formula: the file is refused. "
+    "Neither one overrides the other; clear one of them.",
+    "Message, Value Map and Formula need a CAN Signal.",
+    "Without CAN Signal and Constant the element holds 0 (false).",
+    "A CAN Signal or Message that is not in the DBC files is listed before the export; the element then holds 0.",
+    "An input whose first sample comes after 0 s starts with a 0 at t = 0.",
+)
 
 _IDENTIFIER_RE = re.compile(r"[A-Za-z][A-Za-z0-9_]{0,62}")
 _TARGET_RE = re.compile(r"^([A-Za-z][A-Za-z0-9_]*)\.([A-Za-z][A-Za-z0-9_]*)\s*:\s*(.*)$")
@@ -157,8 +181,10 @@ class Builder:
         formula = _text(raw.get("formula"))
         value_map = _value_map(raw.get("value_map"), where)
         constant = None if _text(raw.get("constant")) == "" else _constant(raw.get("constant"), where)
-        if can_signal and constant is not None:
-            raise ConfigError(f"{where}: give either 'can_signal' or 'constant', not both.")
+        given = [repr(key) for key, value in (("can_signal", can_signal), ("message", message),
+                                              ("formula", formula), ("value_map", value_map)) if value]
+        if constant is not None and given:
+            raise ConfigError(f"{where}: 'constant' cannot be combined with {', '.join(given)}; clear one of them.")
         for key, value in (("message", message), ("formula", formula), ("value_map", value_map)):
             if value and not can_signal:
                 raise ConfigError(f"{where}: '{key}' needs a 'can_signal'.")
@@ -334,10 +360,15 @@ def _txt_element(target: str, element: Element) -> list[str]:
     return lines
 
 
-def _txt_text(definitions: Definitions) -> str:
-    lines = [f"# CAN Toolbox signal definitions, version {SCHEMA_VERSION}",
-             "# message: blank = the message with the most samples of the CAN signal in the export",
-             "# value_map: CAN=model pairs, for example 0=1, 4=2"]
+def _comment_lines(tr: Callable[[str], str]) -> list[str]:
+    """The notes every commented format starts with."""
+    return [f"# CAN Toolbox signal definitions, version {SCHEMA_VERSION}",
+            *(f"# {key}: {tr(note)}" for _title, key, note in FIELD_NOTES),
+            *(f"# - {tr(rule)}" for rule in FIELD_RULES)]
+
+
+def _txt_text(definitions: Definitions, tr: Callable[[str], str]) -> str:
+    lines = _comment_lines(tr)
     for side in SIDES:
         interfaces = definitions.side(side)
         lines.append(f"[{side}]")
@@ -345,13 +376,16 @@ def _txt_text(definitions: Definitions) -> str:
             for element in interface.elements:
                 lines.extend(_txt_element(f"{interface.name}.{element.name}", element))
         if not interfaces:
-            lines.append("# Remove the '# ' of these lines and name the element to add one:")
+            lines.append("# " + tr("Remove the # of these lines and name the element to add one:"))
             lines.extend(f"# {line}" for line in _txt_element("Interface.Element", Element("")))
     return "\n".join(lines) + "\n"
 
 
-def write_definitions(path: Path, definitions: Definitions) -> Path:
-    """Write ``definitions`` in the format the file name asks for."""
+def write_definitions(path: Path, definitions: Definitions, tr: Callable[[str], str] = str) -> Path:
+    """Write ``definitions`` in the format the file name asks for.
+
+    Excel, YAML and TXT explain their columns and keys, in the language of ``tr`` (CSV and JSON have no comments).
+    """
     path = Path(path)
     suffix = path.suffix.lower()
     if suffix not in DEFINITION_SUFFIXES:
@@ -359,16 +393,18 @@ def write_definitions(path: Path, definitions: Definitions) -> Path:
     if suffix in TABLE_SUFFIXES:
         from can_toolbox.blf_mat import definition_tables
 
-        writer = definition_tables.write_csv if suffix == ".csv" else definition_tables.write_xlsx
-        return writer(path, definitions)
+        if suffix == ".csv":
+            return definition_tables.write_csv(path, definitions)
+        return definition_tables.write_xlsx(path, definitions, tr)
     if suffix == ".json":
         text = json.dumps(document(definitions), indent=2, ensure_ascii=False) + "\n"
     elif suffix == ".txt":
-        text = _txt_text(definitions)
+        text = _txt_text(definitions, tr)
     else:
         import yaml
 
-        text = yaml.safe_dump(document(definitions), sort_keys=False, allow_unicode=True)
+        text = "\n".join(_comment_lines(tr)) + "\n" + yaml.safe_dump(
+            document(definitions), sort_keys=False, allow_unicode=True)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text, encoding="utf-8")
     return path
