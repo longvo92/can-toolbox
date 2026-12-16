@@ -138,7 +138,8 @@ Open **View → Signal Browser**, which has a search box and **Channel** and **M
 
 Ctrl+C (or right-click → **Copy Name**) copies the names of the selected rows; **Copy** copies the rows.
 Each signal gets its own plot on a shared time axis and holds its value until the next frame. A Graphics tab
-holds up to 20 signals.
+draws up to 20 signals; the
+list takes more, unticked, and you choose which 20 are ticked.
 
 A plotted signal belongs to its message, not to a channel: open a log where that bus was logged on another
 channel and the signal is drawn from there. When the message is on several channels the lowest one is drawn and

@@ -1029,11 +1029,11 @@ class GraphPanel(QWidget):
         """Move cursor 1 to the next or previous value change of the chosen signal."""
         series = self.selected_series()
         if series is None:
-            self._show_notice("Select one signal in the list to step through its changes.")
+            self.show_notice("Select one signal in the list to step through its changes.")
             return False
         target = series.next_change(self.cursor_time[0], forward=forward)
         if target is None:
-            self._show_notice("No later change." if forward else "No earlier change.")
+            self.show_notice("No later change." if forward else "No earlier change.")
             return False
         self.set_cursor(target)
         self.cursor_moved.emit(target)
@@ -1043,14 +1043,14 @@ class GraphPanel(QWidget):
         """Move cursor 1 to the next or previous sample of the signal being looked at."""
         series = self._stepping_series()
         if series is None:
-            self._show_notice("Select one signal in the list to step through its samples.")
+            self.show_notice("Select one signal in the list to step through its samples.")
             return False
         if not self._visible_cursors[0]:
-            self._show_notice("Turn on Cursor first.")
+            self.show_notice("Turn on Cursor first.")
             return False
         target = series.step_sample(self.cursor_time[0], forward=forward)
         if target is None:
-            self._show_notice("No later sample." if forward else "No earlier sample.")
+            self.show_notice("No later sample." if forward else "No earlier sample.")
             return False
         low, high = self.x_range()
         if high > low and not low <= target <= high:
@@ -1900,9 +1900,9 @@ class GraphPanel(QWidget):
             self._reported_cursors = cursors
             self.cursors_changed.emit()
 
-    def _show_notice(self, key: str) -> None:
+    def show_notice(self, key: str, **parameters: object) -> None:
         """Say why a step did nothing: in place of the t1/t2 text for a few seconds, never a dialog."""
-        text = self._binder.tr(key)
+        text = self._binder.tr(key, **parameters)
         self.delta_label.setText(text)
         self.delta_label.setToolTip(text)  # the label keeps its width: a long notice is cut, the tooltip has it all
         self._notice_timer.start()

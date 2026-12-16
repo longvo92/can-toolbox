@@ -454,6 +454,8 @@ SHELL_VI = {
     "Initial time window": "Khoảng thời gian ban đầu",
     "Fit shows at most": "Fit hiển thị tối đa",
     "Mean and Std decimals": "Số thập phân của Mean và Std",
+    "A Graphics tab draws at most {count} signals; the others stay in the list, unticked.":
+        "Mỗi tab Graphics vẽ tối đa {count} signal; các signal còn lại nằm trong danh sách, chưa tick.",
     "A log opens on its last seconds; Fit and zooming out stop at the limit, so a long log never draws all at once.":
         "Log mở ở những giây cuối; Fit và zoom out dừng ở giới hạn này nên log dài không bao giờ vẽ hết một lượt.",
     "Cannot decode signals: {error}": "Không decode được signal: {error}",

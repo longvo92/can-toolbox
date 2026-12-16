@@ -10,6 +10,10 @@ for the procedure.
 
 ## [Unreleased]
 
+### Fixed
+
+- **The signal list takes more than 20 signals.** A Graphics tab still draws 20: the ones past that are listed unticked, and the status bar says so.
+
 ## [2.13.0] - 2026-12-16
 
 ### Changed

@@ -135,7 +135,8 @@ Mở **Hiển thị → Danh sách signal**, có ô tìm kiếm và bộ lọc *
 | Cả message từ trace | Kéo dòng message vào đồ thị hoặc danh sách signal: một nhóm mang tên message |
 
 Ctrl+C (hoặc chuột phải → **Sao chép tên**) chép tên các dòng đang chọn; **Sao chép** chép cả dòng. Mỗi signal có
-một plot riêng trên cùng trục thời gian và giữ giá trị cho tới frame kế tiếp. Một tab đồ thị chứa tối đa 20 signal.
+một plot riêng trên cùng trục thời gian và giữ giá trị cho tới frame kế tiếp. Một tab đồ thị vẽ tối đa 20 signal; danh
+sách nhận thêm được, ở trạng thái bỏ tick, và bạn chọn 20 signal nào được tick.
 
 Signal đã vẽ thuộc về message của nó, không gắn với một channel: mở log mà bus đó được ghi trên channel khác thì
 signal được vẽ từ channel đó. Khi message có trên nhiều channel, channel số nhỏ nhất được vẽ và thanh trạng thái

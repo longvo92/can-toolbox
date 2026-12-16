@@ -1,4 +1,4 @@
-"""A Graphics page holds at most MAX_SIGNALS signals; more are ignored without a word."""
+"""A Graphics page draws at most MAX_SIGNALS signals; the list takes more, unticked, and says so."""
 
 from __future__ import annotations
 
@@ -14,61 +14,92 @@ def _refs(count, message="Engine"):
     return [SignalRef(1, 0x100, message, f"S{number}") for number in range(count)]
 
 
-def _counted(signals):
-    changes = []
-    signals.changed.connect(lambda: changes.append(True))
-    return changes
+def _heard(signal):
+    heard = []
+    signal.connect(lambda: heard.append(True))
+    return heard
+
+
+def _full(extra=0):
+    signals = SignalSet()
+    for ref in _refs(MAX_SIGNALS + extra):
+        signals.add(ref)
+    return signals
 
 
 def test_the_cap_is_twenty():
     assert MAX_SIGNALS == 20
 
 
-def test_adding_past_the_cap_is_ignored():
+def test_signals_past_the_cap_are_listed_unticked_and_reported():
     signals = SignalSet()
-    changes = _counted(signals)
+    capped = _heard(signals.capped)
     added = [signals.add(ref) for ref in _refs(MAX_SIGNALS + 5)]
-    assert len(signals) == MAX_SIGNALS and signals.is_full()
-    assert all(entry is not None for entry in added[:MAX_SIGNALS])
-    assert added[MAX_SIGNALS:] == [None] * 5
-    assert len(changes) == MAX_SIGNALS  # nothing for what was ignored
+    assert len(signals) == MAX_SIGNALS + 5 and signals.is_full()
+    assert [entry.visible for entry in added] == [True] * MAX_SIGNALS + [False] * 5
+    assert len(signals.visible_entries()) == len(signals.lanes()) == MAX_SIGNALS
+    assert len(capped) == 5
 
 
 def test_signals_in_groups_count_toward_the_cap():
     signals = SignalSet()
     group = signals.new_group("Engine")
-    for ref in _refs(MAX_SIGNALS - 1):
+    for ref in _refs(MAX_SIGNALS):
         signals.add(ref, group)
+    assert signals.add(SignalRef(1, 0x200, "Brake", "Light")).visible is False
+
+
+def test_unticked_signals_leave_room():
+    signals = _full()
+    signals.set_visible(signals.entries()[0], False)
     assert not signals.is_full()
-    assert signals.add(SignalRef(1, 0x200, "Brake", "Pressure")) is not None
-    assert signals.add(SignalRef(1, 0x200, "Brake", "Light"), group) is None
-    assert len(signals) == MAX_SIGNALS
+    assert signals.add(SignalRef(1, 0x200, "Brake", "Pressure")).visible is True
 
 
-def test_a_message_fills_what_is_left_and_stops():
+def test_ticking_one_more_is_refused_until_one_is_unticked():
+    signals = _full(1)
+    extra = signals.entries()[-1]
+    capped = _heard(signals.capped)
+    signals.set_visible(extra, True)
+    assert not extra.visible and capped == [True]
+    signals.set_visible(signals.entries()[0], False)
+    signals.set_visible(extra, True)
+    assert extra.visible and len(capped) == 1
+
+
+def test_a_message_is_listed_whole_and_ticks_what_fits():
     signals = SignalSet()
     for ref in _refs(15):
         signals.add(ref)
-    changes = _counted(signals)
+    changes, capped = _heard(signals.changed), _heard(signals.capped)
     group, added = signals.add_message("Brake", _refs(10, "Brake"))
-    assert len(added) == 5 and len(signals) == MAX_SIGNALS
-    assert [entry.ref.signal for entry in group.entries] == ["S0", "S1", "S2", "S3", "S4"]
-    assert len(changes) == 1
+    assert len(added) == 10 and len(group.entries) == 10
+    assert [entry.visible for entry in added] == [True] * 5 + [False] * 5
+    assert len(changes) == 1 and len(capped) == 1
 
 
-def test_a_message_into_a_full_set_creates_no_group():
-    signals = SignalSet()
-    for ref in _refs(MAX_SIGNALS):
-        signals.add(ref)
-    changes = _counted(signals)
-    group, added = signals.add_message("Brake", _refs(3, "Brake"))
-    assert group is None and added == [] and not signals.groups and not changes
+def test_ticking_a_group_ticks_what_fits():
+    signals = _full()
+    group, _added = signals.add_message("Brake", _refs(3, "Brake"))
+    signals.remove(signals.root[:2])
+    capped = _heard(signals.capped)
+    signals.set_group_visible(group, True)
+    assert [entry.visible for entry in group.entries] == [True, True, False] and capped == [True]
+    signals.set_group_visible(group, False)
+    assert not any(entry.visible for entry in group.entries)
 
 
-def test_removing_a_signal_makes_room_again():
-    signals = SignalSet()
-    for ref in _refs(MAX_SIGNALS):
-        signals.add(ref)
-    signals.remove([signals.entries()[0]])
-    assert signals.add(SignalRef(1, 0x200, "Brake", "Pressure")) is not None
-    assert signals.is_full()
+def test_plot_mode_draws_at_most_the_cap_and_leaving_it_ticks_that_many():
+    signals = _full(5)
+    capped = _heard(signals.capped)
+    signals.set_plot_mode(True, signals.entries())
+    assert len(signals.visible_entries()) == MAX_SIGNALS and capped == [True]
+    signals.set_plot_mode(False)
+    assert sum(entry.visible for entry in signals.entries()) == MAX_SIGNALS
+
+
+def test_leaving_a_plot_mode_that_was_off_keeps_the_ticks():
+    signals = _full()
+    signals.set_visible(signals.entries()[3], False)
+    signals.set_plot_mode(False)
+    assert signals.entries()[3].visible is False

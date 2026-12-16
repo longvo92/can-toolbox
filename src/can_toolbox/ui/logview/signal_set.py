@@ -14,8 +14,8 @@ from can_toolbox.canlog.refs import SignalRef
 from can_toolbox.canlog.workspace import LAYOUT_ONE_LANE, LAYOUT_SEPARATE, LAYOUTS, YRange
 
 MAX_COLORS = 16
-# A Graphics page holds at most this many signals (groups included): its lanes share the window's height, never
-# scrolled. What would go past it is not added, without a message.
+# A Graphics page draws at most this many signals (groups included): its lanes share the window's height, never
+# scrolled. The list takes more; what is past the cap is listed unticked and ``capped`` says so.
 MAX_SIGNALS = 20
 
 
@@ -69,6 +69,7 @@ class SignalSet(QObject):
 
     changed = Signal()
     selection_changed = Signal()
+    capped = Signal()  # something was not drawn because MAX_SIGNALS already are
 
     def __init__(self, parent: QObject | None = None) -> None:
         super().__init__(parent)
@@ -92,12 +93,12 @@ class SignalSet(QObject):
     def visible_entries(self) -> list[Entry]:
         """What the graph draws, in display order.
 
-        In plot mode that is the selection; otherwise the ticked signals.
+        In plot mode that is the selection; otherwise the ticked signals. At most :data:`MAX_SIGNALS`.
         """
         if self.plot_mode:
             chosen = set(self._selected)
-            return [entry for entry in self.entries() if entry in chosen]
-        return [entry for entry in self.entries() if entry.visible]
+            return [entry for entry in self.entries() if entry in chosen][:MAX_SIGNALS]
+        return [entry for entry in self.entries() if entry.visible][:MAX_SIGNALS]
 
     def lanes(self) -> list[Lane]:
         """The graph's lanes in display order, from :meth:`visible_entries` (plot mode included).
@@ -135,9 +136,13 @@ class SignalSet(QObject):
     def __len__(self) -> int:
         return len(self.entries())
 
+    def _room(self) -> int:
+        """How many more signals can be ticked."""
+        return max(MAX_SIGNALS - sum(entry.visible for entry in self.entries()), 0)
+
     def is_full(self) -> bool:
-        """Whether the set holds :data:`MAX_SIGNALS` signals: nothing more is added."""
-        return len(self) >= MAX_SIGNALS
+        """Whether :data:`MAX_SIGNALS` signals are ticked: another is listed unticked."""
+        return not self._room()
 
     # -- editing -------------------------------------------------------------------
 
@@ -150,37 +155,42 @@ class SignalSet(QObject):
 
     def add(self, ref: SignalRef, group: Group | None = None, *, visible: bool = True,
             color_index: int | None = None, y_range: YRange = YRange()) -> Entry | None:
-        """Add ``ref`` to ``group`` (or the root). ``None`` when it is already there or the set is full."""
-        if self.entry_for(ref) is not None or self.is_full():
+        """Add ``ref`` to ``group`` (or the root); unticked past the cap. ``None`` when it is already there."""
+        if self.entry_for(ref) is not None:
             return None
-        entry = Entry(ref, self._free_color() if color_index is None else color_index, visible, y_range)
+        ticked = visible and not self.is_full()
+        entry = Entry(ref, self._free_color() if color_index is None else color_index, ticked, y_range)
         target = group.entries if group is not None else self.root
         target.append(entry)
         self.changed.emit()
+        if visible and not ticked:
+            self.capped.emit()
         return entry
 
     def add_message(self, name: str, refs) -> tuple[Group | None, list[Entry]]:
         """Add ``refs`` (the signals of one message) to the group named ``name``, created at the end when
         there is none; signals already listed anywhere stay where they are, and those past
-        :data:`MAX_SIGNALS` are left out. One ``changed`` signal.
+        :data:`MAX_SIGNALS` are listed unticked. One ``changed`` signal.
 
         Returns the group and the entries added; nothing new means no group is created (the existing
         group of that name, or ``None``, comes back with an empty list) and no ``changed``.
         """
         fresh = [ref for ref in dict.fromkeys(refs) if self.entry_for(ref) is None]
-        fresh = fresh[:max(MAX_SIGNALS - len(self), 0)]
         group = self.group_named(name)
         if not fresh:
             return group, []
         if group is None:
             group = Group(name)
             self.groups.append(group)
+        room = self._room()
         added = []
-        for ref in fresh:
-            entry = Entry(ref, self._free_color())
+        for index, ref in enumerate(fresh):
+            entry = Entry(ref, self._free_color(), index < room)
             group.entries.append(entry)
             added.append(entry)
         self.changed.emit()
+        if len(fresh) > room:
+            self.capped.emit()
         return group, added
 
     def remove(self, entries) -> None:
@@ -204,17 +214,25 @@ class SignalSet(QObject):
     def set_visible(self, entry: Entry, visible: bool) -> None:
         if self.plot_mode:
             return  # the selection decides; every checkbox stays ticked
-        if entry.visible != visible:
-            entry.visible = visible
-            self.changed.emit()
+        if entry.visible == visible:
+            return
+        if visible and self.is_full():
+            self.capped.emit()
+            return
+        entry.visible = visible
+        self.changed.emit()
 
     def set_group_visible(self, group: Group, visible: bool) -> None:
         if self.plot_mode:
             return
-        if any(entry.visible != visible for entry in group.entries):
-            for entry in group.entries:
-                entry.visible = visible
+        wanted = [entry for entry in group.entries if entry.visible != visible]
+        room = self._room() if visible else len(wanted)
+        for entry in wanted[:room]:
+            entry.visible = visible
+        if wanted[:room]:
             self.changed.emit()
+        if len(wanted) > room:
+            self.capped.emit()
 
     def set_layout(self, group: Group, layout: str) -> None:
         """Draw the group's visible signals in lanes of their own or all in one lane."""
@@ -250,14 +268,16 @@ class SignalSet(QObject):
 
         Entering it ticks every signal, because the checkboxes stop deciding
         anything: from then on the selection is what the graph draws. Leaving
-        it hands the decision back to the checkboxes, all of them on.
+        it hands the decision back to the checkboxes, the first :data:`MAX_SIGNALS` of them on.
         """
         self._selected = [entry for entry in self.entries() if entry in set(selection)]
-        if enabled:
-            for entry in self.entries():
-                entry.visible = True
+        if enabled or self.plot_mode:
+            for index, entry in enumerate(self.entries()):
+                entry.visible = enabled or index < MAX_SIGNALS
         self.plot_mode = enabled
         self.changed.emit()
+        if enabled and len(self._selected) > MAX_SIGNALS:
+            self.capped.emit()
 
     def set_selection(self, entries) -> None:
         """What the panel has selected; it only matters in plot mode."""
@@ -267,6 +287,8 @@ class SignalSet(QObject):
         self._selected = selected
         if self.plot_mode:
             self.selection_changed.emit()
+            if len(selected) > MAX_SIGNALS:
+                self.capped.emit()
 
     def unique_group_name(self, base: str) -> str:
         if self.group_named(base) is None:
