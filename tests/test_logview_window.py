@@ -2368,3 +2368,7 @@ def test_signals_past_twenty_are_listed_unticked_and_the_window_says_so(window, 
     assert extra is not None and not extra.visible and len(window.signals) == MAX_SIGNALS + 1
     assert "at most 20 signals" in window.status_label.text()
     assert "at most 20 signals" in window.graph.delta_label.text()
+    wait_until(lambda: window.decode_worker is None or not window.decode_worker.isRunning())
+    QApplication.processEvents()
+    assert "at most 20 signals" in window.graph.delta_label.text(), "a finished decode wiped the warning"
+    assert extra.ref not in window.logs.current.series and extra.ref not in window._decode_queue

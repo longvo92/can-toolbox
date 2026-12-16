@@ -1891,11 +1891,13 @@ class GraphPanel(QWidget):
         self._delta_text = cursor_readout_text(
             self.cursor_mode(), first, second, self._time_digits, self._binder.tr)
         self.hide_cursor_label()
-        self._notice_timer.stop()
-        self.delta_label.setText(self._delta_text)
-        self.delta_label.setToolTip("")
-        self._update_readout_geometry()
         cursors = (first, second, shown_first, shown_second)
+        # A redraw of the same cursors (a decode that arrived, a live tick) leaves a notice up for its time.
+        if not (self._notice_timer.isActive() and cursors == self._reported_cursors):
+            self._notice_timer.stop()
+            self.delta_label.setText(self._delta_text)
+            self.delta_label.setToolTip("")
+        self._update_readout_geometry()
         if cursors != self._reported_cursors:  # new lanes are no news about the cursors
             self._reported_cursors = cursors
             self.cursors_changed.emit()

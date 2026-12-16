@@ -118,6 +118,14 @@ class SignalSet(QObject):
         lanes.extend(Lane(entry, (entry,)) for entry in self.root if entry in shown)
         return lanes
 
+    def refs_to_decode(self) -> list[SignalRef]:
+        """The signals whose samples the page needs: the whole list while it fits the cap, the drawn ones of a
+        longer list, so a list of hundreds does not cost hundreds of decodes."""
+        entries = self.entries()
+        if len(entries) > MAX_SIGNALS:
+            entries = self.visible_entries()
+        return [entry.ref for entry in entries]
+
     def selection(self) -> list[Entry]:
         return [entry for entry in self.entries() if entry in set(self._selected)]
 
@@ -158,7 +166,8 @@ class SignalSet(QObject):
         """Add ``ref`` to ``group`` (or the root); unticked past the cap. ``None`` when it is already there."""
         if self.entry_for(ref) is not None:
             return None
-        ticked = visible and not self.is_full()
+        # In plot mode the selection decides what is drawn: nothing to cap or to report here.
+        ticked = visible and (self.plot_mode or not self.is_full())
         entry = Entry(ref, self._free_color() if color_index is None else color_index, ticked, y_range)
         target = group.entries if group is not None else self.root
         target.append(entry)
@@ -182,7 +191,7 @@ class SignalSet(QObject):
         if group is None:
             group = Group(name)
             self.groups.append(group)
-        room = self._room()
+        room = len(fresh) if self.plot_mode else self._room()
         added = []
         for index, ref in enumerate(fresh):
             entry = Entry(ref, self._free_color(), index < room)
@@ -225,6 +234,9 @@ class SignalSet(QObject):
     def set_group_visible(self, group: Group, visible: bool) -> None:
         if self.plot_mode:
             return
+        if visible and self.is_full() and any(entry.visible for entry in group.entries):
+            # A partly ticked box only ever asks for "all": with no room left, the click unticks the group.
+            visible = False
         wanted = [entry for entry in group.entries if entry.visible != visible]
         room = self._room() if visible else len(wanted)
         for entry in wanted[:room]:

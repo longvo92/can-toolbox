@@ -2766,9 +2766,8 @@ class LogViewerWindow(QMainWindow):
             if self._online is not None and self._online.decode_missing():
                 self._refresh_graph()
             return
-        wanted = [item.ref for item in self.signals.entries()
-                  if item.ref not in entry.series and item.ref not in self._decoding
-                  and item.ref not in self._decode_queue]
+        wanted = [ref for ref in self.signals.refs_to_decode()
+                  if ref not in entry.series and ref not in self._decoding and ref not in self._decode_queue]
         self._decode_queue.extend(dict.fromkeys(wanted))
         self._start_decode()
 
@@ -2866,7 +2865,11 @@ class LogViewerWindow(QMainWindow):
         self._request_decode()
 
     def _is_pending(self, ref) -> bool:
-        return ref in self._decoding or ref in self._decode_queue
+        """No samples yet, which is not the same as not being in the log: queued, or an unticked row of a list
+        past the cap, which is decoded once it is ticked."""
+        if ref in self._decoding or ref in self._decode_queue:
+            return True
+        return ref not in self.signals.refs_to_decode() and self._in_log(ref)
 
     def _update_signal_values(self) -> None:
         self.signal_panel.set_view_state(self.signal_panel.series_for, self.signal_panel.pending,

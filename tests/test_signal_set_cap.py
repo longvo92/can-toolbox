@@ -103,3 +103,28 @@ def test_leaving_a_plot_mode_that_was_off_keeps_the_ticks():
     signals.set_visible(signals.entries()[3], False)
     signals.set_plot_mode(False)
     assert signals.entries()[3].visible is False
+
+
+def test_a_click_on_a_partly_ticked_group_unticks_it_when_nothing_fits():
+    signals = SignalSet()
+    group, _added = signals.add_message("Brake", _refs(MAX_SIGNALS + 5, "Brake"))
+    signals.set_group_visible(group, True)  # what the view sends for a partly ticked box
+    assert not any(entry.visible for entry in group.entries)
+
+
+def test_plot_mode_adds_without_a_warning():
+    signals = _full()
+    signals.set_plot_mode(True)
+    capped = _heard(signals.capped)
+    assert signals.add(SignalRef(1, 0x200, "Brake", "Light")).visible
+    assert capped == []
+
+
+def test_only_a_list_past_the_cap_leaves_unticked_signals_undecoded():
+    signals = SignalSet()
+    for ref in _refs(3):
+        signals.add(ref)
+    signals.set_visible(signals.entries()[0], False)
+    assert len(signals.refs_to_decode()) == 3  # a short list shows the values of every row
+    signals = _full(5)
+    assert signals.refs_to_decode() == [entry.ref for entry in signals.visible_entries()]
