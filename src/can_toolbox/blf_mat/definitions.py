@@ -156,7 +156,7 @@ class Builder:
     def __init__(self) -> None:
         # (side, normalized name) -> (name, elements), in the order first seen.
         self._interfaces: dict[tuple[str, str], tuple[str, list[Element]]] = {}
-        self._targets: dict[tuple[str, str], str] = {}
+        self._targets: dict[tuple[str, str, str], str] = {}
 
     def add(self, side: str, interface: str, raw: Mapping[str, Any], where: str) -> None:
         """Add one element of ``interface``; ``raw`` uses the keys of :data:`ELEMENT_KEYS`."""
@@ -189,7 +189,8 @@ class Builder:
             if value and not can_signal:
                 raise ConfigError(f"{where}: '{key}' needs a 'can_signal'.")
         _check_formula(formula, where)
-        target = (norm(interface), norm(name))
+        # Per side: inputs and outputs are written to separate files, so they may share names.
+        target = (side, norm(interface), norm(name))
         if target in self._targets:
             raise ConfigError(f"{where}: {interface}.{name} is already defined in {self._targets[target]}.")
         self._targets[target] = where

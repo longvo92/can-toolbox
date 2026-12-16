@@ -135,6 +135,19 @@ def test_the_added_zero_and_the_default_are_not_transformed(sample):
     assert found["Quiet"]["Data"].tolist() == [0, 0]
 
 
+def test_an_input_and_an_output_may_share_a_name(sample):
+    """The sides go to separate files, so one signal can be fed in and checked against under the same name."""
+    path = sample["root"] / "shared.yaml"
+    path.write_text(
+        "interfaces:\n"
+        "  - {name: Bus, side: input, elements: [{element: Value, can_signal: SpeedCAN}]}\n"
+        "  - {name: Bus, side: output, elements: [{element: Value, can_signal: RequestCAN}]}\n",
+        encoding="utf-8")
+    export(sample, definitions=path)
+    assert scenario(sample, "sample_input.mat")["Bus"]["Value"]["Data"].tolist() == [0, 10, 30]
+    assert scenario(sample, "sample_output.mat")["Bus"]["Value"]["Data"].tolist() == [2, 3]
+
+
 # -- Dataset (MATLAB mocked) -------------------------------------------------------------
 
 
