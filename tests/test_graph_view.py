@@ -1094,6 +1094,30 @@ def test_a_narrow_graph_keeps_the_cursor_times_and_shows_what_its_toolbar_hides(
 
 
 
+def test_the_graph_buttons_hide_behind_the_overflow_button_before_the_readout_drops_below_them(window, app):
+    from can_toolbox.ui.graphics import TOOLBAR_MIN_WIDTH
+
+    graph = window.graph
+    window.resize(2600, 800)
+    _plot(window, RPM)
+    graph.set_cursor_mode("two")
+    app.processEvents()
+    full = graph.toolbar.sizeHint().width()
+    reserved = graph._readout_width()
+    # Too narrow for every button beside the readout, wide enough for the first few: the buttons give way.
+    graph.setMaximumWidth(reserved + max(TOOLBAR_MIN_WIDTH, full - 60))
+    app.processEvents()
+    assert graph.width() >= reserved + TOOLBAR_MIN_WIDTH, "the window is meant to leave the graph this much room"
+    more = graph.toolbar.findChild(QToolButton, "qt_toolbar_ext_button")
+    assert not graph._readout_below, "the readout went under the buttons while they could still shrink"
+    assert more.isVisible() and graph.toolbar.width() < full
+    # Too narrow even for that: the readout moves under the buttons.
+    graph.setMaximumWidth(reserved + TOOLBAR_MIN_WIDTH - 40)
+    app.processEvents()
+    assert graph._readout_below
+    graph.setMaximumWidth(16_777_215)
+
+
 def test_the_cursor_readout_uses_the_timestamp_decimals(window):
     graph = window.graph
     _plot(window, RPM)

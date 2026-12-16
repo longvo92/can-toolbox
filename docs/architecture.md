@@ -29,7 +29,7 @@ CAN Toolbox is a GUI-only PySide6 app. The application window is the log viewer;
 | `blf_mat/converter.py`, `mapping.py`, `frames.py` | Merge config and template into interfaces, decode a `FrameTable` through `canlog` and write MAT files or package Datasets through MATLAB |
 | `blf_mat/options.py` | `ConversionOptions`, validation (`OptionError`), MATLAB discovery and `run_conversion` for one log |
 | `blf_mat/checks.py` | Non-destructive environment report; never starts MATLAB |
-| `ui/logview/window.py` | `LogViewerWindow`: icon toolbar, filter bar, File/View/Measurement/Tools menus (Export lives in Tools), docks, trace context menu, status bar and every log viewer handler |
+| `ui/logview/window.py` | `LogViewerWindow`: filter bar, File/View/Measurement/Tools menus (Export lives in Tools), docks, trace context menu, status bar and every log viewer handler |
 | `ui/logview/panels.py`, `trace.py`, `tasks.py`, `dialogs.py` | Dockable filter bar and signal browser, trace table factories, `TraceModel`, the `Task` thread and the Export dialogs; DBC assignments live in `dbc_set.py` (`DbcSet`) and are edited in the `dbc_panel.py` dock, a CANoe-style Channels > CAN > channel > DBC tree |
 | `ui/main_window.py` | Shell on top of the viewer: adds DBC Compare… to Tools, Settings/Help menus, settings migration, language propagation, close guard |
 | `ui/tool_windows.py` | `ToolWindow`: one tool widget in its own window, geometry remembered per tool |

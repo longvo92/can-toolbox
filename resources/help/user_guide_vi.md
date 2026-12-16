@@ -14,12 +14,12 @@ CAN Toolbox mở ra với **Log Viewer**: **Trace** của log ở bên trái, **
 
 ## Bắt đầu nhanh
 
-1. **Mở log** trên thanh công cụ (Ctrl+O), hoặc kéo thả file `.blf`, `.asc`, `.mf4`, `.trc`
+1. **File → Mở log…** (Ctrl+O), hoặc kéo thả file `.blf`, `.asc`, `.mf4`, `.trc`
    (PEAK), `.log` (candump) hoặc `.csv` (Export, CANedge/CANsub (mdf2csv)) vào cửa sổ.
-2. **Thêm DBC** trên thanh công cụ để decode signal.
+2. **File → Thêm DBC…** để decode signal.
 3. Mở rộng một frame trong trace và nhấp đúp một signal để vẽ, hoặc chọn signal bằng
-   **Thêm signal** trên thanh công cụ.
-4. **Export** trên thanh công cụ (Ctrl+E) ghi phần log cần dùng ra file.
+   **Hiển thị → Danh sách signal**.
+4. **Công cụ → Export…** (Ctrl+E) ghi phần log cần dùng ra file.
 
 Khi đồ thị còn trống, nút ở giữa đồ thị dẫn bạn tới bước tiếp theo.
 
@@ -37,7 +37,6 @@ Cửa sổ chính chỉ hiện Trace và Graphics. **Hiển thị** mở các pa
 - **Danh sách log**, **File DBC**, **Marker**, **Thống kê**, **Thông tin log** và **Danh sách signal**.
 - Kéo tiêu đề panel vào cửa sổ chính để gắn nó vào cạnh trái hoặc phải; kéo ra ngoài để cho nó nổi lại.
   **Trace** lúc đầu được gắn vào cửa sổ chính: kéo ra để có cửa sổ riêng, và đưa về bằng **Hiển thị → Trace**.
-- **Hiển thị → Thanh công cụ chính** hiện lại thanh công cụ nếu bạn đã ẩn nó.
 - Cửa sổ hẹp tự thu các panel đã gắn (trừ Trace) và mở lại khi rộng ra.
 - **Thông tin log** tự hiện ở giữa cửa sổ sau mỗi lần nạp log mà không chiếm focus. Đóng bằng nút **×**; mở lại từ
   **Hiển thị → Thông tin log**.
@@ -263,10 +262,9 @@ frame như mọi node khác.
 
 ## Đo trực tiếp
 
-Sau khi thiết lập phần cứng, nút **Bắt đầu** ở cuối bên phải thanh công cụ (hoặc **Measurement → Bắt đầu
-measurement**, F9) mở các interface; trace, graph và statistics được điền dần khi frame đến. Nút đó khi đó thành
-**Dừng** (cũng là **Dừng measurement**, Esc hay Shift+F9): nó kết thúc và mở capture đã hoàn tất như một log bình
-thường. File là BLF tên `capture_<ngày>_<giờ>.blf` trong **Thư mục capture** của hộp thoại phần cứng (mặc định
+Sau khi thiết lập phần cứng, **Measurement → Bắt đầu measurement** (F9) mở các interface; trace, graph và
+statistics được điền dần khi frame đến. **Measurement → Dừng measurement** (Esc hay Shift+F9) kết thúc và mở capture
+đã hoàn tất như một log bình thường. File là BLF tên `capture_<ngày>_<giờ>.blf` trong **Thư mục capture** của hộp thoại phần cứng (mặc định
 `Documents\CAN Toolbox\Captures`); đóng cửa sổ khi đang đo cũng kết thúc capture.
 
 - **Theo dõi** giữ frame mới nhất trong khung nhìn; cuộn lên thì thoát chế độ này, cuộn xuống cuối thì bật lại.

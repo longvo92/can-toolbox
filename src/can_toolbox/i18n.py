@@ -404,7 +404,6 @@ SHELL_VI = {
     "Copy Runtime Info": "Sao chép thông tin phiên bản",
     "No match": "Không tìm thấy",
     "Add DBC…": "Thêm DBC…",
-    "Main Toolbar": "Thanh công cụ chính",
     "Recent Workspaces": "Workspace gần đây",
     "Plot this signal": "Vẽ signal này",
     "Open a BLF, ASC or MF4 log to begin.": "Mở một log BLF, ASC hoặc MF4 để bắt đầu.",

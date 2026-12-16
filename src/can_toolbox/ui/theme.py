@@ -512,20 +512,6 @@ QToolBar QToolButton::menu-button {
     width: 12px;
 }
 QToolBar QToolButton::menu-indicator { right: 2px; }
-/* The main action of an online measurement: Start, or Stop while one runs. */
-QToolBar QToolButton#measureButton {
-    background: $accent;
-    border: 1px solid $accent;
-    color: $accent_text;
-    font-weight: 600;
-    padding: 4px 16px;
-}
-QToolBar QToolButton#measureButton:hover { background: $accent_hover; border-color: $accent_hover; }
-QToolBar QToolButton#measureButton:pressed { background: $accent_pressed; border-color: $accent_pressed; }
-QToolBar QToolButton#measureButton[measuring="true"] { background: $error; border-color: $error; color: $error_text; }
-QToolBar QToolButton#measureButton[measuring="true"]:hover { background: $error_hover; border-color: $error_hover; }
-QToolBar QToolButton#measureButton:focus { border-color: $text; }
-QToolBar QToolButton#measureButton:disabled { background: $disabled_bg; border-color: $disabled_bg; color: $disabled_text; }
 QDockWidget {
     titlebar-close-icon: none;
     titlebar-normal-icon: none;

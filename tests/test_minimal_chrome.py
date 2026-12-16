@@ -10,7 +10,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 pytest.importorskip("PySide6.QtWidgets")
 from PySide6.QtCore import QSettings, Qt  # noqa: E402
 from PySide6.QtGui import QColor  # noqa: E402
-from PySide6.QtWidgets import QApplication, QRadioButton, QSizePolicy, QSpinBox, QTableWidget  # noqa: E402
+from PySide6.QtWidgets import QApplication, QRadioButton, QSpinBox, QTableWidget  # noqa: E402
 
 from can_toolbox.canlog.busstats import ChannelStats  # noqa: E402
 from can_toolbox.ui import theme as app_theme  # noqa: E402
@@ -40,32 +40,15 @@ def window(app, tmp_path):
     app.processEvents()
 
 
-def test_start_is_the_last_toolbar_item_at_the_right_end(app, window):
-    bar, button = window.main_toolbar, window.measure_button
-    assert button.objectName() == "measureButton"
-    widgets = [bar.widgetForAction(action) for action in bar.actions()]
-    assert widgets[-1] is button
-    assert widgets[-2].sizePolicy().horizontalPolicy() == QSizePolicy.Policy.Expanding
-    assert button.geometry().right() >= bar.width() - 24
+def test_there_is_no_main_toolbar_and_no_start_button(app, window):
+    from PySide6.QtWidgets import QToolBar
 
-
-def test_start_keeps_its_text_when_the_toolbar_shows_icons_only(app, window):
-    window.resize(900, 700)
-    app.processEvents()
-    assert window.main_toolbar.toolButtonStyle() == Qt.ToolButtonStyle.ToolButtonIconOnly
-    assert window.measure_button.toolButtonStyle() == Qt.ToolButtonStyle.ToolButtonTextBesideIcon
-    assert not window.measure_button.icon().isNull()
-
-
-def test_the_button_says_it_is_measuring_while_stop_is_its_action(app, window):
-    button = window.measure_button
-    assert button.property("measuring") is False
-    button.removeAction(button.defaultAction())
-    button.setDefaultAction(window.stop_action)
-    assert button.property("measuring") is True
-    button.removeAction(window.stop_action)
-    button.setDefaultAction(window.start_action)
-    assert button.property("measuring") is False
+    assert not [bar for bar in window.findChildren(QToolBar) if bar.objectName() == "mainToolBar"]
+    assert not hasattr(window, "main_toolbar") and not hasattr(window, "measure_button")
+    # Starting and stopping a measurement is in the Measurement menu, with its keys.
+    menu = next(action.menu() for action in window.menuBar().actions() if action.text() == "Measurement")
+    assert window.start_action in menu.actions() and window.stop_action in menu.actions()
+    assert window.start_action.shortcut().toString() == "F9"
 
 
 def test_every_table_has_the_trace_row_height(app, window):
@@ -112,16 +95,3 @@ def test_an_unchecked_radio_button_and_a_spin_box_have_a_visible_outline_in_dark
             assert colour in pixels, type(widget).__name__
     finally:
         app_theme.configure_appearance(app, "light")
-
-
-def test_the_view_menu_brings_back_a_hidden_main_toolbar(app, window):
-    toggle = window.main_toolbar.toggleViewAction()
-    assert toggle in window.view_menu.actions()
-    toggle.trigger()
-    app.processEvents()
-    assert not window.main_toolbar.isVisible()
-    assert not toggle.isChecked()
-    toggle.trigger()
-    app.processEvents()
-    assert window.main_toolbar.isVisible()
-    assert toggle.isChecked()

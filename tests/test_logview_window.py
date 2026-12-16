@@ -253,10 +253,10 @@ def test_bad_file_reports_error_and_vietnamese_labels(window, tmp_path):
 
 def test_export_lives_in_tools_menu_after_the_viewer_entries(window):
     assert window.export_action not in window.file_menu.actions()
-    assert window.export_selection_action not in window.file_menu.actions()
     entries = window.tools_menu.actions()
-    assert entries[:2] == [window.export_action, window.export_selection_action]
-    assert entries[2].isSeparator() and entries[3] is window.compare_action
+    # One Export: the selection is exported from the trace's right-click menu, through the same window.
+    assert entries[0] is window.export_action
+    assert entries[1].isSeparator() and entries[2] is window.compare_action
     assert window.export_action.shortcut().toString() == "Ctrl+E"
 
 

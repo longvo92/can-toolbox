@@ -25,15 +25,12 @@ from tests.test_trace_model import double_click  # noqa: E402
 pytestmark = pytest.mark.gui
 
 
-def test_the_toolbar_and_the_next_step_button_lead_to_a_plot(window, log_files, monkeypatch):  # noqa: F811
+def test_the_next_step_button_leads_to_a_plot(window, log_files, monkeypatch):  # noqa: F811
     asked = []
     monkeypatch.setattr(window, "_choose_log", lambda: asked.append("log"))
     monkeypatch.setattr(window, "_add_dbc_dialog", lambda channel: asked.append("dbc"))
     window.graph.next_button.click()
     assert asked == ["log"] and window.graph.next_button.text() == "Open Log…"
-    assert [action.iconText() for action in window.main_toolbar.actions() if action.iconText()][:4] == [
-        "Open Log", "Add DBC", "Add Signals", "Export"]
-    assert window.measure_button.defaultAction() is window.start_action
 
     _load(window, log_files[0])
     assert window.dbc_assignments and window.graph.next_button.text() == "Add Signals…"

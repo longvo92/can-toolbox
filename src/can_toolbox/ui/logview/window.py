@@ -22,10 +22,8 @@ from PySide6.QtWidgets import (
     QMenu,
     QProgressBar,
     QPushButton,
-    QSizePolicy,
     QSplitter,
     QTabWidget,
-    QToolBar,
     QToolButton,
     QVBoxLayout,
     QWidget,
@@ -79,7 +77,7 @@ from can_toolbox.ui.logview.trace_layout import MARKER_ROW
 from can_toolbox.ui.logview.workspace_control import WorkspaceController
 from can_toolbox.ui.theme import icon as themed_icon
 from can_toolbox.ui.theme import manager as theme_manager
-from can_toolbox.ui.widgets import MeasureButton, TextBinder, add_menu_heading
+from can_toolbox.ui.widgets import TextBinder, add_menu_heading
 
 _LOADING_DBC = "Loading the DBC files…"
 DETAIL_VISIBLE_KEY = "logview/trace/detail_visible"
@@ -91,7 +89,7 @@ TRACE_SHARE = 0.4
 # What a floating panel measures the first time it opens (width, height), by dock object name.
 PANEL_SIZES = {
     "logsDock": (360, 420), "dbcDock": (420, 420), "markersDock": (420, 360), "statisticsDock": (560, 460),
-    "logInfoDock": (460, 280), "signalBrowserDock": (380, 620),
+    "logInfoDock": (460, 280), "signalBrowserDock": (380, 620), "traceDock": (640, 560),
 }
 # Narrower than this: the left column (260) + signal list (260) + a usable graph no longer fit.
 COLLAPSE_WIDTH = 1200
@@ -99,7 +97,6 @@ AUTO_COLLAPSED_KEY = "logview/layout/auto_collapsed"
 ZOOM_STEP = 1.6
 RECENT_LOGS = 8
 # Narrower than this the main toolbar shows icons only, so it never needs a second row.
-TOOLBAR_TEXT_WIDTH = 1000
 # The largest offset the Logs panel accepts, in seconds (ten years).
 # "0" turns off compiling the log kernels after the window shows (tests set it).
 WARM_UP_ENV = "CAN_TOOLBOX_WARM_UP"
@@ -180,7 +177,6 @@ class LogViewerWindow(QMainWindow):
         self._build_widgets()
         self._build_docks()
         self._build_status_bar()
-        self._build_toolbar()
         self._build_menus()
         self._build_extra_menus()
         self._wire_events()
@@ -269,7 +265,6 @@ class LogViewerWindow(QMainWindow):
         self._recent_workspaces = RecentFiles(self._settings, SETTINGS_PREFIX + "recent_workspaces", RECENT_LOGS)
         self.dbc_action = self._action("DBC Files…", icon="dbc")
         self.export_action = self._action("Export…", "Ctrl+E", icon="export")
-        self.export_selection_action = self._action("Export Selection…")
         self.new_workspace_action = self._action("New Workspace", "Ctrl+N")
         self.open_workspace_action = self._action("Open Workspace…")
         self.save_workspace_action = self._action("Save Workspace…", "Ctrl+S")
@@ -504,6 +499,7 @@ class LogViewerWindow(QMainWindow):
         self.tabifiedDockWidgetActivated.connect(lambda _dock: self._queue_dock_titles())
         for dock in self.findChildren(QDockWidget):
             dock.topLevelChanged.connect(lambda _floating: self._queue_dock_titles())
+            dock.topLevelChanged.connect(partial(self._floated, dock))
             dock.visibilityChanged.connect(lambda _shown: self._queue_dock_titles())
         self._sync_dock_titles()
 
@@ -513,19 +509,24 @@ class LogViewerWindow(QMainWindow):
         if shown and dock.isFloating() and not dock.property("placed"):
             self._place_panel(dock)
 
+    def _floated(self, dock: QDockWidget, floating: bool) -> None:
+        """A panel floated with its button or a double click, not dragged, opens in the middle of the window."""
+        if floating and not dock.property("placed") and QApplication.mouseButtons() == Qt.MouseButton.NoButton:
+            QTimer.singleShot(0, partial(self._place_panel, dock))
+
     def _place_panel(self, dock: QDockWidget) -> None:
         """Cascade a floating panel down and right from the main window's corner, inside the screen."""
         dock.setProperty("placed", True)
-        width, height = PANEL_SIZES[dock.objectName()]
-        dock.resize(width, height)
+        dock.resize(*PANEL_SIZES[dock.objectName()])
+        width, height = dock.width(), dock.height()  # what it took: a panel is never smaller than its widgets need
         frame = self.frameGeometry()
         screen = (self.screen() or QApplication.primaryScreen()).availableGeometry()
-        if dock is self.info_dock:  # the notice that comes up after a load: in the middle of the window
-            left = frame.left() + (frame.width() - width) // 2
-            top = frame.top() + (frame.height() - height) // 2
-        else:
-            step = 28 * self.panel_docks.index(dock)
-            left, top = frame.left() + 80 + step, frame.top() + 100 + step
+        # In the middle of the main window; each panel already open there pushes the next one a little down and right.
+        others = sum(1 for other in self.findChildren(QDockWidget)
+                     if other is not dock and other.isFloating() and other.isVisible())
+        step = 24 * min(others, 5)
+        left = frame.left() + (frame.width() - width) // 2 + step
+        top = frame.top() + (frame.height() - height) // 2 + step
         x = min(max(left, screen.left()), max(screen.right() - width, screen.left()))
         y = min(max(top, screen.top()), max(screen.bottom() - height, screen.top()))
         dock.move(x, y)
@@ -629,36 +630,10 @@ class LogViewerWindow(QMainWindow):
         bar.addPermanentWidget(self.progress)
         bar.addPermanentWidget(self.cancel_button)
 
-    def _build_toolbar(self) -> None:
-        """The daily steps, left to right: open, define, plot, export, measure."""
-        bar = QToolBar(self)
-        bar.setObjectName("mainToolBar")
-        self._binder.bind(bar.setWindowTitle, "Main Toolbar")
-        bar.setMovable(False)
-        bar.setIconSize(QSize(16, 16))
-        bar.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
-        for action in (self.open_action, self.add_dbc_action, self.signal_browser_action, self.export_action):
-            bar.addAction(action)
-        # The main action of a measurement sits at the right end. One button: Start, or Stop while it runs.
-        spacer = QWidget()
-        spacer.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
-        bar.addWidget(spacer)
-        self.measure_button = MeasureButton(self.stop_action)
-        self.measure_button.setDefaultAction(self.start_action)
-        self.measure_button.setIconSize(bar.iconSize())
-        bar.addWidget(self.measure_button)
-        self.addToolBar(Qt.ToolBarArea.TopToolBarArea, bar)
-        self.main_toolbar = bar
-
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
         if getattr(self, "_laid_out", False):
             self._apply_compact(event.size().width())
-        bar = getattr(self, "main_toolbar", None)
-        if bar is not None:
-            style = (Qt.ToolButtonStyle.ToolButtonIconOnly if event.size().width() < TOOLBAR_TEXT_WIDTH
-                     else Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
-            bar.setToolButtonStyle(style)
 
     def _update_search_help(self) -> None:
         """The names the search field suggests and the status link for IDs without a DBC."""
@@ -765,8 +740,6 @@ class LogViewerWindow(QMainWindow):
             self._binder.bind(action.setText, key)
             self.view_menu.addAction(action)
         self.view_menu.addAction(self.signal_browser_action)
-        # The toolbar's own switch lives here too: with every window hidden nothing else can bring it back.
-        self.view_menu.addAction(self.main_toolbar.toggleViewAction())
         self.view_menu.addSeparator()
         for action in (self.expand_all_action, self.collapse_all_action, self.find_action,
                        self.find_next_action, self.find_previous_action):
@@ -810,7 +783,6 @@ class LogViewerWindow(QMainWindow):
         self.tools_menu = self.menuBar().addMenu("")
         self._binder.bind(self.tools_menu.setTitle, "Tools")
         self.tools_menu.addAction(self.export_action)
-        self.tools_menu.addAction(self.export_selection_action)
 
     def _build_display_menu(self) -> None:
         """Hex or decimal IDs and data bytes, symbolic or numeric signal values: one choice each."""
@@ -885,7 +857,6 @@ class LogViewerWindow(QMainWindow):
         self.add_dbc_action.triggered.connect(lambda: self._add_dbc_dialog(0))
         self.dbcs.changed.connect(self._dbcs_changed)
         self.export_action.triggered.connect(self._export)
-        self.export_selection_action.triggered.connect(self.export_selection)
         self.trace.copy_requested.connect(self.copy_trace_selection)
         self.trace.signal_activated.connect(self._plot_trace_signal)
         self.new_workspace_action.triggered.connect(self.workspace_control.new)
@@ -1378,7 +1349,6 @@ class LogViewerWindow(QMainWindow):
         self.dbc_panel.set_editable(not working)
         self.bitrates_action.setEnabled(loaded and not busy)
         self.export_action.setEnabled(loaded and not busy)
-        self.export_selection_action.setEnabled(loaded and not busy)
         self.new_workspace_action.setEnabled(not busy)
         self.open_workspace_action.setEnabled(not busy)
         self.save_workspace_action.setEnabled(loaded and not busy)
@@ -1398,10 +1368,6 @@ class LogViewerWindow(QMainWindow):
         self._update_search_help()
         self.recent_menu.setEnabled(not busy and bool(self.recent_logs()))
         self.recent_workspaces_menu.setEnabled(not busy and bool(self._recent_workspaces.paths()))
-        measure = self.stop_action if online else self.start_action
-        if self.measure_button.defaultAction() is not measure:
-            self.measure_button.removeAction(self.measure_button.defaultAction())
-            self.measure_button.setDefaultAction(measure)
         for action in (self.hardware_action, self.add_logs_action, self.add_folder_action, self.merge_date_time_action,
                        self.merge_timestamp_action, self.expand_all_action, self.collapse_all_action):
             action.setEnabled(not online)

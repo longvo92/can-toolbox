@@ -13,7 +13,8 @@ for the procedure.
 ### Changed
 
 - **A calmer, minimal look** in light and dark: one background for menus, toolbar, tabs and panel titles, fewer lines, compact rows, numbers aligned to the right, and one fixed-width font for the trace and the number columns.
-- **Start is the main button**, filled, at the right end of the toolbar; while measuring it is **Stop**, in red.
+- **The icon toolbar and the Start button are gone.** Open Log, Add DBC, Signal Browser and Export are in the menus (File, View, Tools); Start and Stop Measurement are in Measurement (F9, Esc).
+- **The graph's buttons hide behind » earlier**, so the cursor times stay beside them instead of dropping under them.
 - **The trace draws about five times faster.**
 - **The signal list keeps names and values readable**: the name takes the free width; in a narrow list Min and Max are hidden before the name is shortened, and a number is never cut. A name column width you drag still wins.
 - **A low graph lane writes its signal name beside its axis** instead of cut off; lane lines and grid are quieter.
@@ -28,6 +29,8 @@ for the procedure.
 - **A load shows its real progress**: the bar follows the file from its first block (small logs moved only at the very end before) and then sorting and the DBCs; work that cannot say how far it is shows a busy bar.
 - **The command search no longer cuts its text** when it opens.
 - **Command Palette and New Graphics left the View menu**: the search field and the + after the last Graphics tab are always on screen, and Ctrl+K and Ctrl+T still work.
+- **One Export in the Tools menu**: Export Selection left the menu; right-click the selected frames in the trace → **Export Selection…** opens the same Export window for them.
+- **Panels open in the middle of the window**, whether from the View menu or floated with their button, instead of near the top.
 - **Moving a signal in the list no longer folds every group**, and a group you closed stays closed when the list changes.
 - **Mean and Std round to a setting**: **Settings → Graph → Mean and Std decimals** (0 to 9, 3 by default; they showed six significant digits before).
 - **The User Guide has pictures** (English and Vietnamese) and is shorter: tables and short steps in place of long paragraphs, and every changed screen described.

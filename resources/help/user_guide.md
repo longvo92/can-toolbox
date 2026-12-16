@@ -15,12 +15,12 @@ list on the right.
 
 ## Quick start
 
-1. **Open Log** on the toolbar (Ctrl+O), or drop `.blf`, `.asc`, `.mf4`, `.trc` (PEAK), `.log`
+1. **File → Open Log…** (Ctrl+O), or drop `.blf`, `.asc`, `.mf4`, `.trc` (PEAK), `.log`
    (candump) or `.csv` (Export, CANedge/CANsub (mdf2csv)) files on the window.
-2. **Add DBC** on the toolbar to decode signals.
+2. **File → Add DBC…** to decode signals.
 3. Expand a frame in the trace and double-click a signal to plot it, or pick signals with
-   **Add Signals** on the toolbar.
-4. **Export** on the toolbar (Ctrl+E) writes the part of the log you need.
+   **View → Signal Browser**.
+4. **Tools → Export…** (Ctrl+E) writes the part of the log you need.
 
 While the graph is empty, the button in the middle of it takes you to the next step.
 
@@ -38,7 +38,6 @@ The main window shows only the Trace and Graphics. **View** opens the others, ea
 - **Logs**, **DBC Files**, **Markers**, **Statistics**, **Log Info** and **Signal Browser**.
 - Drag a panel's title into the main window to dock it on the left or right; drag it out to float it again.
   The **Trace** is docked at the start: drag it out for a window of its own, and bring it back with **View → Trace**.
-- **View → Main Toolbar** brings the toolbar back if you hid it.
 - A narrow window folds away the docked panels (not the Trace) and brings them back when widened.
 - **Log Info** pops up in the middle of the window after every load without taking the focus. Close it with its **×**; open it again from
   **View → Log Info**.
@@ -267,10 +266,9 @@ acknowledges frames like any other node.
 
 ## Measuring live
 
-After the hardware is set up, **Start** at the right end of the toolbar (or **Measurement → Start Measurement**,
-F9) opens the interfaces, and the trace, graph and statistics fill as frames arrive. The same button is then
-**Stop** (also **Stop Measurement**, Esc or Shift+F9): it ends the measurement and opens the finished capture as
-an ordinary log. The file is a BLF named `capture_<date>_<time>.blf` in the **Capture folder** of the hardware
+After the hardware is set up, **Measurement → Start Measurement** (F9) opens the interfaces, and the trace, graph
+and statistics fill as frames arrive. **Measurement → Stop Measurement** (Esc or Shift+F9) ends the measurement and
+opens the finished capture as an ordinary log. The file is a BLF named `capture_<date>_<time>.blf` in the **Capture folder** of the hardware
 dialog (default `Documents\CAN Toolbox\Captures`); closing the window while measuring also finishes it.
 
 - **Follow** keeps the newest frame in view; scrolling up leaves it, scrolling to the bottom takes it up again.

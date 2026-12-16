@@ -238,3 +238,34 @@ def test_the_palette_and_new_graphics_are_not_in_the_view_menu_but_keep_their_sh
     window.new_graphics_action.trigger()
     assert len(window.pages.pages) == before + 1
     window.close()
+
+
+def _centre_off(window, dock):
+    centre, wanted = dock.frameGeometry().center(), window.frameGeometry().center()
+    return abs(centre.x() - wanted.x()), abs(centre.y() - wanted.y())
+
+
+def _small(window):
+    window.resize(700, 500)  # inside the offscreen screen, which clamps a panel that would leave it
+    window.move(40, 40)
+    _pump()
+
+
+def test_a_panel_opened_from_the_view_menu_comes_up_in_the_middle_of_the_window(tmp_path):
+    window = _open(tmp_path / "s.ini")
+    _small(window)
+    window.open_panel(window.markers_dock)
+    _pump()
+    x, y = _centre_off(window, window.markers_dock)
+    assert x <= 12 and y <= 12
+    window.close()
+
+
+def test_the_trace_floated_with_its_button_comes_up_in_the_middle_of_the_window(tmp_path):
+    window = _open(tmp_path / "s.ini")
+    _small(window)
+    window.trace_dock.setFloating(True)
+    _pump()
+    x, y = _centre_off(window, window.trace_dock)
+    assert x <= 12 and y <= 12
+    window.close()

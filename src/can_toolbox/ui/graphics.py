@@ -47,6 +47,7 @@ MESSAGE_MIME = "application/x-can-toolbox-message"
 MAX_PLOTS = MAX_SIGNALS
 NOTICE_MS = 3000
 READOUT_MARGINS = (8, 2, 8, 2)  # the cursor readout's contents margins: left, top, right, bottom
+TOOLBAR_MIN_WIDTH = 220  # pixels the graph buttons keep beside the readout before the readout moves under them
 # A one-lane group draws at most this many signals over each other; the rest stay in the list.
 MAX_CURVES_PER_LANE = 16
 # A press on a marker flag becomes a drag after the mouse moved this many pixels.
@@ -633,6 +634,7 @@ class GraphPanel(QWidget):
         row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(0)
         row.setColumnStretch(0, 1)
+        self.toolbar.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)  # may shrink to its »
         row.addWidget(self.toolbar, 0, 0)
         self.delta_label.setContentsMargins(*READOUT_MARGINS)
         # One line whose width is reserved from the widest text it can show (see _update_readout_geometry), so a
@@ -664,7 +666,9 @@ class GraphPanel(QWidget):
         """
         label = self.delta_label
         reserved = self._readout_width()
-        below = self.toolbar.sizeHint().width() + reserved > self.width()
+        # The buttons give way first: the readout stays beside them while they keep room for their first few, the rest
+        # going behind the » button. Only a panel too narrow even for that puts the readout under the buttons.
+        below = self.width() - reserved < min(self.toolbar.sizeHint().width(), TOOLBAR_MIN_WIDTH)
         if below != self._readout_below:
             self._readout_below = below
             self._toolbar_row.removeWidget(label)

@@ -3,8 +3,6 @@ from __future__ import annotations
 from collections.abc import Callable
 from pathlib import Path
 
-from PySide6.QtCore import Qt
-from PySide6.QtGui import QAction
 from PySide6.QtWidgets import (
     QComboBox,
     QDialogButtonBox,
@@ -15,7 +13,6 @@ from PySide6.QtWidgets import (
     QPushButton,
     QScrollArea,
     QTableView,
-    QToolButton,
     QVBoxLayout,
     QWidget,
 )
@@ -29,44 +26,6 @@ def compact_rows(table: QTableView) -> None:
     header = table.verticalHeader()
     header.setMinimumSectionSize(1)
     header.setDefaultSectionSize(app_theme.row_height())
-
-
-class MeasureButton(QToolButton):
-    """The toolbar's main action, filled: Start, or Stop while a measurement runs.
-
-    It always shows its text. The icon is tinted like the text on the fill; the menu keeps the action's own icon.
-    """
-
-    def __init__(self, stop_action: QAction, parent: QWidget | None = None) -> None:
-        super().__init__(parent)
-        self._stop = stop_action
-        self.setObjectName("measureButton")
-        self.setProperty("measuring", False)
-        self.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
-
-    def setDefaultAction(self, action: QAction) -> None:
-        super().setDefaultAction(action)
-        self._dress()
-
-    def actionEvent(self, event) -> None:
-        super().actionEvent(event)  # copies the action's icon onto the button
-        self._dress()
-
-    def _dress(self) -> None:
-        action = self.defaultAction()
-        if action is None:
-            return
-        measuring = action == self._stop
-        if self.property("measuring") != measuring:
-            self.setProperty("measuring", measuring)
-            self.style().unpolish(self)
-            self.style().polish(self)
-        name = action.property("iconName")
-        if name:
-            theme = app_theme.current_theme()
-            color = (theme.disabled_text if not action.isEnabled()
-                     else theme.error_text if measuring else theme.accent_text)
-            self.setIcon(app_theme.icon(str(name), color=color))
 
 
 def regex_toggle(binder: "TextBinder") -> QPushButton:
