@@ -1,0 +1,26 @@
+version: 3
+interfaces:
+- name: VehicleInputs
+  side: input
+  elements:
+  - element: VehicleSpeed
+    dtype: single
+    can_signal: VehicleSpeedCAN
+    formula: /10
+  - element: GearPosition
+    dtype: uint8
+    can_signal: GearCAN
+    message: Gearbox
+    value_map:
+      0: 1
+      4: 2
+      7: 3
+  - element: Enable
+    dtype: boolean
+    constant: 1
+- name: ControllerOutputs
+  side: output
+  elements:
+  - element: Request
+    dtype: uint8
+    can_signal: RequestCAN

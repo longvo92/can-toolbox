@@ -275,13 +275,13 @@ statistics được điền dần khi frame đến. **Measurement → Dừng mea
 
 ## Workspace
 
-Workspace là một file `.cantoolbox.json` ghi nhớ phiên làm việc: log, phần gán DBC, thiết lập trace, signal đã vẽ,
+Workspace là một file `.cantoolbox.json` ghi nhớ phiên làm việc: log, phần gán DBC, file định nghĩa signal, thiết lập trace, signal đã vẽ,
 marker, frame ghim, bitrate và cursor.
 
 - **File → Lưu workspace…** (Ctrl+S) ghi file; **Mở workspace…**, **Workspace gần đây**, hoặc kéo thả file vào cửa
   sổ, nạp lại; **Workspace mới** (Ctrl+N) bắt đầu lại từ đầu.
 - Đường dẫn lưu tương đối so với file workspace, nên thư mục dự án có thể di chuyển hoặc chia sẻ.
-- Khi workspace nhắc tới file DBC hoặc log không còn ở chỗ cũ, cửa sổ **Không tìm thấy file** liệt kê chúng trước
+- Khi workspace nhắc tới file DBC, log hoặc file định nghĩa không còn ở chỗ cũ, cửa sổ **Không tìm thấy file** liệt kê chúng trước
   khi nạp gì: **Chỉ đến file…** cho từng file, hoặc để **Tìm trong thư mục…** lấy các file cùng tên từ một thư mục.
   **Bỏ qua** (thành **Mở** khi đã chỉ đủ file) xóa khỏi workspace các log bạn không chọn file; DBC không chọn vẫn
   nằm ở **Thiếu file** trên thanh trạng thái (bấm để chọn lại). Lưu workspace để giữ thay đổi.
@@ -298,18 +298,16 @@ các frame đang chọn.
    trace** để áp dụng bộ lọc hiện tại.
 2. **Mốc thời gian** giữ thời gian gốc hoặc bắt đầu từ 0.
 3. **Định dạng đầu ra:** BLF, ASC, MF4, CSV, **MAT frames**, **MAT signals**, **Simulink Dataset**. Hai định dạng
-   signal decode phần đã cắt và cần định nghĩa: DBC đã gán trong viewer, file mapping config, Excel template, hoặc
-   kết hợp.
+   signal decode phần đã cắt nên cần một file DBC đã gán trong viewer.
 4. **Đầu ra:** một thư mục và một tên file. Mỗi định dạng thêm đuôi riêng; khi tick từ hai trong số MAT frames, MAT
    signals và Simulink Dataset, mỗi loại thêm `_frames`, `_signals` hoặc `_dataset` vào tên. Export hỏi trước khi
    ghi đè file.
 5. Export xong, **Mở thư mục** ở thanh trạng thái mở nơi chứa các file.
 
-| Đầu vào | File |
+| Định nghĩa signal | File của **MAT signals** / **Simulink Dataset** |
 |---|---|
-| Không có định nghĩa | `<tên>.mat` với struct `Frames`, cộng các định dạng frame đã tick |
-| Chỉ DBC | `<tên>.mat`: mỗi message một nhóm, signal nằm bên trong |
-| Mapping config hoặc Excel template | `<tên>.mat`, hoặc `<tên>_input.mat` và `<tên>_output.mat` khi khai báo cả hai phía |
+| Không có, hoặc bỏ tick **Dùng file định nghĩa** | `<tên>.mat`: mỗi message của DBC một nhóm, signal nằm bên trong |
+| Có file định nghĩa | `<tên>.mat`, hoặc `<tên>_input.mat` và `<tên>_output.mat` khi file khai báo cả hai phía |
 
 File BLF giữ frame CAN và CAN FD, error frame, channel, hướng và thời gian nanosecond; marker, ghi chú và đối tượng
 không phải CAN không được chép, **Thông tin log** nêu tên chúng. ASC giữ mốc bắt đầu đến mili giây và không lưu ID
@@ -317,32 +315,42 @@ hay dữ liệu của error frame. Signal giữ timestamp CAN; không có gì b�
 định dạng khác thì không. Nội dung của nó và cách đưa vào model nằm trong
 [hướng dẫn Simulink Dataset](https://github.com/longvo92/can-toolbox/blob/main/docs/simulink-dataset.md) (tiếng Anh).
 
-### File mapping
+### Định nghĩa signal
 
-Mapping config là một schema, viết bằng YAML, JSON hoặc TXT. Mỗi element khai báo datatype và, tùy chọn, signal CAN
-nguồn, `formula` áp dụng sau khi decode, `status_mapping` áp dụng trước, hoặc `value` hằng không bao giờ decode.
+File định nghĩa chọn nội dung của **MAT signals** và **Simulink Dataset**: các interface, element của chúng và giá
+trị lấy từ đâu. Chỉ một file: Excel (`.xlsx`), CSV, YAML, JSON hoặc TXT.
+
+1. Gán các file DBC, mở **Export…** và bấm **Xuất file mẫu…**. Chọn định dạng; file liệt kê mọi message và signal
+   của các DBC đó.
+2. Xóa phần không cần, đổi tên interface và element.
+3. Chọn file ở **File định nghĩa** rồi export. Workspace ghi nhớ file này.
+
+| Cột (Excel, CSV) | Key (YAML, JSON, TXT) | Ý nghĩa |
+|---|---|---|
+| `Interface`, `Data Element` | `name`, `element` | Tên trong file MATLAB |
+| `CAN Signal` | `can_signal` | Tên signal trong DBC. Để trống: element không đọc từ CAN và giữ giá trị 0 |
+| `Message` | `message` | Tùy chọn. Để trống: lấy message có nhiều mẫu nhất của signal đó trong đoạn cắt |
+| `Datatype` | `dtype` | `double` (mặc định), `single`, `boolean`, `int8` … `uint64` |
+| `Value Map` | `value_map` | Các cặp `CAN:model`, ví dụ `0:1, 4:2`; giá trị không liệt kê được giữ nguyên. Áp dụng trước |
+| `Formula` | `formula` | Áp dụng sau Value Map, `x` là giá trị: `/10`, `x*2+1` |
+| `Constant` | `constant` | Giá trị cố định thay cho signal CAN |
+| `Enabled` | `enabled` | `FALSE` bỏ qua dòng |
+
+Excel có hai sheet **Inputs** và **Outputs**. File CSV là một bảng có thêm cột `Side` (`input` hoặc `output`); nếu
+Excel trên máy tách cột bằng `;`, mở CSV dấu `,` qua **Data → From Text/CSV**. Trong YAML, JSON và TXT, phía nằm ở
+interface:
 
 ```yaml
-version: 2
 interfaces:
   - name: VehicleInputs
     side: input
     elements:
-      - element: VehicleSpeed
-        dtype: single
-        can_signal: VehicleSpeedCAN
-        formula: "/10"
-      - element: Enable
-        dtype: boolean
-        value: true
+      - {element: VehicleSpeed, dtype: single, can_signal: VehicleSpeedCAN, formula: "/10"}
+      - {element: Enable, dtype: boolean, constant: true}
 ```
 
-Excel template có hai sheet **Inputs** và **Outputs**, header ở dòng 1, các cột
-`Interface | Data Element | CAN Signal | Datatype | Formula | Status Mapping | Enabled`. **Save Excel template…**
-ghi một workbook trống; **Save upgraded config…** ghi lại config cũ theo schema hiện tại. Khi config và template
-cùng mô tả một element thì config thắng. `excel_skip_keywords` bỏ các dòng template chứa một trong các từ đó. File
-`signal_mapping.yaml` (hoặc `.json`, `.txt`) cạnh ứng dụng được dùng khi không chọn config. File viết cho bản 1.0
-vẫn nạp được; xem [Migrating from 1.0](https://github.com/longvo92/can-toolbox/blob/main/docs/migration-2.0.md).
+Nếu file dùng CAN Signal hoặc Message không có trong DBC đã gán, **Export** liệt kê chúng trước: **Tiếp tục** ghi
+các element đó bằng 0, **Cancel** không export gì.
 
 ## So sánh DBC
 

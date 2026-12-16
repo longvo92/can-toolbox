@@ -12,10 +12,8 @@ If you only need the decoded values in MATLAB and do not need a Dataset object, 
 
 - **MATLAB with Simulink** on the same computer. CAN Toolbox starts it once, headless
   (`matlab -batch`), to build the Dataset objects. Nothing else of MATLAB is used.
-- **Signal definitions.** The Export dialog needs at least one of a **DBC** assigned in the viewer
-  (**File → DBC Files…**), an **Excel template** or a **mapping config** (YAML, JSON or TXT).
-  Only a DBC decodes CAN values: a template or a config says which signal goes into which
-  element, but without a DBC every element holds a constant or its default.
+- **A DBC file** assigned in the viewer (**File → DBC Files…**). It decodes the CAN values. A definitions file
+  is optional.
 - A log (or a cut of one) that has frames for those signals.
 
 CAN Toolbox uses the **MATLAB executable** set in **Settings → Settings…** (MATLAB section). When
@@ -29,8 +27,8 @@ Dataset."
 
 1. Open the log, assign the DBC files, and optionally set the cut (time range, cursors or the
    trace filter) in the Export dialog.
-2. In **Output formats** tick **Simulink Dataset (*.mat)**. Under **Signal definitions** add an
-   Excel template or a mapping config when you want to choose the interfaces yourself.
+2. In **Output formats** tick **Simulink Dataset (*.mat)**. To choose the interfaces yourself, pick a file under
+   **Definitions file** (**Export example…** writes one from your DBCs).
 3. Choose the **Output folder** and **File name**, then **Export**.
 
 The cut is made once and every ticked format is written from it. A DBC assigned to one channel
@@ -38,17 +36,13 @@ decodes only that channel.
 
 ## How the interfaces are defined
 
-- **DBC only.** Every DBC message becomes an interface named after the message, and every signal
-  an element named after the signal (names are made valid MATLAB names; clashes get `_2`, `_3`).
-  All elements are `double`. If a `signal_mapping.yaml` (or `.yml`, `.json`, `.txt`) sits beside
-  the app and no config is chosen, it is used as the mapping config (the dialog shows
-  "Automatic: <path>"), so its interfaces replace these.
-- **Excel template or mapping config.** You name the interfaces (`input` or `output` side), the
-  elements, each element's data type, and which CAN signal feeds it. A config can also give an
-  element a **formula** (for example `/10`), a **status mapping** (CAN value to model value) or a
-  constant **value** that is never decoded from CAN. When both a template and a config name an
-  element, the config wins. **Save Excel template…** and **Save upgraded config…** in the dialog
-  write starting points; `examples/blf/` holds sample mapping files.
+- **DBC names** (no definitions file, or **Use a definitions file** unticked). Every DBC message becomes an
+  interface named after the message, and every signal an element named after the signal (names are made valid
+  MATLAB names; clashes get `_2`, `_3`). All elements are `double`.
+- **Definitions file** (Excel, CSV, YAML, JSON or TXT). You name the interfaces (`input` or `output` side), the
+  elements, each element's data type and which CAN signal, in which message, feeds it, plus an optional
+  **Value Map**, **Formula** or **Constant**. The columns and keys are listed in the
+  [User Guide](../resources/help/user_guide.md#signal-definitions); `examples/blf/` holds samples.
 - Data types follow the definition (`double`, `single`, `boolean`, `int8`…`uint64`). Integers are
   rounded to the nearest and saturate; they do not wrap.
 
@@ -67,18 +61,18 @@ bus.VehicleSpeed.Data(1:3)
   **Time base** choice of the Export dialog does not change it.
 - Each `timeseries` uses **zero-order hold** interpolation, which matches a signal that keeps its
   value until the next frame.
-- When the interfaces come from an Excel template or a config that declares them, an input
-  element whose first sample is after 0 s gets a sample of 0 at t = 0, so the model has a defined
-  value from the start. A formula or status mapping is applied after that, so it acts on the 0 too.
+- With a definitions file, an **input** element whose first sample is after 0 s gets a sample of 0 at t = 0, so
+  the model has a defined value from the start. The Value Map and formula act on that 0 too. Outputs keep their
+  samples as logged.
 - An element that has no CAN signal, or whose signal never appears in the cut, is not left out:
-  it holds a default (0, or `false`) for the whole duration, again before any formula. The export
-  log gives counts, such as `warnings: no_mapping=3`, for `no_mapping`, `not_in_dbc` and
-  `no_blf_samples`.
+  it holds a default (0, or `false`) for the whole duration, again before the Value Map and formula. The export
+  log gives counts, such as `warnings: no_mapping=3`, for `no_mapping`, `not_in_dbc` and `no_blf_samples`.
+- A CAN Signal or Message no assigned DBC has is listed before the export. If you continue, the element holds a
+  plain 0 and the log names it.
 - When a signal name exists in several DBC messages, the one with the most samples in the cut is
   decoded, and `ambiguous_dbc` counts the cases where more than one had frames.
-- Input and output sides are written to separate files when a definition has both
-  (`<name>_input.mat`, `<name>_output.mat`); with one side the file is just `<name>.mat`. With a
-  DBC only, the file is `<name>.mat`.
+- Input and output sides are written to separate files when the definitions have both
+  (`<name>_input.mat`, `<name>_output.mat`); with one side the file is just `<name>.mat`.
 - Files are saved as `-v7.3` MAT files.
 
 ## Using it in Simulink
@@ -100,9 +94,9 @@ Workspace` block takes a single `timeseries` such as `Scenario{1}.VehicleSpeed`.
 | --- | --- |
 | MATLAB was not found | Set the executable in **Settings → Settings…** (MATLAB section), or export MAT signals. |
 | MATLAB executable does not exist: … | The path in Settings points at nothing; correct it, or clear it to use `PATH` and the install folders. |
-| Dataset export needs signal definitions | Assign a DBC, or add an Excel template or a mapping config. |
+| MAT signals and Simulink Dataset need a DBC file … | Assign a DBC in the viewer, or export MAT frames. |
 | MATLAB Dataset packaging failed with exit code N | MATLAB's own output is shown in the export log. Check the licence (Simulink) and that the output folder is writable. |
-| Signals show only defaults | No DBC is assigned, the signal name in the definition does not match the DBC (`no_mapping` / `not_in_dbc` in the log), or the DBC is assigned to a channel that has no frames of it (`no_blf_samples`). |
+| Signals show only defaults | The CAN Signal is blank or not in the DBC (`no_mapping` / `not_in_dbc` in the log), or the DBC is assigned to a channel that has no frames of it (`no_blf_samples`). |
 
 ## What is verified
 

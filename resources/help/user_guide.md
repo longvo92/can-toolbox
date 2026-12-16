@@ -279,13 +279,14 @@ dialog (default `Documents\CAN Toolbox\Captures`); closing the window while meas
 
 ## Workspaces
 
-A workspace is one `.cantoolbox.json` file that remembers your session: logs, DBC assignments, trace settings,
+A workspace is one `.cantoolbox.json` file that remembers your session: logs, DBC assignments, the signal
+definitions file, trace settings,
 plotted signals, markers, pins, bitrates and cursors.
 
 - **File → Save Workspace…** (Ctrl+S) writes it; **Open Workspace…**, **Recent Workspaces**, or dropping the file
   on the window brings it back; **New Workspace** (Ctrl+N) starts clean.
 - Paths are stored relative to the workspace file, so a project folder can be moved or shared.
-- When a workspace names DBC files or logs that are no longer there, a **Files not found** window lists them
+- When a workspace names DBC files, logs or a definitions file that are no longer there, a **Files not found** window lists them
   before anything loads: **Locate…** each one, or let **Find in folder…** take same-named files from a folder.
   **Skip** (**Open** once every file is located) removes the logs you left out from the workspace; a DBC left out
   stays listed as **Missing files** in the status bar (click it to choose again). Save the workspace to keep the
@@ -303,17 +304,15 @@ selected frames.
    in the trace** to apply the current filter.
 2. **Time base** keeps the original times or starts at 0.
 3. **Output formats:** BLF, ASC, MF4, CSV, **MAT frames**, **MAT signals**, **Simulink Dataset**. The two signal
-   formats decode the cut and need definitions: the DBCs assigned in the viewer, a mapping config, an Excel
-   template, or any combination.
+   formats decode the cut, so they need a DBC file assigned in the viewer.
 4. **Output:** a folder and one file name. Each format adds its own extension; two or more of MAT frames, MAT
    signals and Simulink Dataset add `_frames`, `_signals` or `_dataset`. Export asks before it replaces a file.
 5. **Open folder** in the status bar shows the files afterwards.
 
-| Inputs | Files |
+| Signal definitions | Files of **MAT signals** / **Simulink Dataset** |
 |---|---|
-| No definitions | `<name>.mat` with a `Frames` struct, plus any frame formats you ticked |
-| DBCs only | `<name>.mat`: one group per message, its signals inside |
-| Mapping config or Excel template | `<name>.mat`, or `<name>_input.mat` and `<name>_output.mat` when you declared both sides |
+| None, or **Use a definitions file** unticked | `<name>.mat`: one group per DBC message, its signals inside |
+| A definitions file | `<name>.mat`, or `<name>_input.mat` and `<name>_output.mat` when it has both sides |
 
 A BLF cut keeps CAN and CAN FD frames, error frames, channels, direction and nanosecond times; markers, comments
 and non-CAN objects are not copied, and **Log Info** names them. ASC keeps its start time to the millisecond and
@@ -321,34 +320,42 @@ stores no ID or data for error frames. Signals keep their CAN timestamps; nothin
 Dataset needs MATLAB; everything else does not. What it contains and how to feed it to a model is in the
 [Simulink Dataset guide](https://github.com/longvo92/can-toolbox/blob/main/docs/simulink-dataset.md).
 
-### Mapping files
+### Signal definitions
 
-A mapping config is one schema, written as YAML, JSON or TXT. Each element names its datatype and, optionally,
-the CAN signal it comes from, a `formula` applied after decoding, a `status_mapping` applied first, or a constant
-`value` that is never decoded.
+A definitions file chooses what **MAT signals** and **Simulink Dataset** contain: the interfaces, their elements
+and where each value comes from. It is one file: Excel (`.xlsx`), CSV, YAML, JSON or TXT.
+
+1. Assign the DBC files, open **Export…** and press **Export example…**. Pick a format; the file lists every
+   message and signal of those DBCs.
+2. Delete what you do not need and rename interfaces and elements.
+3. Choose the file under **Definitions file** and export. The workspace remembers it.
+
+| Column (Excel, CSV) | Key (YAML, JSON, TXT) | Meaning |
+|---|---|---|
+| `Interface`, `Data Element` | `name`, `element` | The names in the MATLAB file |
+| `CAN Signal` | `can_signal` | Signal name in the DBC. Blank: the element is not read from CAN and holds 0 |
+| `Message` | `message` | Optional. Blank: the message with the most samples of that signal in the cut |
+| `Datatype` | `dtype` | `double` (default), `single`, `boolean`, `int8` … `uint64` |
+| `Value Map` | `value_map` | `CAN:model` pairs such as `0:1, 4:2`; values not listed are kept. Applied first |
+| `Formula` | `formula` | Applied after the Value Map, `x` is the value: `/10`, `x*2+1` |
+| `Constant` | `constant` | A fixed value instead of a CAN signal |
+| `Enabled` | `enabled` | `FALSE` skips the row |
+
+Excel has the sheets **Inputs** and **Outputs**. A CSV file has one table with an extra `Side` column (`input` or
+`output`); where Excel on your computer splits columns at `;`, open a `,` CSV through **Data → From Text/CSV**.
+In YAML, JSON and TXT the side belongs to the interface:
 
 ```yaml
-version: 2
 interfaces:
   - name: VehicleInputs
     side: input
     elements:
-      - element: VehicleSpeed
-        dtype: single
-        can_signal: VehicleSpeedCAN
-        formula: "/10"
-      - element: Enable
-        dtype: boolean
-        value: true
+      - {element: VehicleSpeed, dtype: single, can_signal: VehicleSpeedCAN, formula: "/10"}
+      - {element: Enable, dtype: boolean, constant: true}
 ```
 
-The Excel template has sheets **Inputs** and **Outputs**, a header in row 1 and the columns
-`Interface | Data Element | CAN Signal | Datatype | Formula | Status Mapping | Enabled`. **Save Excel template…**
-writes an empty one; **Save upgraded config…** rewrites an older config in the current schema. Where a config and
-a template describe the same element, the config wins. `excel_skip_keywords` drops template rows containing one of
-the words. A `signal_mapping.yaml` (or `.json`, `.txt`) beside the app is used when no config is chosen. Files
-written for 1.0 still load; see
-[Migrating from 1.0](https://github.com/longvo92/can-toolbox/blob/main/docs/migration-2.0.md).
+If the file names a CAN Signal or Message that no assigned DBC has, **Export** lists them first: **Continue**
+writes those elements as 0, **Cancel** exports nothing.
 
 ## DBC Compare
 

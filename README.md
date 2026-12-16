@@ -48,7 +48,7 @@ One `.exe`, no Python needed.
 
 No log at hand? Download the synthetic drive [city_drive.blf](https://github.com/longvo92/can-toolbox/raw/main/examples/sample/city_drive.blf)
 and its [vehicle.dbc](https://github.com/longvo92/can-toolbox/raw/main/examples/sample/vehicle.dbc).
-DBCs to compare are in [examples/old](examples/old) and [examples/new](examples/new); mapping examples are in [examples/blf](examples/blf).
+DBCs to compare are in [examples/old](examples/old) and [examples/new](examples/new); signal-definition examples are in [examples/blf](examples/blf).
 
 ## Outputs
 

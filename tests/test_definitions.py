@@ -266,3 +266,13 @@ def test_without_a_dbc_the_example_is_a_few_sample_rows(tmp_path):
     write_definitions(target, example)
     _same(load_definitions(target), example)
     assert {interface.side for interface in example.interfaces} == {"input", "output"}
+
+
+EXAMPLES = Path(__file__).resolve().parents[1] / "examples" / "blf"
+
+
+def test_the_shipped_examples_load_and_agree():
+    loaded = [load_definitions(EXAMPLES / f"signal_definitions.example{suffix}")
+              for suffix in (".yaml", ".csv", ".txt")]
+    assert loaded[0].interfaces == loaded[1].interfaces == loaded[2].interfaces
+    assert {interface.side for interface in loaded[0].interfaces} == {"input", "output"}

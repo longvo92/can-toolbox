@@ -1,5 +1,8 @@
 # Migrating to CAN Toolbox 2.0
 
+> The signal-definition files described here were replaced after 2.13: see the
+> [changelog](../CHANGELOG.md). Older files are no longer read.
+
 Version 2.0 keeps every job 1.0 could do, but the window and the conversion inputs
 changed. Nothing is converted automatically except the settings listed below, so
 read this once before you replace the executable.

@@ -1,0 +1,15 @@
+# CAN Toolbox signal definitions, version 3
+# message: blank = the message with the most samples of the CAN signal in the export
+[input]
+VehicleInputs.VehicleSpeed: single
+    can_signal = VehicleSpeedCAN
+    formula = /10
+VehicleInputs.GearPosition: uint8
+    can_signal = GearCAN
+    message = Gearbox
+    value_map = 0:1, 4:2, 7:3
+VehicleInputs.Enable: boolean
+    constant = 1
+[output]
+ControllerOutputs.Request: uint8
+    can_signal = RequestCAN

@@ -10,7 +10,21 @@ for the procedure.
 
 ## [Unreleased]
 
+### Added
+
+- **CSV signal definitions**, a **Message** column that picks which DBC message a CAN signal is decoded from, a
+  **Use a definitions file** switch, and a check that lists CAN signals and messages the DBCs do not have before
+  anything is exported.
+
 ### Changed
+
+- **One signal-definitions file (breaking).** **Mapping config** and **Excel template** are one field that takes
+  Excel, CSV, YAML, JSON or TXT; **Export example…** writes a file from your DBCs. **Status Mapping** is now
+  **Value Map** and the constant key `value` is `constant`. Outputs apply Value Map, Formula and Constant like
+  inputs. Files written for earlier releases are refused: start again from **Export example…**. A
+  `signal_mapping.*` file beside the app is no longer read.
+- **MAT signals and Simulink Dataset need a DBC.** Use **MAT frames** for raw frames.
+- The definitions file is stored in the workspace.
 
 - **A simpler Files not found window.** **Skip** now removes the logs you did not locate from the workspace, so
   there is no separate Remove step; a DBC left out stays listed as missing.
