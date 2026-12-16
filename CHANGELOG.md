@@ -25,6 +25,7 @@ for the procedure.
   `signal_mapping.*` file beside the app is no longer read.
 - **MAT signals and Simulink Dataset need a DBC.** Use **MAT frames** for raw frames.
 - The definitions file is stored in the workspace.
+- A new application icon.
 
 - **A simpler Files not found window.** **Skip** now removes the logs you did not locate from the workspace, so
   there is no separate Remove step; a DBC left out stays listed as missing.
