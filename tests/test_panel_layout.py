@@ -269,3 +269,20 @@ def test_the_trace_floated_with_its_button_comes_up_in_the_middle_of_the_window(
     x, y = _centre_off(window, window.trace_dock)
     assert x <= 12 and y <= 12
     window.close()
+
+
+def test_a_floating_trace_comes_back_where_it_was_left(tmp_path):
+    window = _open(tmp_path / "s.ini")
+    _small(window)
+    window.trace_dock.setFloating(True)
+    _pump()
+    window.trace_dock.resize(520, 300)
+    window.trace_dock.move(60, 80)
+    _pump()
+    left, size = window.trace_dock.pos(), window.trace_dock.size()
+    window.close()
+    window = _open(tmp_path / "s.ini")
+    _pump()
+    assert window.trace_dock.isFloating()
+    assert window.trace_dock.size() == size and window.trace_dock.pos() == left  # not resized or centred again
+    window.close()

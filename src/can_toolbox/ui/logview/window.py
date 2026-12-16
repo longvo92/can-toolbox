@@ -96,7 +96,6 @@ COLLAPSE_WIDTH = 1200
 AUTO_COLLAPSED_KEY = "logview/layout/auto_collapsed"
 ZOOM_STEP = 1.6
 RECENT_LOGS = 8
-# Narrower than this the main toolbar shows icons only, so it never needs a second row.
 # The largest offset the Logs panel accepts, in seconds (ten years).
 # "0" turns off compiling the log kernels after the window shows (tests set it).
 WARM_UP_ENV = "CAN_TOOLBOX_WARM_UP"
@@ -302,7 +301,6 @@ class LogViewerWindow(QMainWindow):
         self.info_action = self._action("Log Info", icon="info")
         self.signal_search_action = self._action("Signal search…", icon="search")
         self.signal_browser_action = self._action("Signal Browser", icon="signals")
-        self._binder.bind(self.signal_browser_action.setIconText, "Add Signals")
         self.new_graphics_action = self._action("New Graphics", "Ctrl+T", icon="graph-add")
         self._binder.bind(self.new_graphics_action.setToolTip, "New Graphics (Ctrl+T)")
         self.detail_action = self._action("Detail View", icon="detail", checkable=True)
@@ -512,10 +510,11 @@ class LogViewerWindow(QMainWindow):
     def _floated(self, dock: QDockWidget, floating: bool) -> None:
         """A panel floated with its button or a double click, not dragged, opens in the middle of the window."""
         if floating and not dock.property("placed") and QApplication.mouseButtons() == Qt.MouseButton.NoButton:
-            QTimer.singleShot(0, partial(self._place_panel, dock))
+            # Later: Qt is still moving the dock. A restored layout floats docks too and marks them placed after.
+            QTimer.singleShot(0, lambda: dock.property("placed") or self._place_panel(dock))
 
     def _place_panel(self, dock: QDockWidget) -> None:
-        """Cascade a floating panel down and right from the main window's corner, inside the screen."""
+        """Put a floating panel in the middle of the main window, inside the screen."""
         dock.setProperty("placed", True)
         dock.resize(*PANEL_SIZES[dock.objectName()])
         width, height = dock.width(), dock.height()  # what it took: a panel is never smaller than its widgets need
@@ -1465,7 +1464,7 @@ class LogViewerWindow(QMainWindow):
         state = self._settings.value("window/state")
         self._restored_layout = bool(state) and self.restoreState(state, STATE_VERSION)
         if self._restored_layout:
-            for dock in self.panel_docks:
+            for dock in (self.trace_dock, *self.panel_docks):
                 dock.setProperty("placed", True)  # Qt put them back where the user left them
         # Stored with the state: a window closed while small must not start a wide session without them.
         stored = str(self._settings.value(AUTO_COLLAPSED_KEY, "", type=str))

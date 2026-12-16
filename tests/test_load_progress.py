@@ -2,8 +2,14 @@
 
 from __future__ import annotations
 
-from can_toolbox.ui.logview.tasks import READ_SHARE, Task, load_view
-from tests import blf_factory as bf
+import pytest
+
+pytest.importorskip("PySide6.QtCore")  # the task that carries the progress is a QThread
+
+from can_toolbox.ui.logview.tasks import READ_SHARE, Task, load_view  # noqa: E402
+from tests import blf_factory as bf  # noqa: E402
+
+pytestmark = pytest.mark.gui
 
 
 def _blf(tmp_path, count: int = 30000):

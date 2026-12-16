@@ -818,7 +818,6 @@ def _group_rows_open(panel, signals):
 
 
 def test_moving_a_signal_keeps_every_group_open_or_closed_as_it_was(panel, signals):
-    from PySide6.QtCore import QModelIndex
 
     panel.resize(400, 400)
     panel.show()
@@ -839,7 +838,10 @@ def test_moving_a_signal_keeps_every_group_open_or_closed_as_it_was(panel, signa
     # A group the user closed stays closed through the next move, and comes back open when they open it.
     panel.view.collapse(panel.model.index(0, 0))
     assert first.expanded is False
-    assert panel.model.dropMimeData(refs_to_mime([CODE]), Qt.DropAction.MoveAction, 0, 0, QModelIndex()) in (True, False)
+    assert panel.model.dropMimeData(refs_to_mime([CODE]), Qt.DropAction.MoveAction, -1, 0, panel.model.index(0, 0))
+    QApplication.processEvents()
+    assert CODE in [entry.ref for entry in first.entries]  # moved into the closed group
+    assert _group_rows_open(panel, signals) == [False, True]
     signals.add(SignalRef(1, 0x300, "Misc", "Temp"), second)
     QApplication.processEvents()
     assert _group_rows_open(panel, signals) == [False, True]

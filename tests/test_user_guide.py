@@ -39,14 +39,13 @@ def test_both_guides_show_the_same_pictures():
 
 
 def test_no_picture_is_left_unreferenced_and_each_is_small_enough():
-    from PySide6.QtGui import QImage
-
     wanted = {HELP / link for language in GUIDES for link in _links(language)}
     found = set(IMAGES.rglob("*.png"))
     assert found == wanted, sorted(str(path) for path in found ^ wanted)
     for path in found:
         assert path.stat().st_size <= MAX_KB * 1024, f"{path.name} is over {MAX_KB} KB"
-        assert QImage(str(path)).width() <= MAX_WIDTH, f"{path.name} is wider than {MAX_WIDTH} px"
+        width = int.from_bytes(path.read_bytes()[16:20], "big")  # the PNG header: no GUI framework needed
+        assert width <= MAX_WIDTH, f"{path.name} is wider than {MAX_WIDTH} px"
 
 
 @pytest.mark.gui

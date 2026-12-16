@@ -10,7 +10,6 @@ import dataclasses
 import hashlib
 
 import pytest
-from PySide6.QtCore import QSettings
 
 from tests.golden_support import check_golden, reread_digest
 from tests.test_logview_window import (  # noqa: F401  (fixtures and helpers)
@@ -28,6 +27,8 @@ pytestmark = pytest.mark.gui
 @pytest.fixture
 def settings(tmp_path):
     """The golden trace pins 6-digit times, recorded before the default became 3: keep them by choosing 6."""
+    from PySide6.QtCore import QSettings
+
     from can_toolbox.ui.settings_dialog import TIME_DIGITS_KEY
 
     store = QSettings(str(tmp_path / "settings.ini"), QSettings.Format.IniFormat)
