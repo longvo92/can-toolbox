@@ -16,19 +16,40 @@ os.environ.setdefault("CAN_TOOLBOX_MISSING_PROMPT", "0")
 
 
 
+def _main_windows() -> dict:
+    """The application windows alive right now, by C++ address; empty while no test has started Qt."""
+    if "PySide6.QtWidgets" not in sys.modules:
+        return {}
+    import shiboken6
+    from PySide6.QtWidgets import QApplication, QMainWindow
+
+    if not isinstance(QApplication.instance(), QApplication):
+        return {}
+    return {shiboken6.getCppPointer(widget)[0]: widget
+            for widget in QApplication.topLevelWidgets() if isinstance(widget, QMainWindow)}
+
+
 @pytest.fixture(autouse=True)
 def _flush_deleted_widgets():
-    """Destroy the widgets a test handed to ``deleteLater``.
+    """Destroy the windows a test leaves behind and the widgets it handed to ``deleteLater``.
 
-    Tests run without an event loop, and ``processEvents`` leaves deferred deletes
-    queued: closed windows pile up, and every later repaint (a theme change) walks
-    all of them. Engine tests never import Qt, so nothing is imported here.
+    Tests run without an event loop, a closed window stays alive through its own signal connections, and every
+    later window and theme change walks all of them: the suite gets quadratically slower. Windows that existed
+    before the test (module fixtures) are theirs and stay. Engine tests never import Qt, so nothing is imported
+    here for them.
     """
+    before = set(_main_windows())
     yield
     if "PySide6.QtWidgets" not in sys.modules:
         return
     from PySide6.QtCore import QCoreApplication, QEvent
 
+    for address, window in _main_windows().items():
+        if address not in before:
+            if hasattr(window, "stop_workers"):
+                window.stop_workers()  # never destroy a window under a running thread
+            window.hide()
+            window.deleteLater()
     if QCoreApplication.instance() is not None:
         QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
 

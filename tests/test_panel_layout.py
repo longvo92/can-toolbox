@@ -222,8 +222,8 @@ def test_log_info_comes_up_in_the_middle_of_the_main_window(tmp_path):
     _pump()
     dock = window.info_dock
     assert dock.isFloating() and not dock.isHidden()
-    centre, wanted = dock.frameGeometry().center(), window.frameGeometry().center()
-    assert abs(centre.x() - wanted.x()) <= 12 and abs(centre.y() - wanted.y()) <= 12
+    x, y = _centre_off(window, dock)
+    assert x <= 12 and y <= 12
     window.close()
 
 
@@ -241,8 +241,15 @@ def test_the_palette_and_new_graphics_are_not_in_the_view_menu_but_keep_their_sh
 
 
 def _centre_off(window, dock):
-    centre, wanted = dock.frameGeometry().center(), window.frameGeometry().center()
-    return abs(centre.x() - wanted.x()), abs(centre.y() - wanted.y())
+    """How far ``dock`` is from the middle of the window, kept inside the screen: a wide panel on the small
+    offscreen screen stops at its edge."""
+    screen = window.screen().availableGeometry()
+    frame, size = window.frameGeometry(), dock.size()
+    left = min(max(frame.left() + (frame.width() - size.width()) // 2, screen.left()),
+               max(screen.right() - size.width(), screen.left()))
+    top = min(max(frame.top() + (frame.height() - size.height()) // 2, screen.top()),
+              max(screen.bottom() - size.height(), screen.top()))
+    return abs(dock.pos().x() - left), abs(dock.pos().y() - top)
 
 
 def _small(window):
