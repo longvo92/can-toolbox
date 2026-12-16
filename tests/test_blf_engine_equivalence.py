@@ -11,7 +11,8 @@ import numpy as np
 from scipy.io import loadmat
 
 from can_toolbox.blf_mat import converter as core
-from can_toolbox.blf_mat.frames import export_frames
+from can_toolbox.canlog.blf import read_blf
+from can_toolbox.canlog.export import export_table
 
 _DBC_A = """VERSION ""
 NS_ :
@@ -102,7 +103,7 @@ def _reference_decode(blf_path: Path, requests):
     return result, max(core.MIN_FALLBACK_DURATION_S, last - first)
 
 
-def test_decode_blf_matches_former_per_frame_decoder(tmp_path):
+def test_decode_matches_former_per_frame_decoder(tmp_path):
     dbc = tmp_path / "dbc"
     dbc.mkdir()
     (dbc / "a.dbc").write_text(_DBC_A, encoding="ascii")
@@ -112,9 +113,10 @@ def test_decode_blf_matches_former_per_frame_decoder(tmp_path):
         for message in _messages(5000, seed=5):
             writer.on_message_received(message)
     candidates, _ = core.load_dbc_sources([dbc])
-    requests = core.build_decode_requests(["VehSpd", "Gear", "Torque", "Temp", "Volt", "Missing"], candidates)
+    requests = core.build_decode_requests(
+        [(name, "") for name in ("VehSpd", "Gear", "Torque", "Temp", "Volt", "Missing")], candidates)
 
-    decoded, duration = core.decode_blf(blf, requests)
+    decoded, duration = core.decode_table(read_blf(blf)[0], requests)
     expected, expected_duration = _reference_decode(blf, requests)
 
     assert duration == expected_duration
@@ -162,22 +164,8 @@ def test_frame_export_matches_former_layout(tmp_path):
                                       channel=2, is_rx=False)
             writer.on_message_received(message)
     target = tmp_path / "frames.mat"
-    duration = export_frames(blf, target)
+    export_table(read_blf(blf)[0], target, "mat")
     frames = loadmat(target, simplify_cells=True)["Frames"]
     expected = _reference_frames(blf)
     for name, values in expected.items():
         assert np.array_equal(np.asarray(frames[name]).reshape(np.shape(values)), np.asarray(values)), name
-    span = max(expected["Timestamp"]) - min(expected["Timestamp"])
-    assert math.isclose(duration, max(core.MIN_FALLBACK_DURATION_S, span))
-
-
-def test_conversion_names_blf_objects_it_cannot_export(tmp_path, capsys):
-    from tests import blf_factory as bf
-
-    blf = bf.write_blf(tmp_path / "marked.blf", [
-        bf.obj(1, bf.can_message(1, 0x10, b"\x01"), 1000),
-        bf.obj(65, bf.app_text("driver note"), 2000),
-        bf.obj(96, b"\0" * 40, 3000),
-    ])
-    export_frames(blf, tmp_path / "marked.mat")
-    assert "Not exported (non-CAN BLF objects): 1 app text, 1 global marker" in capsys.readouterr().out

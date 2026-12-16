@@ -66,6 +66,11 @@ def _parse_signal_formula(formula: str) -> ast.Expression:
     return tree
 
 
+def uses_signal(formula: str) -> bool:
+    """Whether a valid formula reads the signal ``x`` at all."""
+    return any(isinstance(node, ast.Name) for node in ast.walk(_parse_signal_formula(formula)))
+
+
 def validate_signal_formula(formula: str) -> None:
     try:
         _parse_signal_formula(formula)

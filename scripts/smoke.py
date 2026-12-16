@@ -54,10 +54,14 @@ def stage_compare(workdir: Path) -> None:
 
 def stage_convert(workdir: Path) -> None:
     import can
-    from openpyxl import Workbook
     from scipy.io import loadmat
 
-    from can_toolbox.blf_mat.options import ConversionOptions, run_conversion
+    from can_toolbox.blf_mat.definition_dbc import example_definitions
+    from can_toolbox.blf_mat.definitions import Definitions, Element, Interface, write_definitions
+    from can_toolbox.canlog import open_log
+    from can_toolbox.canlog.database import DbcAssignment, LogDatabase
+    from can_toolbox.canlog.export import ExportJob, ExportRequest, run_export
+    from can_toolbox.canlog.view import LogView
 
     root = workdir / "convert"
     root.mkdir()
@@ -71,33 +75,35 @@ def stage_convert(workdir: Path) -> None:
     with can.BLFWriter(blf) as writer:
         for timestamp, data in ((10.0, [10, 2]), (10.5, [30, 3])):
             writer.on_message_received(can.Message(timestamp=timestamp, arbitration_id=256, data=data))
-    excel = root / "interfaces.xlsx"
-    book = Workbook()
-    book.remove(book.active)
-    for sheet, interface, signal in (("Inputs", "Inputs", "SpeedCAN"), ("Outputs", "Outputs", "RequestCAN")):
-        rows = book.create_sheet(sheet)
-        rows.append(["Interface", "Data Element", "CAN Signal", "Datatype", "Formula",
-                     "Status Mapping", "Enabled"])
-        rows.append([interface, signal.removesuffix("CAN"), signal, "single", "", "", "TRUE"])
-    book.save(excel)
-    config = root / "mapping.txt"
-    config.write_text("[input]\nInputs.Enable: boolean\n    value = true\n", encoding="utf-8")
-
-    cases = (
-        ("frames", {}, {"capture.mat": "Frames"}),
-        ("dbc", {"dbc": str(dbc)}, {"capture_signals.mat": "Scenario"}),
-        ("excel", {"dbc": str(dbc), "excel": str(excel)},
-         {"capture_input.mat": "Scenario", "capture_output.mat": "Scenario"}),
-        ("config", {"dbc": str(dbc), "excel": str(excel), "config": str(config)},
-         {"capture_input.mat": "Scenario", "capture_output.mat": "Scenario"}),
-    )
-    for name, fields, expected in cases:
-        output = root / name
-        run_conversion(ConversionOptions(blf=str(blf), output_folder=str(output), **fields), log_callback=lambda _: None)
-        for filename, variable in expected.items():
-            if variable not in loadmat(output / filename):
-                raise AssertionError(f"{name}: {filename} has no {variable}")
-        print(f"convert/{name}: {', '.join(expected)}")
+    two_sides = Definitions((
+        Interface("Inputs", "input", (Element("Speed", "single", "SpeedCAN"), Element("Enable", "boolean", constant=1.0))),
+        Interface("Outputs", "output", (Element("Request", "uint8", "RequestCAN"),)),
+    ))
+    view = LogView(open_log(blf), LogDatabase.load([DbcAssignment(dbc, 0)]))
+    both = {"capture_input.mat", "capture_output.mat"}
+    cases = [("dbc", None, {"capture.mat"})]
+    for suffix, definitions in ((".xlsx", two_sides), (".csv", two_sides), (".txt", two_sides),
+                                (".yaml", example_definitions([dbc]))):
+        path = write_definitions(root / f"interfaces{suffix}", definitions)
+        cases.append((suffix[1:], path, both if definitions is two_sides else {"capture.mat"}))
+    for name, definitions, expected in cases:
+        job = ExportJob(request=ExportRequest(), formats=("signals",), folder=root / name, base_name="capture",
+                        dbc_paths=((dbc, 0),), definitions=definitions)
+        result = run_export(view, job, log_callback=lambda _line: None)
+        written = {path.name for path in result.files}
+        if written != expected:
+            raise AssertionError(f"{name}: wrote {written}, expected {expected}")
+        for filename in expected:
+            if "Scenario" not in loadmat(root / name / filename):
+                raise AssertionError(f"{name}: {filename} has no Scenario")
+        print(f"convert/{name}: {', '.join(sorted(expected))}")
+    try:
+        run_export(view, ExportJob(request=ExportRequest(), formats=("signals",), folder=root / "nodbc",
+                                   base_name="capture"))
+    except ValueError:
+        print("convert/no-dbc: refused")
+    else:
+        raise AssertionError("a signal export without a DBC was not refused")
 
 
 def stage_logview(workdir: Path) -> None:

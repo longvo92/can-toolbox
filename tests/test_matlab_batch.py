@@ -161,8 +161,7 @@ def test_convert_hands_the_cancel_check_to_the_packaging_step(monkeypatch):
     def cancel():
         return False
 
-    paths = core.SelectedPaths(blf_files=[], output_folder=Path("."), dbc_sources=[], excel=None, config=None,
-                               matlab_exe=Path("matlab"))
+    job = core.SignalExport(table=None, output_folder=Path("."), base_name="x", matlab_exe=Path("matlab"))
     monkeypatch.setattr(core, "_convert", lambda selected: core.run_matlab_batch(Path("m"), Path("s"), Path(".")) or [])
-    core.convert(paths, cancel=cancel)
+    core.convert(job, cancel=cancel)
     assert seen == [cancel] and core._cancel_check.get() is None

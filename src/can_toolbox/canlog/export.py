@@ -23,8 +23,8 @@ from can_toolbox.canlog.table import (
 from can_toolbox.canlog.view import LogView, format_data, format_id, frame_type
 
 FORMATS = ("blf", "asc", "mf4", "csv", "mat")
-# What one export run can write. "mat" holds raw frames; the signal formats need
-# definitions (a DBC, an Excel template or a mapping config).
+# What one export run can write. "mat" holds raw frames; the signal formats decode with the
+# DBC files, under their own names or the ones a definitions file gives.
 FRAME_FORMATS = ("blf", "asc", "mf4", "csv", "mat")
 # The formats whose files end in .mat, and the suffix each takes when two or more are ticked.
 MAT_SUFFIXES = {"mat": "_frames", "signals": "_signals", "dataset": "_dataset"}
@@ -79,8 +79,12 @@ class ExportJob:
     base_name: str
     # (DBC file, channel); channel 0 means the database decodes every channel.
     dbc_paths: tuple[tuple[Path, int], ...] = ()
-    excel: Path | None = None
-    config_path: Path | None = None
+    # The interfaces of the signal formats (Excel, CSV, YAML, JSON or TXT); None: DBC names.
+    definitions: Path | None = None
+    # False: the file is kept (the dialog remembers it) but the DBC names are exported.
+    use_definitions: bool = True
+    # The user accepted that CAN signals and messages the DBCs do not have hold 0.
+    accept_unknown: bool = False
     matlab: str = ""
     # False: run_export refuses to replace a file that is already there.
     overwrite: bool = False
@@ -100,7 +104,7 @@ class ExportJob:
         paths = [self.target(fmt) for fmt in self.frame_formats]
         for fmt in self.signal_formats:
             paths.extend(self.folder / f"{self.stem(fmt)}{side}.mat"
-                         for side in ("", "_input", "_signals", "_output"))
+                         for side in ("", "_input", "_output"))
         return tuple(dict.fromkeys(paths))
 
     @property
@@ -209,6 +213,37 @@ def export_table(
     return ExportResult(path, len(table), tuple(warnings))
 
 
+class UnknownReferencesError(ValueError):
+    """The definitions name CAN signals or messages the DBCs do not have, and the job did not accept that."""
+
+    def __init__(self, check) -> None:
+        self.check = check
+        super().__init__("Not in the DBC files: " + "; ".join(_unknown_text(item) for item in check.unknown))
+
+
+def _unknown_text(item) -> str:
+    named = f"CAN Signal {item.signal}" + (f", Message {item.message}" if item.message else "")
+    return f"{item.side} {item.interface}.{item.element} ({named})"
+
+
+def load_job_definitions(job: ExportJob):
+    """The definitions of ``job`` and what they name that its DBCs do not have.
+
+    ``(None, an empty check)`` when the job exports under DBC names. Raises ``ValueError`` for a signal
+    export without a DBC or a definitions file that cannot be read.
+    """
+    from can_toolbox.blf_mat.converter import NO_DBC_MESSAGE
+    from can_toolbox.blf_mat.definition_dbc import DefinitionCheck, check_references
+    from can_toolbox.blf_mat.definitions import load_definitions
+
+    if not job.dbc_paths:
+        raise ValueError(NO_DBC_MESSAGE)
+    if not job.use_definitions or job.definitions is None:
+        return None, DefinitionCheck()
+    definitions = load_definitions(job.definitions)
+    return definitions, check_references(definitions, [path for path, _channel in job.dbc_paths])
+
+
 def run_export(
     view: LogView,
     job: ExportJob,
@@ -228,6 +263,11 @@ def run_export(
         raise ValueError("Choose at least one output format")
     if not job.base_name.strip():
         raise ValueError("Choose a name for the exported files")
+    definitions, check = None, None
+    if job.signal_formats:  # before anything is written
+        definitions, check = load_job_definitions(job)
+        if check.unknown and not job.accept_unknown:
+            raise UnknownReferencesError(check)
     if not job.overwrite:
         existing = [path for path in job.candidate_paths() if path.exists()]
         if existing:
@@ -236,6 +276,8 @@ def run_export(
     if not len(table):
         raise ValueError("No frames in the selected range and filter")
     warnings = _skipped_warnings(view)
+    if check is not None:
+        warnings += [f"Not in the DBC files, holds 0: {_unknown_text(item)}" for item in check.unknown]
     written: list[Path] = []
     steps = len(job.formats)
     for index, fmt in enumerate(job.frame_formats):
@@ -246,46 +288,36 @@ def run_export(
         if progress is not None:
             progress(index + 1, steps)
     if job.signal_formats:
-        written.extend(_export_signals(table, job, log_callback, cancel))
+        written.extend(_export_signals(table, job, definitions, log_callback, cancel))
         if progress is not None:
             progress(steps, steps)
     return JobResult(len(table), tuple(written), tuple(warnings))
 
 
-def _export_signals(table: FrameTable, job: ExportJob, log_callback, cancel: CancelCallback | None = None) -> list[Path]:
-    """Decode the cut through the BLF → MAT engine, once per signal format."""
-    from can_toolbox.blf_mat.config import load_config
-    from can_toolbox.blf_mat.converter import PackagingCancelled, SelectedPaths, convert
-    from can_toolbox.blf_mat.options import default_config_path, find_matlab_executable
+def _export_signals(table: FrameTable, job: ExportJob, definitions, log_callback,
+                    cancel: CancelCallback | None = None) -> list[Path]:
+    """Decode the cut through the signal converter, once per signal format."""
+    from can_toolbox.blf_mat.converter import PackagingCancelled, SignalExport, convert
+    from can_toolbox.blf_mat.options import find_matlab_executable
 
-    # Without a config the file beside the app applies, as it does for a conversion.
-    config = load_config(job.config_path or default_config_path())
+    dbcs = [(path.resolve(), channel) for path, channel in job.dbc_paths]
     written: list[Path] = []
     for fmt in job.signal_formats:
-        stem = job.stem(fmt)
-        source = job.folder / f"{stem}.blf"  # a name for the logs, never read
-        paths = SelectedPaths(
-            blf_files=[source],
+        export = SignalExport(
+            table=table,
             output_folder=job.folder,
-            dbc_sources=[path for path, _channel in job.dbc_paths],
-            dbc_channels={
-                str(path.resolve()): channel
-                for path, channel in job.dbc_paths if channel
-            },
-            excel=job.excel,
-            config=config,
-            matlab_exe=find_matlab_executable(job.matlab or None) if fmt == "dataset" else None,
+            base_name=job.stem(fmt),
             output_format="mat" if fmt == "signals" else "dataset",
-            tables={source: table},
-            base_name=stem,
-            plain_names=True,
+            dbc_sources=[path for path, _channel in dbcs],
+            dbc_channels={str(path): channel for path, channel in dbcs if channel},
+            definitions=definitions,
+            matlab_exe=find_matlab_executable(job.matlab or None) if fmt == "dataset" else None,
         )
         try:
-            written.extend(convert(paths, log_callback=log_callback, cancel=cancel))
+            written.extend(convert(export, log_callback=log_callback, cancel=cancel))
         except PackagingCancelled as exc:
             raise ReadCancelled(str(exc)) from exc
-    # Without a DBC the converter writes frames and then the scenario under one name: report the file once.
-    return list(dict.fromkeys(written))
+    return written
 
 
 def frame_fields(table: FrameTable) -> dict[str, np.ndarray]:

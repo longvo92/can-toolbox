@@ -181,7 +181,7 @@ def test_a_channel_scoped_dbc_only_decodes_its_own_channel(tmp_path):
     table, _info = read_blf(path)
 
     candidates, _names = load_dbc_sources([first, second])
-    requests = build_decode_requests(["Value"], candidates)
+    requests = build_decode_requests([("Value", "")], candidates)
 
     # Without scopes a database decodes every bus that carries the ID.
     unscoped, _duration = decode_table(table, requests)
@@ -224,13 +224,13 @@ def scoped_log(tmp_path):
     return path, dbc
 
 
-def _signal_export(view, folder, dbc, config=None):
+def _signal_export(view, folder, dbc, **extra):
     from can_toolbox.canlog.export import ExportJob, run_export
 
     job = ExportJob(
         request=ExportRequest(),
         formats=("signals",), folder=folder, base_name="cut",
-        dbc_paths=((dbc, 1),), config_path=config,
+        dbc_paths=((dbc, 1),), **extra,
     )
     return run_export(view, job, log_callback=lambda _line: None)
 
@@ -249,22 +249,62 @@ def test_signal_export_keeps_the_dbc_scope(scoped_log, tmp_path):
     assert np.atleast_1d(scenario["Shared"]["Value"]["Data"]).tolist() == [7]
 
 
-def test_a_config_beside_the_app_applies_to_an_export(scoped_log, tmp_path, monkeypatch):
-    from can_toolbox.blf_mat import options as blf_options
+def _scoped_view(scoped_log):
     from can_toolbox.canlog import open_log
     from can_toolbox.canlog.database import DbcAssignment, LogDatabase
 
     path, dbc = scoped_log
+    return LogView(open_log(path), LogDatabase.load([DbcAssignment(dbc, 1)])), dbc
+
+
+def _definitions(tmp_path, elements):
+    path = tmp_path / "definitions.yaml"
+    path.write_text(f"interfaces:\n  - name: Inputs\n    elements:\n{elements}", encoding="utf-8")
+    return path
+
+
+def test_a_mapping_file_beside_the_app_is_not_read(scoped_log, tmp_path, monkeypatch):
+    from can_toolbox import app_paths
+
     beside = tmp_path / "app"
     beside.mkdir()
     (beside / "signal_mapping.yaml").write_text(
-        "input_forces:\n- {interface: Inputs, element: Enable, value: 3}\n", encoding="utf-8"
-    )
-    monkeypatch.setattr(blf_options, "application_directory", lambda: beside)
-    view = LogView(open_log(path), LogDatabase.load([DbcAssignment(dbc, 1)]))
-    _signal_export(view, tmp_path / "default_config", dbc)
-    scenario = loadmat(tmp_path / "default_config" / "cut.mat", simplify_cells=True)["Scenario"]
-    assert np.atleast_1d(scenario["Inputs"]["Enable"]["Data"]).tolist() == [3, 3]
+        "interfaces:\n  - name: Inputs\n    elements:\n      - {element: Enable, constant: 3}\n", encoding="utf-8")
+    monkeypatch.setattr(app_paths, "application_directory", lambda: beside)
+    view, dbc = _scoped_view(scoped_log)
+    _signal_export(view, tmp_path / "out", dbc)
+    assert set(loadmat(tmp_path / "out" / "cut.mat", simplify_cells=True)["Scenario"]) == {"Shared"}
+
+
+def test_a_signal_export_without_a_dbc_writes_nothing(scoped_log, tmp_path):
+    from can_toolbox.canlog.export import ExportJob, run_export
+
+    view, _dbc = _scoped_view(scoped_log)
+    job = ExportJob(request=ExportRequest(), formats=("blf", "signals"), folder=tmp_path / "out", base_name="cut")
+    with pytest.raises(ValueError, match="assign a DBC"):
+        run_export(view, job)
+    assert not (tmp_path / "out").exists()
+
+
+def test_unknown_names_stop_the_export_until_they_are_accepted(scoped_log, tmp_path):
+    from can_toolbox.canlog.export import UnknownReferencesError
+
+    view, dbc = _scoped_view(scoped_log)
+    definitions = _definitions(tmp_path, "      - {element: Typo, can_signal: NoSuch}\n")
+    with pytest.raises(UnknownReferencesError, match="Inputs.Typo \\(CAN Signal NoSuch\\)") as refused:
+        _signal_export(view, tmp_path / "out", dbc, definitions=definitions)
+    assert [item.element for item in refused.value.check.unknown] == ["Typo"]
+    assert not (tmp_path / "out").exists()
+    result = _signal_export(view, tmp_path / "out", dbc, definitions=definitions, accept_unknown=True)
+    assert result.warnings == ("Not in the DBC files, holds 0: input Inputs.Typo (CAN Signal NoSuch)",)
+    data = loadmat(tmp_path / "out" / "cut.mat", simplify_cells=True)["Scenario"]["Inputs"]["Typo"]["Data"]
+    assert data.tolist() == [0, 0]
+
+
+def test_definitions_switched_off_are_not_read(scoped_log, tmp_path):
+    view, dbc = _scoped_view(scoped_log)
+    _signal_export(view, tmp_path / "out", dbc, definitions=tmp_path / "gone.yaml", use_definitions=False)
+    assert set(loadmat(tmp_path / "out" / "cut.mat", simplify_cells=True)["Scenario"]) == {"Shared"}
 
 
 def test_explicit_rows_replace_the_range_and_the_filter(source, tmp_path):

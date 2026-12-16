@@ -54,7 +54,7 @@ def _flush_deleted_widgets():
         QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
 
 
-_CONFIG_YAML = """version: 2
+_DEFINITIONS_YAML = """version: 3
 interfaces:
   - name: BSW_CanInp
     side: input
@@ -63,10 +63,10 @@ interfaces:
         dtype: single
         can_signal: SpeedCAN
         formula: "/10"
-        status_mapping: {10: 20, 30: 40}
+        value_map: {10: 20, 30: 40}
       - element: Enable
         dtype: boolean
-        value: true
+        constant: true
   - name: BSW_CanOut
     side: output
     elements:
@@ -78,9 +78,8 @@ interfaces:
 
 @pytest.fixture
 def sample(tmp_path: Path) -> dict[str, object]:
+    """A DBC folder, a log with two frames of its message and a definitions file for both sides."""
     import can
-
-    from can_toolbox.blf_mat.excel_template import write_template
 
     dbc = tmp_path / "dbc"
     dbc.mkdir()
@@ -91,9 +90,8 @@ def sample(tmp_path: Path) -> dict[str, object]:
         ' SG_ RequestCAN : 8|8@1+ (1,0) [0|255] "" ECU\n',
         encoding="ascii",
     )
-    config = tmp_path / "mapping.yaml"
-    config.write_text(_CONFIG_YAML, encoding="utf-8")
-    excel = write_template(tmp_path / "template.xlsx")
+    definitions = tmp_path / "definitions.yaml"
+    definitions.write_text(_DEFINITIONS_YAML, encoding="utf-8")
     blf = tmp_path / "sample.blf"
     with can.BLFWriter(blf) as writer:
         writer.on_message_received(can.Message(timestamp=100.0, arbitration_id=999, is_extended_id=False, data=[0]))
@@ -103,22 +101,10 @@ def sample(tmp_path: Path) -> dict[str, object]:
         writer.on_message_received(
             can.Message(timestamp=101.0, arbitration_id=256, is_extended_id=False, data=[30, 3])
         )
-    output = tmp_path / "output"
-    # Every input the Export window offers, in Dataset format; MATLAB itself is mocked.
-    options = {
-        "dbc": str(dbc),
-        "blf": str(blf),
-        "output_folder": str(output),
-        "config": str(config),
-        "matlab": __file__,
-        "output_format": "dataset",
-    }
     return {
         "root": tmp_path,
         "blf": blf,
         "dbc": dbc,
-        "output": output,
-        "options": options,
-        "config": config,
-        "excel": excel,
+        "output": tmp_path / "output",
+        "definitions": definitions,
     }

@@ -52,14 +52,15 @@ def test_one_mat_kind_keeps_the_typed_name(export):
 
 
 def test_input_and_output_files_of_two_kinds_do_not_collide(export, tmp_path):
-    config = tmp_path / "mapping.yaml"
-    config.write_text(
-        "input_forces:\n- {interface: Inputs, element: Enable, value: 3}\n"
-        "output_interfaces:\n- {name: Outputs, elements: [Value]}\n", encoding="utf-8")
-    result = export("signals", "dataset", config_path=config)
+    definitions = tmp_path / "definitions.yaml"
+    definitions.write_text(
+        "interfaces:\n  - name: Inputs\n    elements:\n      - {element: Enable, constant: 3}\n"
+        "  - name: Outputs\n    side: output\n    elements:\n      - {element: Value, can_signal: Value}\n",
+        encoding="utf-8")
+    result = export("signals", "dataset", definitions=definitions)
     names = [file.name for file in result.files]
-    assert len(names) == len(set(names))
-    assert all(name.startswith(("cut_signals", "cut_dataset")) for name in names)
+    assert names == ["cut_signals_input.mat", "cut_signals_output.mat",
+                     "cut_dataset_input.mat", "cut_dataset_output.mat"]
 
 
 def test_an_existing_file_is_left_alone_without_overwrite(export, tmp_path):
@@ -81,17 +82,6 @@ def test_unrelated_files_are_not_reported(export, tmp_path):
     folder.mkdir()
     (folder / "cut_old.mat").write_bytes(b"x")
     assert [file.name for file in export("signals").files] == ["cut.mat"]
-
-
-def test_a_file_written_twice_in_one_run_is_listed_once(scoped_log, tmp_path):  # noqa: F811
-    path, _dbc = scoped_log
-    config = tmp_path / "mapping.yaml"
-    config.write_text("input_forces:\n- {interface: Inputs, element: Enable, value: 3}\n", encoding="utf-8")
-    job = ExportJob(request=ExportRequest(), formats=("signals",), folder=tmp_path / "out", base_name="cut",
-                    config_path=config)
-    result = run_export(LogView(open_log(path), LogDatabase.load([])), job, log_callback=lambda _line: None)
-    assert [file.name for file in result.files] == ["cut.mat"]
-    assert "Scenario" in loadmat(tmp_path / "out" / "cut.mat")
 
 
 def test_the_export_cancel_reaches_the_matlab_packaging_step(scoped_log, tmp_path, monkeypatch):  # noqa: F811
