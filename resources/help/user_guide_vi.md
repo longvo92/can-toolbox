@@ -322,7 +322,8 @@ trị lấy từ đâu. Chỉ một file: Excel (`.xlsx`), CSV, YAML, JSON hoặ
 
 1. Gán các file DBC, mở **Export…** và bấm **Xuất file mẫu…**. Chọn định dạng; file liệt kê mọi message và signal
    của các DBC đó.
-2. Xóa phần không cần, đổi tên interface và element.
+2. Xóa phần không cần, đổi tên interface và element, điền các trường còn trống. Để thêm output, dùng sheet
+   **Outputs**, ghi `output` ở cột `Side`, hoặc điền mục output trống trong file YAML, JSON, TXT.
 3. Chọn file ở **File định nghĩa** rồi export. Workspace ghi nhớ file này.
 
 | Cột (Excel, CSV) | Key (YAML, JSON, TXT) | Ý nghĩa |
@@ -331,8 +332,8 @@ trị lấy từ đâu. Chỉ một file: Excel (`.xlsx`), CSV, YAML, JSON hoặ
 | `CAN Signal` | `can_signal` | Tên signal trong DBC. Để trống: element không đọc từ CAN và giữ giá trị 0 |
 | `Message` | `message` | Tùy chọn. Để trống: lấy message có nhiều mẫu nhất của signal đó trong đoạn cắt |
 | `Datatype` | `dtype` | `double` (mặc định), `single`, `boolean`, `int8` … `uint64` |
-| `Value Map` | `value_map` | Các cặp `CAN:model`, ví dụ `0:1, 4:2`; giá trị không liệt kê được giữ nguyên. Áp dụng trước |
-| `Formula` | `formula` | Áp dụng sau Value Map, `x` là giá trị: `/10`, `x*2+1` |
+| `Value Map` | `value_map` | Các cặp `CAN=model`, ví dụ `0=1, 4=2`; giá trị không liệt kê được giữ nguyên. Áp dụng trước |
+| `Formula` | `formula` | Áp dụng sau Value Map, `x` là giá trị: `/10`, `x*2+1`. Trong Excel hãy viết `x*-1`, đừng viết `-x` |
 | `Constant` | `constant` | Giá trị cố định thay cho signal CAN |
 | `Enabled` | `enabled` | `FALSE` bỏ qua dòng |
 

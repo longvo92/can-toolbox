@@ -17,13 +17,15 @@ here; the Excel and CSV tables are in ``definition_tables``. YAML and JSON hold 
           - element: Gear
             dtype: uint8
             can_signal: GearCAN
-            value_map: {0: 1, 4: 2}  # CAN value -> model value, applied before the formula
+            value_map: "0=1, 4=2"    # CAN value = model value, applied before the formula
           - element: Enable
             dtype: boolean
             constant: true          # never decoded from CAN
 
 TXT holds the same under ``[input]`` / ``[output]`` sections, one ``Interface.Element: dtype`` line per
-element with indented ``key = value`` options. Importing this module loads nothing heavy.
+element with indented ``key = value`` options. Writing gives every key, empty where it says nothing, so
+there is a place to type into; an entry left entirely blank is ignored. Importing this module loads nothing
+heavy.
 """
 
 from __future__ import annotations
@@ -56,6 +58,9 @@ _DTYPE_ALIASES = {
 }
 INTERFACE_KEYS = ("name", "side", "elements")
 ELEMENT_KEYS = ("element", "dtype", "can_signal", "message", "formula", "value_map", "constant", "enabled")
+
+# The keys that make an entry say something; all blank (and no interface) is an unused template entry.
+_FILLED_KEYS = ("element", "can_signal", "message", "formula", "value_map", "constant")
 
 _IDENTIFIER_RE = re.compile(r"[A-Za-z][A-Za-z0-9_]{0,62}")
 _TARGET_RE = re.compile(r"^([A-Za-z][A-Za-z0-9_]*)\.([A-Za-z][A-Za-z0-9_]*)\s*:\s*(.*)$")
@@ -134,9 +139,11 @@ class Builder:
         unknown = [key for key in raw if key not in ELEMENT_KEYS]
         if unknown:
             raise ConfigError(f"{where}: unknown key {str(unknown[0])!r}; the keys are {', '.join(ELEMENT_KEYS)}.")
-        if is_disabled(raw.get("enabled", True)):
-            return
         interface = _text(interface)
+        # The blank entry a written file offers for a side it has nothing for.
+        blank = not interface and all(raw.get(key) in (None, "", {}) for key in _FILLED_KEYS)
+        if blank or is_disabled(raw.get("enabled", True)):
+            return
         name = _text(raw.get("element"))
         for label, value in (("interface name", interface), ("element name", name)):
             if not _IDENTIFIER_RE.fullmatch(value):
@@ -286,51 +293,60 @@ def plain_number(value: float) -> float | int:
 
 
 def element_fields(element: Element) -> dict[str, Any]:
-    """The keys of ``element`` that say something, in :data:`ELEMENT_KEYS` order (without ``enabled``)."""
-    fields: dict[str, Any] = {"element": element.name, "dtype": element.dtype}
-    for key in ("can_signal", "message", "formula"):
-        if getattr(element, key):
-            fields[key] = getattr(element, key)
-    if element.value_map:
-        fields["value_map"] = {plain_number(can): plain_number(model) for can, model in element.value_map}
-    if element.constant is not None:
-        fields["constant"] = plain_number(element.constant)
-    return fields
+    """Every key of :data:`ELEMENT_KEYS` for ``element``; "" where it says nothing, to be filled in."""
+    return {
+        "element": element.name,
+        "dtype": element.dtype,
+        "can_signal": element.can_signal,
+        "message": element.message,
+        "formula": element.formula,
+        "value_map": value_map_text(element.value_map),
+        "constant": "" if element.constant is None else plain_number(element.constant),
+        "enabled": True,
+    }
 
 
 def value_map_text(value_map) -> str:
-    return ", ".join(f"{plain_number(can)}:{plain_number(model)}" for can, model in value_map)
+    """``0=1, 4=2``. ``=`` because Excel reads ``4:2`` as a time of day."""
+    return ", ".join(f"{plain_number(can)}={plain_number(model)}" for can, model in value_map)
 
 
 def document(definitions: Definitions) -> dict[str, Any]:
-    """The YAML/JSON document of ``definitions``."""
-    return {
-        "version": SCHEMA_VERSION,
-        "interfaces": [
-            {"name": interface.name, "side": interface.side,
-             "elements": [element_fields(element) for element in interface.elements]}
-            for interface in definitions.interfaces
-        ],
-    }
+    """The YAML/JSON document of ``definitions``, with a blank entry for a side that has no interface."""
+    interfaces = [
+        {"name": interface.name, "side": interface.side,
+         "elements": [element_fields(element) for element in interface.elements]}
+        for interface in definitions.interfaces
+    ]
+    interfaces.extend(
+        {"name": "", "side": side, "elements": [element_fields(Element(""))]}
+        for side in SIDES if not definitions.side(side)
+    )
+    return {"version": SCHEMA_VERSION, "interfaces": interfaces}
+
+
+def _txt_element(target: str, element: Element) -> list[str]:
+    fields = element_fields(element)
+    lines = [f"{target}: {element.dtype}"]
+    for key, value in fields.items():
+        if key not in ("element", "dtype"):
+            lines.append(f"    {key} = {'true' if value is True else value}".rstrip())
+    return lines
 
 
 def _txt_text(definitions: Definitions) -> str:
     lines = [f"# CAN Toolbox signal definitions, version {SCHEMA_VERSION}",
-             "# message: blank = the message with the most samples of the CAN signal in the export"]
+             "# message: blank = the message with the most samples of the CAN signal in the export",
+             "# value_map: CAN=model pairs, for example 0=1, 4=2"]
     for side in SIDES:
         interfaces = definitions.side(side)
-        if not interfaces:
-            continue
         lines.append(f"[{side}]")
         for interface in interfaces:
             for element in interface.elements:
-                lines.append(f"{interface.name}.{element.name}: {element.dtype}")
-                for key, value in element_fields(element).items():
-                    if key in ("element", "dtype"):
-                        continue
-                    if key == "value_map":
-                        value = value_map_text(element.value_map)
-                    lines.append(f"    {key} = {value}")
+                lines.extend(_txt_element(f"{interface.name}.{element.name}", element))
+        if not interfaces:
+            lines.append("# Remove the '# ' of these lines and name the element to add one:")
+            lines.extend(f"# {line}" for line in _txt_element("Interface.Element", Element("")))
     return "\n".join(lines) + "\n"
 
 
@@ -383,7 +399,7 @@ def _constant(value: Any, where: str) -> float:
 
 
 def _value_map(value: Any, where: str) -> tuple[tuple[float, float], ...]:
-    """A mapping ``{can: model}`` or the text ``can:model, can:model`` (``;`` works too)."""
+    """The text ``can=model, can=model`` (``;`` works too) or a mapping ``{can: model}``."""
     if value is None or value == "":
         return ()
     if isinstance(value, str):
@@ -391,9 +407,9 @@ def _value_map(value: Any, where: str) -> tuple[tuple[float, float], ...]:
         for part in value.replace(";", ",").split(","):
             if not part.strip():
                 continue
-            if ":" not in part:
-                raise ConfigError(f"{where}: value_map needs 'CAN:model' pairs, got {part.strip()!r}.")
-            pairs.append(tuple(side.strip() for side in part.split(":", 1)))
+            if part.count("=") != 1:
+                raise ConfigError(f"{where}: value_map needs 'CAN=model' pairs, got {part.strip()!r}.")
+            pairs.append(tuple(side.strip() for side in part.split("=")))
     elif isinstance(value, Mapping):
         pairs = list(value.items())
     else:

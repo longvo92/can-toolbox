@@ -6,21 +6,35 @@ interfaces:
   - element: VehicleSpeed
     dtype: single
     can_signal: VehicleSpeedCAN
+    message: ''
     formula: /10
+    value_map: ''
+    constant: ''
+    enabled: true
   - element: GearPosition
     dtype: uint8
     can_signal: GearCAN
     message: Gearbox
-    value_map:
-      0: 1
-      4: 2
-      7: 3
+    formula: ''
+    value_map: 0=1, 4=2, 7=3
+    constant: ''
+    enabled: true
   - element: Enable
     dtype: boolean
+    can_signal: ''
+    message: ''
+    formula: ''
+    value_map: ''
     constant: 1
+    enabled: true
 - name: ControllerOutputs
   side: output
   elements:
   - element: Request
     dtype: uint8
     can_signal: RequestCAN
+    message: ''
+    formula: ''
+    value_map: ''
+    constant: ''
+    enabled: true

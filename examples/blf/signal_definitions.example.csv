@@ -1,5 +1,5 @@
 ﻿Side,Interface,Data Element,CAN Signal,Message,Datatype,Formula,Value Map,Constant,Enabled
 input,VehicleInputs,VehicleSpeed,VehicleSpeedCAN,,single,/10,,,TRUE
-input,VehicleInputs,GearPosition,GearCAN,Gearbox,uint8,,"0:1, 4:2, 7:3",,TRUE
+input,VehicleInputs,GearPosition,GearCAN,Gearbox,uint8,,"0=1, 4=2, 7=3",,TRUE
 input,VehicleInputs,Enable,,,boolean,,,1,TRUE
 output,ControllerOutputs,Request,RequestCAN,,uint8,,,,TRUE

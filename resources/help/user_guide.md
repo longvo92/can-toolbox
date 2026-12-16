@@ -327,7 +327,8 @@ and where each value comes from. It is one file: Excel (`.xlsx`), CSV, YAML, JSO
 
 1. Assign the DBC files, open **Export…** and press **Export example…**. Pick a format; the file lists every
    message and signal of those DBCs.
-2. Delete what you do not need and rename interfaces and elements.
+2. Delete what you do not need, rename interfaces and elements and fill in the empty fields. To add outputs, use
+   the **Outputs** sheet, `output` in the `Side` column, or the empty output entry of a YAML, JSON or TXT file.
 3. Choose the file under **Definitions file** and export. The workspace remembers it.
 
 | Column (Excel, CSV) | Key (YAML, JSON, TXT) | Meaning |
@@ -336,8 +337,8 @@ and where each value comes from. It is one file: Excel (`.xlsx`), CSV, YAML, JSO
 | `CAN Signal` | `can_signal` | Signal name in the DBC. Blank: the element is not read from CAN and holds 0 |
 | `Message` | `message` | Optional. Blank: the message with the most samples of that signal in the cut |
 | `Datatype` | `dtype` | `double` (default), `single`, `boolean`, `int8` … `uint64` |
-| `Value Map` | `value_map` | `CAN:model` pairs such as `0:1, 4:2`; values not listed are kept. Applied first |
-| `Formula` | `formula` | Applied after the Value Map, `x` is the value: `/10`, `x*2+1` |
+| `Value Map` | `value_map` | `CAN=model` pairs such as `0=1, 4=2`; values not listed are kept. Applied first |
+| `Formula` | `formula` | Applied after the Value Map, `x` is the value: `/10`, `x*2+1`. In Excel write `x*-1`, not `-x` |
 | `Constant` | `constant` | A fixed value instead of a CAN signal |
 | `Enabled` | `enabled` | `FALSE` skips the row |
 

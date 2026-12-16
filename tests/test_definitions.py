@@ -96,6 +96,40 @@ def test_txt_reports_the_line_that_is_wrong(tmp_path):
         load_definitions(bad)
 
 
+def _inputs_only() -> Definitions:
+    return Definitions((Interface("Bus", "input", (Element("A"),)),))
+
+
+@pytest.mark.parametrize("suffix", [".yaml", ".json", ".txt"])
+def test_text_formats_leave_every_field_to_fill_in(tmp_path, suffix):
+    path = tmp_path / f"defs{suffix}"
+    write_definitions(path, _inputs_only())
+    text = path.read_text(encoding="utf-8")
+    for key in ("can_signal", "message", "formula", "value_map", "constant", "enabled"):
+        assert key in text
+    assert "output" in text  # a place to add the other side
+    assert load_definitions(path).interfaces == _inputs_only().interfaces  # blanks are not elements
+
+
+@pytest.mark.parametrize("suffix", [".yaml", ".json"])
+def test_the_blank_output_entry_is_filled_in_place(tmp_path, suffix):
+    path = tmp_path / f"defs{suffix}"
+    write_definitions(path, _inputs_only())
+    text = path.read_text(encoding="utf-8")
+    blank_name, blank_element = ('name: \'\'', 'element: \'\'') if suffix == ".yaml" else (
+        '"name": ""', '"element": ""')
+    assert text.count(blank_name) == 1
+    text = text.replace(blank_name, blank_name[:-2] + ("Out" if suffix == ".yaml" else '"Out"'))
+    text = text.replace(blank_element, blank_element[:-2] + ("B" if suffix == ".yaml" else '"B"'))
+    path.write_text(text, encoding="utf-8")
+    assert load_definitions(path).side("output") == (Interface("Out", "output", (Element("B"),)),)
+
+
+def test_a_half_filled_blank_entry_is_refused(tmp_path):
+    with pytest.raises(ConfigError, match="element name"):
+        load_definitions(_yaml(tmp_path, "      - {element: '', can_signal: S}\n"))
+
+
 def test_an_empty_file_and_an_unknown_suffix_are_refused(tmp_path):
     empty = tmp_path / "defs.yaml"
     empty.write_text("interfaces: []\n", encoding="utf-8")
@@ -124,23 +158,34 @@ def test_columns_are_read_by_name_and_notes_columns_are_ignored(tmp_path):
 
     path = write_workbook(tmp_path / "defs.xlsx", {"Inputs": [
         ["Notes", "Data Element", "CAN Signal", "Interface", "Value Map"],
-        ["keep", "Gear", "GearCAN", "Bus", "4:2"],
+        ["keep", "Gear", "GearCAN", "Bus", "4=2"],
         ["only a note", "", "", "", ""],
     ]})
     assert load_definitions(path).interfaces == (
         Interface("Bus", "input", (Element("Gear", can_signal="GearCAN", value_map=((4.0, 2.0),)),)),)
 
 
-def test_a_value_map_excel_turned_into_a_time_of_day_is_read_back(tmp_path):
-    import datetime
+@pytest.mark.parametrize("value_map", ["4:2", "4", "4=2=1"])
+def test_a_value_map_is_written_as_can_equals_model_only(tmp_path, value_map):
+    path = tmp_path / "defs.csv"
+    path.write_text(f"Side,Interface,Data Element,CAN Signal,Value Map\ninput,Bus,Gear,GearCAN,{value_map}\n",
+                    encoding="utf-8")
+    with pytest.raises(ConfigError, match="CAN=model|must be a number"):
+        load_definitions(path)
 
-    from tests.workbooks import write_workbook
 
-    path = write_workbook(tmp_path / "defs.xlsx", {"Inputs": [
-        ["Interface", "Data Element", "CAN Signal", "Value Map"],
-        ["Bus", "Gear", "GearCAN", datetime.time(4, 2)],
-    ]})
-    assert load_definitions(path).interfaces[0].elements[0].value_map == ((4.0, 2.0),)
+def test_rows_the_user_adds_in_excel_keep_their_text(tmp_path):
+    from openpyxl import load_workbook
+
+    path = tmp_path / "defs.xlsx"
+    write_definitions(path, SAMPLE)
+    book = load_workbook(path)
+    for name in ("Inputs", "Outputs"):
+        sheet = book[name]
+        titles = [cell.value for cell in sheet[1]]
+        for title in ("Formula", "Value Map"):
+            column = sheet.cell(row=1, column=titles.index(title) + 1).column_letter
+            assert sheet.column_dimensions[column].number_format == "@"
 
 
 @pytest.mark.parametrize(("rows", "message"), [
@@ -166,7 +211,7 @@ def test_a_workbook_without_inputs_or_outputs_sheet_is_refused(tmp_path):
 
 def test_csv_with_semicolons_and_quoted_value_maps_is_read(tmp_path):
     path = tmp_path / "defs.csv"
-    path.write_text('Side;Interface;Data Element;CAN Signal;Value Map\nInputs;Bus;Gear;GearCAN;"0:1; 4:2"\n',
+    path.write_text('Side;Interface;Data Element;CAN Signal;Value Map\nInputs;Bus;Gear;GearCAN;"0=1; 4=2"\n',
                     encoding="utf-8")
     assert load_definitions(path).interfaces[0].elements[0].value_map == ((0.0, 1.0), (4.0, 2.0))
 

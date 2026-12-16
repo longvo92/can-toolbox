@@ -8,7 +8,6 @@ on the first Excel file.
 from __future__ import annotations
 
 import csv
-import datetime
 import io
 import math
 from pathlib import Path
@@ -42,7 +41,7 @@ _NOTES = {
     "CAN Signal": "Signal name in the DBC. Blank: the element is not read from CAN.",
     "Message": "Optional: the DBC message the CAN signal is decoded from. Blank: the message with the most "
                "samples of that signal in the export.",
-    "Value Map": "CAN:model pairs, for example 0:1, 4:2. Values not listed are kept. Applied before Formula.",
+    "Value Map": "CAN=model pairs, for example 0=1, 4=2. Values not listed are kept. Applied before Formula.",
 }
 EXCEL_MAX_ROWS = 1_048_576
 # Cell texts an Excel formula error leaves behind: blank.
@@ -53,9 +52,6 @@ def cell(value: Any) -> str:
     """A cell as the text the user sees."""
     if value is None:
         return ""
-    if isinstance(value, datetime.time):
-        # Excel reads a typed "4:2" as the time 04:02; a Value Map with one pair means the pair.
-        return f"{value.hour}:{value.minute}"
     if isinstance(value, float) and math.isfinite(value) and value.is_integer():
         value = int(value)
     text = str(value).strip()
@@ -161,7 +157,7 @@ def write_xlsx(path: Path, definitions: Definitions) -> Path:
         raise ConfigError(f"{path.name}: more elements than the Excel row limit; write CSV instead.")
     titles = [title for title, _key in COLUMNS]
     letters = {title: get_column_letter(index) for index, title in enumerate(titles, start=1)}
-    # Text cells stay text while the user edits: "4:2" is not a time, "+5" not a number.
+    # Text cells stay text while the user edits: "+5" is not a number. The column too, for rows added later.
     text_columns = [titles.index("Formula"), titles.index("Value Map")]
     book = Workbook()
     book.remove(book.active)
@@ -175,6 +171,8 @@ def write_xlsx(path: Path, definitions: Definitions) -> Path:
             if title in _NOTES:
                 header.comment = Comment(_NOTES[title], "CAN Toolbox")
             sheet.column_dimensions[letters[title]].width = _WIDTHS[index - 1]
+        for column in text_columns:
+            sheet.column_dimensions[letters[titles[column]]].number_format = "@"
         for row in rows:
             sheet.append([value if value != "" else None for value in row])
             for column in text_columns:

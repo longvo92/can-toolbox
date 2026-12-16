@@ -20,7 +20,7 @@ for the procedure.
 
 - **One signal-definitions file (breaking).** **Mapping config** and **Excel template** are one field that takes
   Excel, CSV, YAML, JSON or TXT; **Export example…** writes a file from your DBCs. **Status Mapping** is now
-  **Value Map** and the constant key `value` is `constant`. Outputs apply Value Map, Formula and Constant like
+  **Value Map**, written `CAN=model`, and the constant key `value` is `constant`. Outputs apply Value Map, Formula and Constant like
   inputs. Files written for earlier releases are refused: start again from **Export example…**. A
   `signal_mapping.*` file beside the app is no longer read.
 - **MAT signals and Simulink Dataset need a DBC.** Use **MAT frames** for raw frames.
