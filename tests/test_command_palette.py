@@ -63,7 +63,7 @@ def test_it_lists_the_menus_with_their_path_and_shortcut_and_the_graph_actions(w
     assert not by_label(items, "Export…").enabled  # nothing is open: greyed, it does not run
     assert "Graphics" in by_label(items, "Fit").hint
     hex_id = [item for item in items if item.label == "Hex"]
-    assert [item.hint for item in hex_id] == ["View ▸ Display ▸ ID", "View ▸ Display ▸ Data"]
+    assert [item.hint for item in hex_id] == ["Trace ▸ Display ▸ ID", "Trace ▸ Display ▸ Data"]
     labels = [item.label for item in items]
     assert "ID" not in labels and "Command Palette…" not in labels  # headings and itself are not commands
 

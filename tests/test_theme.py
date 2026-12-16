@@ -308,3 +308,22 @@ def test_closing_settings_leaves_a_running_check_alive(app, monkeypatch):
     worker.wait(5000)
     app.processEvents()
     assert worker not in module._RUNNING
+
+
+def test_the_settings_window_fits_the_screen_and_keeps_save_in_view(app):
+    from PySide6.QtWidgets import QDialogButtonBox
+
+    from can_toolbox.ui.settings_dialog import SettingsDialog
+    from can_toolbox.ui.widgets import TextBinder
+
+    dialog = SettingsDialog(None, TextBinder("vi"), gui_language="vi", report_language="gui",
+                            mode="light", matlab="")
+    try:
+        dialog.show()
+        app.processEvents()
+        assert dialog.height() <= app.primaryScreen().availableGeometry().height()
+        buttons = dialog.findChild(QDialogButtonBox)
+        assert buttons.isVisible() and buttons.geometry().bottom() <= dialog.height()
+    finally:
+        dialog.close()
+        dialog.deleteLater()

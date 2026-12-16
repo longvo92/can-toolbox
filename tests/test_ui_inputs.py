@@ -241,7 +241,8 @@ class GuiInputTests(unittest.TestCase):
 
         def choose(dialog, accepted):
             self.assertEqual(dialog.windowTitle(), "Settings")
-            gui, report, theme, cursor, stat = dialog.findChildren(QComboBox)
+            gui, report, theme = dialog.gui_input, dialog.report_input, dialog.theme_input
+            cursor, stat = dialog.cursor_width_input, dialog.stat_digits_input
             self.assertEqual((gui.currentData(), report.currentData(), theme.currentData(), cursor.currentData(),
                               stat.currentData()), ("en", "gui", "system", "2", "3"))
             gui.setCurrentIndex(gui.findData("vi"))

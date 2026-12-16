@@ -1790,7 +1790,7 @@ def test_go_to_time_dialog_error_is_translated(window, log_files):
 
 def test_go_to_time_is_a_ctrl_g_action_in_the_view_menu(window, log_files):
     action = window.go_to_time_action
-    assert action.shortcut().toString() == "Ctrl+G" and action in window.view_menu.actions()
+    assert action.shortcut().toString() == "Ctrl+G" and action in window.find_menu.actions()
     assert action.text() == "Go to Time…"
     assert not action.isEnabled()  # no log yet
     _load(window, log_files[0])
@@ -2123,25 +2123,84 @@ def test_the_timestamp_decimals_default_to_three_and_come_from_settings(app, set
         app.processEvents()
 
 
-def test_the_view_menu_sets_decimals_and_line_width_for_the_trace_and_every_page(window, log_files):
+def _save_settings(window, monkeypatch, **choices):
+    """Open Settings, pick ``choices`` (combo name -> value) and press Save."""
+    from PySide6.QtWidgets import QDialog
+
+    from can_toolbox.ui.settings_dialog import SettingsDialog
+
+    def accept(dialog):
+        for name, value in choices.items():
+            combo = getattr(dialog, name)
+            index = combo.findData(value)
+            assert index >= 0, (name, value)
+            combo.setCurrentIndex(index)
+        return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(SettingsDialog, "exec", accept)
+    window.settings_action.trigger()
+
+
+def test_settings_apply_the_trace_and_graph_options_to_the_open_window(window, log_files, monkeypatch):
     from can_toolbox.ui.settings_dialog import LINE_WIDTH_KEY, TIME_DIGITS_KEY
 
     _load(window, log_files[0])
     window.new_graphics_action.trigger()
     assert len(window.pages.pages) == 2
-    titles = {action.menu().title(): action.menu() for action in window.view_menu.actions() if action.menu()}
-    assert {"Line Width", "Timestamp Decimals"} <= set(titles)
-    digits = {action.text(): action for action in titles["Timestamp Decimals"].actions()}
-    widths = {action.text(): action for action in titles["Line Width"].actions()}
-    digits[next(text for text in digits if text.startswith("9"))].trigger()
-    widths["3 px"].trigger()
+    _save_settings(window, monkeypatch, time_digits_input="9", line_width_input="3",
+                   id_format_input="dec", values_input="numeric")
     assert window.model.time_digits == 9 and window.pinned_panel.model.time_digits == 9
     assert [page.graph.time_digits() for page in window.pages.pages] == [9, 9]
     assert [page.graph.line_width() for page in window.pages.pages] == [3, 3]
     assert window._settings.value(TIME_DIGITS_KEY, type=int) == 9
     assert window._settings.value(LINE_WIDTH_KEY, type=int) == 3
-    assert window._time_digits_actions[9].isChecked() and window._line_width_actions[3].isChecked()
-    assert not window._time_digits_actions[3].isChecked()
+    display = window.model.display
+    assert not display.id_hex and display.data_hex and not display.symbolic
+    assert window.pinned_panel.model.display == display
+    assert window._display_actions[("id_hex", False)].isChecked()  # the trace's right-click menu agrees
+    # What the trace menu chose is what Settings shows next, and Save leaves it alone.
+    window._display_actions[("data_hex", False)].trigger()
+    _save_settings(window, monkeypatch)
+    assert not window.model.display.data_hex and not window.model.display.id_hex
+
+
+def _titles(menu):
+    return [action.text() for action in menu.actions() if not action.isSeparator()]
+
+
+def test_the_view_menu_holds_commands_and_the_options_are_in_settings(window):
+    assert _titles(window.view_menu) == [
+        "Trace", "Logs", "Markers", "DBC Files", "Statistics", "Log Info", "Signal Browser",
+        "Expand All", "Collapse All", "Cursor", "2 Cursors", "Default All Y", "Find", "Marker Actions",
+    ]
+    assert _titles(window.find_menu) == ["Find in Trace", "Find Next", "Find Previous", "Go to Time…"]
+    assert _titles(window.marker_menu) == ["New Marker…", "Add Marker at Cursor", "Next Marker", "Previous Marker"]
+    assert window.signal_browser_action.isCheckable() and not window.signal_browser_action.isChecked()
+    assert window.signal_browser_action.icon().isNull()  # an icon would hide the tick
+
+
+def test_signal_browser_is_ticked_like_the_other_panels(window):
+    window.show()
+    window.signal_browser_action.trigger()
+    assert window.browser_dock.isVisible() and window.signal_browser_action.isChecked()
+    window.browser_dock.close()
+    assert not window.signal_browser_action.isChecked()
+    window.hide()
+
+
+def test_add_logs_and_add_folder_are_beside_open_log_in_the_file_menu(window):
+    assert _titles(window.file_menu)[:3] == ["Open Log…", "Add Logs…", "Add Folder…"]
+    assert window.add_logs_action not in window.measurement_menu.actions()
+    assert window.add_folder_action not in window.measurement_menu.actions()
+
+
+def test_the_command_search_still_finds_the_options(window, log_files):
+    _load(window, log_files[0])
+    items = {(item.label, item.hint.split("    ")[0]): item for item in window.command_items()}
+    assert ("Dec", "Trace ▸ Display ▸ ID") in items and ("Dec", "Trace ▸ Display ▸ Data") in items
+    items[("3 px", "Settings ▸ Line Width")].run()
+    assert window.graph.line_width() == 3
+    assert any(path == "Settings ▸ Timestamp Decimals" for _title, path in items)
 
 
 # -- copy and export selection ------------------------------------------------------

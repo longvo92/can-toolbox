@@ -9,7 +9,7 @@ CAN Toolbox mở ra với **Log Viewer**: **Trace** của log ở bên trái, **
 | **File**, **Hiển thị**, **Measurement** | Mọi thao tác với log; **Hiển thị** còn mở các panel khác |
 | **Công cụ → Export…** | Ghi kết quả ra file |
 | **Công cụ → So sánh DBC…** | So sánh DBC trong cửa sổ riêng |
-| **Cài đặt → Cài đặt…** | Ngôn ngữ, chủ đề (theo Windows, Sáng hoặc Tối), độ dày cursor, giới hạn đồ thị và số thập phân của Mean, Std, đường dẫn MATLAB |
+| **Cài đặt → Cài đặt…** | Ngôn ngữ, chủ đề (theo Windows, Sáng hoặc Tối), cách trace ghi ID, dữ liệu, giá trị và thời gian, độ dày đường và cursor, giới hạn đồ thị, số thập phân của Mean, Std, đường dẫn MATLAB |
 | Ô tìm kiếm trên thanh menu | Mọi lệnh, log gần đây hoặc signal (Ctrl+K) |
 
 ## Bắt đầu nhanh
@@ -78,8 +78,9 @@ loại, DLC và dữ liệu. Error frame màu đỏ. **Hiển thị → Trace** 
 - **Mở rộng một frame** (mũi tên, nhấp đúp hoặc →) để xem signal đã decode. **Hiển thị → Mở hết** và **Thu hết**
   áp dụng cho mọi frame.
 - **Sắp xếp** bằng cách nhấp tiêu đề cột; nhấp lần nữa để đảo chiều, nhấp **Time** để về thứ tự thời gian.
-- **Hiển thị → Hiển thị** đổi ID và dữ liệu giữa hex và thập phân, giá trị signal giữa ký hiệu và số.
-  **Hiển thị → Số chữ số thập phân của timestamp** chọn 3, 6 hoặc 9 chữ số thập phân cho thời gian (mặc định 3).
+- Nhấp chuột phải vào trace → **Hiển thị** đổi ID và dữ liệu giữa hex và thập phân, giá trị signal giữa ký hiệu và
+  số; **Cài đặt → Cài đặt…** (nhóm **Trace**) có cùng các lựa chọn đó và chọn 3, 6 hoặc 9 chữ số thập phân cho thời
+  gian (mặc định 3).
 - **Nguồn** (chuột phải tiêu đề) hiện mỗi frame đến từ log nào.
 - Nút **Chi tiết** ở cuối hàng lọc mở panel dưới trace với mọi thông tin của frame đang chọn: thời gian, channel,
   ID, tên và ghi chú message, cờ, log chứa frame, các byte dữ liệu và bảng signal gồm giá trị, giá trị raw, đơn vị
@@ -162,7 +163,7 @@ vẽ). Kéo dòng để sắp xếp lại hoặc chuyển giữa các nhóm.
 - **Dải Y** (chuột phải signal hoặc lane): **Tự động**, hoặc **Cố định…** với min và max bạn nhập. **Lưu tỷ lệ
   hiện tại** và **Khôi phục** đưa dải đã lưu trở lại sau khi zoom; **Hiển thị → Y tự động cho tất cả** đặt mọi lane
   về Tự động.
-- **Hiển thị → Độ dày đường** chọn độ dày đường vẽ cho mọi tab (1 đến 4 px).
+- **Độ dày đường** trong **Cài đặt → Cài đặt…** (nhóm **Đồ thị**) chọn độ dày đường vẽ cho mọi tab (1 đến 4 px).
 - Nút **+** sau tab Graphics cuối (Ctrl+T) thêm một tab với signal, nhóm và bố cục riêng. Nhấp đúp vào tab để đổi tên;
   **×** hoặc nhấp chuột giữa để đóng. Cursor, marker và khoảng thời gian dùng chung cho mọi tab.
 - **Bus load** của một channel cũng vẽ được như một signal: **Thống kê → Channels →** chuột phải → **Vẽ bus load**
@@ -186,7 +187,7 @@ vẽ). Kéo dòng để sắp xếp lại hoặc chuyển giữa các nhóm.
 - **Cursor** và **2 Cursor** loại trừ nhau; tắt nút đang sáng thì không còn cursor nào.
 - Kéo cursor thì nó bám vào sample gần nhất; giữ **Shift** để đặt tự do. ← / → đưa t1 từng sample của signal đang
   chọn.
-- **Hiển thị → Đi tới thời điểm…** (Ctrl+G) đưa t1 tới thời điểm bạn gõ: giây tính từ frame đầu (`12.5`), giờ trong
+- **Hiển thị → Tìm → Đi tới thời điểm…** (Ctrl+G) đưa t1 tới thời điểm bạn gõ: giây tính từ frame đầu (`12.5`), giờ trong
   ngày (`12:34:56.789`) hoặc ngày giờ (`2024-05-01 12:34:56.789`); hai dạng sau cần log có mốc bắt đầu.
 - Để chuột yên trên một đường cursor để đọc signal của lane và giá trị của nó tại đó.
 - **Ảnh ▾** thêm thời gian của cursor (t1, hoặc t1, t2 và Δt) phía trên các plot; không có cursor thì ảnh chỉ gồm
@@ -235,7 +236,7 @@ Mỗi log đang mở là một nguồn của một **measurement**, như Offline
 trong panel **Danh sách log** được gộp thành một trace, đồ thị, bảng thống kê và export. Với một nguồn được tick
 thì không khác gì mở riêng log đó.
 
-- **Measurement → Thêm log…** mở log và tick chúng cạnh các log khác. **Thêm thư mục…** (hoặc kéo thả thư mục) thêm
+- **File → Thêm log…** mở log và tick chúng cạnh các log khác. **Thêm thư mục…** (hoặc kéo thả thư mục) thêm
   mọi log trong thư mục, tùy chọn gồm thư mục con, xếp theo thời điểm bắt đầu, và cảnh báo trước khi đọc nhiều dữ
   liệu (hơn 20 file hoặc 1 GB).
 - Nhấp đúp một dòng, hoặc **Chỉ bật log này**, để xem riêng một log. Menu của dòng còn có **Bật tất cả**, **Tắt**,

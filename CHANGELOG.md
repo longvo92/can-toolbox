@@ -28,6 +28,10 @@ for the procedure.
   or Formula.
 - The definitions file is stored in the workspace.
 - A new application icon.
+- **Tidier menus.** Display, Line Width and Timestamp Decimals moved from **View** into **Settings…** (Display is
+  also in the trace's right-click menu, and all three in the command search). **Add Logs…** and **Add Folder…** are in
+  **File**; **View** groups Find and the marker actions into submenus; **Signal Browser** is ticked like the other
+  panels.
 
 - **A simpler Files not found window.** **Skip** now removes the logs you did not locate from the workspace, so
   there is no separate Remove step; a DBC left out stays listed as missing.

@@ -1,4 +1,4 @@
-"""The View → Display and trace Filters menus: each group of choices is named by a heading."""
+"""The trace's Display and Filters menus: each group of choices is named by a heading."""
 
 from __future__ import annotations
 
@@ -47,8 +47,9 @@ def test_graph_actions_live_on_the_toolbar_and_keep_their_shortcuts(window, log_
     cursors = (window.cursor_action, window.cursors_action)
     for action in window.graph_actions:
         assert (action in view) == (action in cursors) and action in window.actions()
-    for action in (*cursors, window.default_all_y_action, window.go_to_time_action):
+    for action in (*cursors, window.default_all_y_action):
         assert action in view
+    assert window.go_to_time_action in window.find_menu.actions()
     _load(window, log_files[0])
     window.show()
     window.activateWindow()

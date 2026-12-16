@@ -195,12 +195,13 @@ class MainWindow(LogViewerWindow):
         self.set_gui_language(gui_language)
 
     def _show_settings(self) -> None:
-        saved = open_settings(
+        display = open_settings(
             self, self._binder, self._settings,
             gui_language=self.gui_language, report_language=self._report_language,
-            apply=self._set_languages,
+            display=self.model.display, apply=self._set_languages,
         )
-        if saved:
+        if display is not None:
+            self._set_display(display)
             self.apply_graph_settings()
 
     # -- shutdown ------------------------------------------------------------------

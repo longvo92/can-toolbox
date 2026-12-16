@@ -33,7 +33,13 @@ from can_toolbox.canlog.bitrate import Bitrate, resolve_bitrates
 from can_toolbox.canlog.events import MAX_PINS, EventKey
 from can_toolbox.canlog.markers import MarkerSet
 from can_toolbox.canlog.workspace import TraceDisplay
-from can_toolbox.ui.logview.command_palette import CommandPalette, MenuBarSearch, action_items, signal_items
+from can_toolbox.ui.logview.command_palette import (
+    CommandPalette,
+    MenuBarSearch,
+    action_items,
+    menu_path,
+    signal_items,
+)
 from can_toolbox.ui.logview.condition_control import ConditionController
 from can_toolbox.ui.logview.dbc_panel import DbcPanel
 from can_toolbox.ui.logview.dbc_set import DbcSet
@@ -300,7 +306,6 @@ class LogViewerWindow(QMainWindow):
         self.statistics_action = self._action("Statistics", icon="statistics")
         self.info_action = self._action("Log Info", icon="info")
         self.signal_search_action = self._action("Signal search…", icon="search")
-        self.signal_browser_action = self._action("Signal Browser", icon="signals")
         self.new_graphics_action = self._action("New Graphics", "Ctrl+T", icon="graph-add")
         self._binder.bind(self.new_graphics_action.setToolTip, "New Graphics (Ctrl+T)")
         self.detail_action = self._action("Detail View", icon="detail", checkable=True)
@@ -707,7 +712,7 @@ class LogViewerWindow(QMainWindow):
     def _build_menus(self) -> None:
         self.file_menu = self.menuBar().addMenu("")
         self._binder.bind(self.file_menu.setTitle, "File")
-        for action in (self.open_action, self.reload_action):
+        for action in (self.open_action, self.add_logs_action, self.add_folder_action, self.reload_action):
             self.file_menu.addAction(action)
         self.recent_menu = QMenu(self.file_menu)
         self._binder.bind(self.recent_menu.setTitle, "Recent Logs")
@@ -735,28 +740,35 @@ class LogViewerWindow(QMainWindow):
         self.addAction(self.new_graphics_action)
         for dock, key in ((self.trace_dock, "Trace"), (self.logs_dock, "Logs"),
                           (self.markers_dock, "Markers"), (self.dbc_dock, "DBC Files"),
-                          (self.statistics_dock, "Statistics"), (self.info_dock, "Log Info")):
+                          (self.statistics_dock, "Statistics"), (self.info_dock, "Log Info"),
+                          (self.browser_dock, "Signal Browser")):
             action = dock.toggleViewAction()
             self._binder.bind(action.setText, key)
             self.view_menu.addAction(action)
-        self.view_menu.addAction(self.signal_browser_action)
+        # No icon: a menu draws it in place of the tick the other panels show.
+        self.signal_browser_action = self.browser_dock.toggleViewAction()
         self.view_menu.addSeparator()
-        for action in (self.expand_all_action, self.collapse_all_action, self.find_action,
-                       self.find_next_action, self.find_previous_action):
+        for action in (self.expand_all_action, self.collapse_all_action):
             self.view_menu.addAction(action)
         self.view_menu.addSeparator()
         self.view_menu.addAction(self.cursor_action)
         self.view_menu.addAction(self.cursors_action)
         self.view_menu.addAction(self.default_all_y_action)
-        self.view_menu.addAction(self.go_to_time_action)
         self.view_menu.addSeparator()
+        self.find_menu = self.view_menu.addMenu("")
+        self._binder.bind(self.find_menu.setTitle, "Find")
+        for action in (self.find_action, self.find_next_action, self.find_previous_action):
+            self.find_menu.addAction(action)
+        self.find_menu.addSeparator()
+        self.find_menu.addAction(self.go_to_time_action)
+        self.marker_menu = self.view_menu.addMenu("")
+        self._binder.bind(self.marker_menu.setTitle, "Marker Actions")
         for action in (self.new_marker_action, self.add_marker_action, self.next_marker_action,
                        self.previous_marker_action):
-            self.view_menu.addAction(action)
-        self.view_menu.addSeparator()
+            self.marker_menu.addAction(action)
+        # Options live in Settings. The trace's own menu keeps Display; the command search lists them all.
         self._build_display_menu()
-        self.view_menu.addMenu(self.display_menu)
-        self._build_appearance_menus()
+        self._build_option_actions()
         # The search field in the middle of the menu row: a click on it, or Ctrl+K, opens the command list below it.
         self.command_search = MenuBarSearch(self.menuBar())
         self._binder.bind(self.command_search.field.setPlaceholderText, "Search commands (Ctrl+K)")
@@ -771,9 +783,6 @@ class LogViewerWindow(QMainWindow):
         for action in (self.merge_date_time_action, self.merge_timestamp_action):
             merge_group.addAction(action)
             self.measurement_menu.addAction(action)
-        self.measurement_menu.addSeparator()
-        self.measurement_menu.addAction(self.add_logs_action)
-        self.measurement_menu.addAction(self.add_folder_action)
         self.measurement_menu.addSeparator()
         self.measurement_menu.addAction(self.bitrates_action)
         self.measurement_menu.addSeparator()
@@ -804,30 +813,25 @@ class LogViewerWindow(QMainWindow):
                 self._display_actions[(field, value)] = action
                 action.triggered.connect(partial(self._display_chosen, field, value))
 
-    def _build_appearance_menus(self) -> None:
-        """Line Width and Timestamp Decimals: one radio choice each, applied to every page and the trace."""
+    def _build_option_actions(self) -> None:
+        """Line Width and Timestamp Decimals as the command search runs them: one radio choice each."""
         from can_toolbox.ui.settings_dialog import LINE_WIDTHS, TIME_DIGITS, line_width, time_digits, tr_digits
 
         self._line_width_actions: dict[int, QAction] = {}
         self._time_digits_actions: dict[int, QAction] = {}
-        for title, choices, current, label, store, setter in (
-            ("Line Width", LINE_WIDTHS, line_width(self._settings), lambda count: f"{count} px",
+        for choices, current, label, store, setter in (
+            (LINE_WIDTHS, line_width(self._settings), lambda count: f"{count} px",
              self._line_width_actions, self.set_line_width),
-            ("Timestamp Decimals", TIME_DIGITS, time_digits(self._settings), tr_digits,
-             self._time_digits_actions, self.set_time_digits),
+            (TIME_DIGITS, time_digits(self._settings), tr_digits, self._time_digits_actions, self.set_time_digits),
         ):
-            menu = QMenu(self)
-            self._binder.bind(menu.setTitle, title)
             group = QActionGroup(self)
             for value in choices:
                 action = QAction(label(value), self)
                 action.setCheckable(True)
                 action.setChecked(value == current)
                 group.addAction(action)
-                menu.addAction(action)
                 action.triggered.connect(partial(self._appearance_chosen, setter, value))
                 store[value] = action
-            self.view_menu.addMenu(menu)
 
     def _appearance_chosen(self, setter, value: int, _checked: bool = False) -> None:
         setter(value)
@@ -918,7 +922,8 @@ class LogViewerWindow(QMainWindow):
         self.channel_statistics.customContextMenuRequested.connect(self._show_channel_menu)
         self.signal_browser.plot_requested.connect(self.plot_signal)
         self.signal_browser.add_selected.connect(self._plot_selected)
-        self.signal_browser_action.triggered.connect(self._open_signal_browser)
+        # Ticking the panel also brings it to the front, as the search buttons do.
+        self.signal_browser_action.triggered.connect(lambda shown: shown and self._open_signal_browser())
         self.pages.current_changed.connect(self._page_shown)
         self.new_graphics_action.triggered.connect(lambda: self.pages.add())
         self.pages.add_button.setDefaultAction(self.new_graphics_action)
@@ -2110,16 +2115,18 @@ class LogViewerWindow(QMainWindow):
         self.source_control.inherited = state.graph_state if state is not None else None
 
     def apply_graph_settings(self) -> None:
-        """The fit limit changed in Settings: bound the time axis again."""
-        from can_toolbox.ui.settings_dialog import cursor_width, fit_limit_s
+        """Settings were saved: apply the graph and timestamp options to what is open."""
+        from can_toolbox.ui.settings_dialog import cursor_width, fit_limit_s, line_width, time_digits
 
+        self.set_line_width(line_width(self._settings))
+        self.set_time_digits(time_digits(self._settings))
         for page in self.pages.pages:
             page.graph.set_cursor_width(cursor_width(self._settings))
             page.panel.refresh_values()  # Mean and Std decimals
         self.graph.set_time_bounds(self.duration(), fit_limit_s(self._settings))
 
     def set_line_width(self, width: int) -> None:
-        """View → Line Width: every Graphics page draws its curves with it."""
+        """Every Graphics page draws its curves with it."""
         from can_toolbox.ui.settings_dialog import LINE_WIDTH_KEY
 
         self._settings.setValue(LINE_WIDTH_KEY, width)
@@ -2130,7 +2137,7 @@ class LogViewerWindow(QMainWindow):
             action.setChecked(True)
 
     def set_time_digits(self, digits: int) -> None:
-        """View → Timestamp Decimals: the trace, the pinned strip and every cursor readout use it."""
+        """The trace, the pinned strip and every cursor readout use it."""
         from can_toolbox.ui.settings_dialog import TIME_DIGITS_KEY
 
         self._settings.setValue(TIME_DIGITS_KEY, digits)
@@ -2944,8 +2951,15 @@ class LogViewerWindow(QMainWindow):
         graph = self.graph
         graph_actions = [*self.graph_actions, *graph.toolbar.actions(), graph.save_image_action,
                          graph.copy_image_action, self.new_graphics_action]
-        items = action_items(self, [*((self._tr("Graphics"), action) for action in graph_actions),
-                                    (self._tr("Trace"), self.detail_action)],
+        tr = self._tr
+        options = [(menu_path(tr("Trace"), tr("Display"), tr(title)), self._display_actions[(field, value)])
+                   for field, title in (("id_hex", "ID"), ("data_hex", "Data"), ("symbolic", "Signal values"))
+                   for value in (True, False)]
+        for title, actions in (("Line Width", self._line_width_actions),
+                               ("Timestamp Decimals", self._time_digits_actions)):
+            options += [(menu_path(tr("Settings"), tr(title)), action) for action in actions.values()]
+        items = action_items(self, [*((tr("Graphics"), action) for action in graph_actions),
+                                    (tr("Trace"), self.detail_action), *options],
                              skip=(self.palette_action,))
         if self.view is not None:
             items += signal_items(self._catalog, self.plot_signal)

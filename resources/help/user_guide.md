@@ -10,7 +10,7 @@ list on the right.
 | **File**, **View**, **Measurement** | Everything about a log; **View** also opens every other panel |
 | **Tools → Export…** | Writes the result |
 | **Tools → DBC Compare…** | The DBC comparison, in its own window |
-| **Settings → Settings…** | Language, theme (follow Windows, Light or Dark), cursor width, graph limits and the decimals of Mean and Std, MATLAB executable |
+| **Settings → Settings…** | Language, theme (follow Windows, Light or Dark), how the trace writes IDs, data, values and times, line and cursor width, graph limits, the decimals of Mean and Std, MATLAB executable |
 | Search field in the menu bar | Any command, recent log or signal (Ctrl+K) |
 
 ## Quick start
@@ -80,8 +80,9 @@ and data. Error frames are red. **View → Trace** shows or hides it.
 - **Expand a frame** (the arrow, double-click or →) to read its decoded signals. **View → Expand All** and
   **Collapse All** do it for every frame.
 - **Sort** by clicking a column header; click again to reverse, click **Time** to go back to time order.
-- **View → Display** switches IDs and data between hex and decimal, and signal values between symbolic and
-  numeric. **View → Timestamp Decimals** sets 3, 6 or 9 decimals for times (3 by default).
+- Right-click the trace → **Display** switches IDs and data between hex and decimal, and signal values between
+  symbolic and numeric; **Settings → Settings…** (**Trace**) has the same choices and sets 3, 6 or 9 decimals for
+  times (3 by default).
 - **Source** (right-click the header) shows which log each frame came from.
 - The **Detail** button at the end of the filter row opens a panel under the trace with everything about the
   selected frame: times, channel, ID, message name and comment, flags, source log, data bytes and a table of its
@@ -166,7 +167,7 @@ graph draws). Drag rows to reorder them or move them between groups.
 - **Y Range** (right-click a signal or a lane): **Auto**, or **Fixed…** with the minimum and maximum you type.
   **Store Current Scaling** and **Restore** bring a range back after zooming; **View → Default All Y** sets every
   lane back to Auto.
-- **View → Line Width** sets the curve thickness for every tab (1 to 4 px).
+- **Line Width** in **Settings → Settings…** (**Graph**) sets the curve thickness for every tab (1 to 4 px).
 - The **+** after the last Graphics tab (Ctrl+T) adds a tab with its own signals, groups and layout. Double-click a
   tab to rename it; **×** or a middle click closes it. Cursors, markers and the time range are shared by all tabs.
 - **Bus load** of a channel plots as a signal too: **Statistics → Channels →** right-click → **Plot Bus Load**
@@ -190,7 +191,7 @@ graph draws). Drag rows to reorder them or move them between groups.
 - **Cursor** and **2 Cursors** switch each other off; switching the lit one off leaves no cursor.
 - Drag a cursor and it snaps to the nearest sample; hold **Shift** to place it freely. ← / → step t1 one sample
   of the selected signal.
-- **View → Go to Time…** (Ctrl+G) puts t1 on a time you type: seconds from the first frame (`12.5`), a time of
+- **View → Find → Go to Time…** (Ctrl+G) puts t1 on a time you type: seconds from the first frame (`12.5`), a time of
   day (`12:34:56.789`) or a date and time (`2024-05-01 12:34:56.789`); the last two need a log with a start time.
 - Rest the mouse on a cursor line to read the lane's signal and its value there.
 - **Image ▾** adds the cursor times (t1, or t1, t2 and Δt) above the plots; with no cursor the picture is just
@@ -239,7 +240,7 @@ Every open log is a source of one **measurement**, as in CANoe's Offline Mode. T
 the **Logs** panel are merged into one trace, graph, statistics table and export. With one ticked source nothing
 differs from opening that log alone.
 
-- **Measurement → Add Logs…** opens logs and ticks them beside the others. **Add Folder…** (or dropping a folder)
+- **File → Add Logs…** opens logs and ticks them beside the others. **Add Folder…** (or dropping a folder)
   adds every log in a folder, optionally with subfolders, ordered by start time, and warns before reading a lot
   of data (more than 20 files or 1 GB).
 - Double-click a row, or **Enable only this**, to look at one log alone. The row menu also has **Enable All**,

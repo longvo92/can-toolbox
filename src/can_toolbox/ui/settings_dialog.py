@@ -22,8 +22,9 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from can_toolbox.canlog.workspace import TraceDisplay
 from can_toolbox.ui import theme as app_theme
-from can_toolbox.ui.widgets import NoWheelComboBox, TextBinder, dialog_buttons, section
+from can_toolbox.ui.widgets import NoWheelComboBox, TextBinder, dialog_buttons, scrollable, section
 
 MATLAB_KEY = "matlab/executable"
 THEME_KEY = "theme"
@@ -165,6 +166,9 @@ class SettingsDialog(QDialog):
         mode: str,
         matlab: str,
         cursor: int = DEFAULT_CURSOR_WIDTH,
+        line: int = DEFAULT_LINE_WIDTH,
+        time: int = DEFAULT_TIME_DIGITS,
+        display: TraceDisplay | None = None,
         initial_window: int = DEFAULT_INITIAL_WINDOW_S,
         fit_limit: int = DEFAULT_FIT_LIMIT_S,
         stat: int = DEFAULT_STAT_DIGITS,
@@ -174,11 +178,16 @@ class SettingsDialog(QDialog):
         self._tr = binder.tr
         self.worker: EnvironmentWorker | None = None
         self.setWindowTitle(self._tr("Settings"))
-        self.resize(640, 0)
 
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(16, 16, 16, 16)
-        layout.setSpacing(12)
+        # Two columns of cards in a scroll area: the options fit a screen, the buttons stay in view.
+        content = QWidget()
+        columns = QHBoxLayout(content)
+        columns.setContentsMargins(0, 0, 0, 0)
+        columns.setSpacing(12)
+        layout, right = QVBoxLayout(), QVBoxLayout()
+        for column in (layout, right):
+            column.setSpacing(12)
+            columns.addLayout(column, 1)
 
         language_card, language_form = section(binder, "Language")
         self.gui_input = self._combo(("English", "en"), ("Tiếng Việt", "vi"), current=gui_language)
@@ -194,10 +203,22 @@ class SettingsDialog(QDialog):
             current=mode,
         )
         self._row(appearance_form, 0, "Theme", self.theme_input)
-        self.cursor_width_input = self._combo(*((f"{size} px", str(size)) for size in CURSOR_WIDTHS),
-                                              current=str(cursor))
-        self._row(appearance_form, 1, "Cursor width", self.cursor_width_input)
         layout.addWidget(appearance_card)
+
+        display = display or TraceDisplay()
+        trace_card, trace_form = section(binder, "Trace")
+        hex_dec = ((self._tr("Hex"), "hex"), (self._tr("Dec"), "dec"))
+        self.id_format_input = self._combo(*hex_dec, current="hex" if display.id_hex else "dec")
+        self._row(trace_form, 0, "ID", self.id_format_input)
+        self.data_format_input = self._combo(*hex_dec, current="hex" if display.data_hex else "dec")
+        self._row(trace_form, 1, "Data", self.data_format_input)
+        self.values_input = self._combo((self._tr("Symbolic"), "symbolic"), (self._tr("Numeric"), "numeric"),
+                                        current="symbolic" if display.symbolic else "numeric")
+        self._row(trace_form, 2, "Signal values", self.values_input)
+        self.time_digits_input = self._combo(*((tr_digits(count), str(count)) for count in TIME_DIGITS),
+                                             current=str(time))
+        self._row(trace_form, 3, "Timestamp Decimals", self.time_digits_input)
+        layout.addWidget(trace_card)
 
         graph_card, graph_form = section(binder, "Graph")
         self.initial_window_input = self._seconds_input(initial_window)
@@ -206,12 +227,17 @@ class SettingsDialog(QDialog):
         self._row(graph_form, 1, "Fit shows at most", self.fit_limit_input)
         self.stat_digits_input = self._combo(*((str(count), str(count)) for count in STAT_DIGITS), current=str(stat))
         self._row(graph_form, 2, "Mean and Std decimals", self.stat_digits_input)
+        self.line_width_input = self._combo(*((f"{size} px", str(size)) for size in LINE_WIDTHS), current=str(line))
+        self._row(graph_form, 3, "Line Width", self.line_width_input)
+        self.cursor_width_input = self._combo(*((f"{size} px", str(size)) for size in CURSOR_WIDTHS),
+                                              current=str(cursor))
+        self._row(graph_form, 4, "Cursor width", self.cursor_width_input)
         graph_hint = binder.widget(QLabel, "A log opens on its last seconds; Fit and zooming out stop at the limit, "
                                            "so a long log never draws all at once.")
         graph_hint.setObjectName("hintLabel")
         graph_hint.setWordWrap(True)
-        graph_form.addWidget(graph_hint, 3, 0, 1, 3)
-        layout.addWidget(graph_card)
+        graph_form.addWidget(graph_hint, 5, 0, 1, 3)
+        right.addWidget(graph_card)
 
         matlab_card, matlab_form = section(binder, "MATLAB")
         self.matlab_input = QLineEdit(matlab)
@@ -239,19 +265,34 @@ class SettingsDialog(QDialog):
         check_row.addWidget(self.status_label, 1)
         check_row.addWidget(self.check_button)
         matlab_form.addLayout(check_row, 3, 0, 1, 4)
-        layout.addWidget(matlab_card)
+        right.addWidget(matlab_card)
+        layout.addStretch()
+        right.addStretch()
 
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(16, 16, 16, 16)
+        outer.setSpacing(12)
+        outer.addWidget(scrollable(content), 1)
         buttons = dialog_buttons(binder.language, QDialogButtonBox.StandardButton.Save,
                                  QDialogButtonBox.StandardButton.Cancel)
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
-        layout.addWidget(buttons)
+        outer.addWidget(buttons)
+        self._fit_to_screen(content)
 
         self.browse_button.clicked.connect(self._browse)
         self.detect_button.clicked.connect(self._detect)
         self.check_button.clicked.connect(self._check_environment)
 
     # -- construction --------------------------------------------------------------
+
+    def _fit_to_screen(self, content: QWidget) -> None:
+        """Open as large as the cards need, but never larger than the screen; the rest scrolls."""
+        wanted = content.sizeHint()
+        screen = self.screen().availableGeometry()
+        margins = 2 * 16 + 12 + 40  # dialog margins, spacing and the button row
+        self.resize(min(wanted.width() + 2 * 16 + 24, screen.width() - 80),
+                    min(wanted.height() + margins, screen.height() - 80))
 
     def _combo(self, *choices: tuple[str, str], current: str) -> NoWheelComboBox:
         combo = NoWheelComboBox(self)
@@ -283,6 +324,11 @@ class SettingsDialog(QDialog):
             "report_language": str(self.report_input.currentData()),
             "theme": str(self.theme_input.currentData()),
             "cursor_width": str(self.cursor_width_input.currentData()),
+            "line_width": str(self.line_width_input.currentData()),
+            "time_digits": str(self.time_digits_input.currentData()),
+            "id_format": str(self.id_format_input.currentData()),
+            "data_format": str(self.data_format_input.currentData()),
+            "values": str(self.values_input.currentData()),
             "matlab": self.matlab_input.text().strip(),
             "initial_window": str(self.initial_window_input.value()),
             "fit_limit": str(self.fit_limit_input.value()),
@@ -349,25 +395,32 @@ def open_settings(
     *,
     gui_language: str,
     report_language: str,
+    display: TraceDisplay,
     apply: Callable[[str, str], None],
-) -> bool:
-    """Show the dialog and store what the user saved; ``apply`` takes the languages."""
+) -> TraceDisplay | None:
+    """Show the dialog and store what the user saved; ``apply`` takes the languages.
+
+    Returns the trace display the user chose (it belongs to the workspace, so the window applies it), or
+    ``None`` when the dialog was cancelled.
+    """
     dialog = SettingsDialog(
         parent, binder, gui_language=gui_language, report_language=report_language,
         mode=theme_mode(settings), matlab=matlab_executable(settings),
-        cursor=cursor_width(settings),
+        cursor=cursor_width(settings), line=line_width(settings), time=time_digits(settings), display=display,
         initial_window=initial_window_s(settings), fit_limit=fit_limit_s(settings),
         stat=stat_digits(settings),
     )
     try:
         if dialog.exec() != QDialog.DialogCode.Accepted:
-            return False
+            return None
         values = dialog.values()
     finally:
         dialog.deleteLater()
     settings.setValue(MATLAB_KEY, values["matlab"])
     settings.setValue(THEME_KEY, values["theme"])
     settings.setValue(CURSOR_WIDTH_KEY, int(values["cursor_width"]))
+    settings.setValue(LINE_WIDTH_KEY, int(values["line_width"]))
+    settings.setValue(TIME_DIGITS_KEY, int(values["time_digits"]))
     settings.setValue(INITIAL_WINDOW_KEY, int(values["initial_window"]))
     settings.setValue(FIT_LIMIT_KEY, int(values["fit_limit"]))
     settings.setValue(STAT_DIGITS_KEY, int(values["stat_digits"]))
@@ -375,4 +428,5 @@ def open_settings(
     if application is not None:
         app_theme.configure_appearance(application, values["theme"])
     apply(values["gui_language"], values["report_language"])
-    return True
+    return TraceDisplay(id_hex=values["id_format"] == "hex", data_hex=values["data_format"] == "hex",
+                        symbolic=values["values"] == "symbolic")

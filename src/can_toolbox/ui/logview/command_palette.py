@@ -82,6 +82,11 @@ def _plain(text: str) -> str:
     return text.replace("&&", "\0").replace("&", "").replace("\0", "&")
 
 
+def menu_path(*names: str) -> str:
+    """The "where" of an item that is not in the menus, written as a menu path is."""
+    return _SEPARATOR.join(names)
+
+
 def _item_of(action: QAction, path: str, enabled: bool) -> PaletteItem:
     shortcut = action.shortcut().toString(QKeySequence.SequenceFormat.NativeText)
     hint = "    ".join(part for part in (path, shortcut) if part)

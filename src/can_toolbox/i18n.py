@@ -416,6 +416,7 @@ SHELL_VI = {
     "MAT signals and Simulink Dataset decode the cut with the DBC files assigned in the viewer.":
         "MAT signals và Simulink Dataset decode đoạn cắt bằng các file DBC đã gán trong viewer.",
     "Signal definitions": "Định nghĩa signal",
+    "Marker Actions": "Thao tác marker",
     "Column": "Cột",
     "Meaning": "Ý nghĩa",
     "Rules": "Quy tắc",
