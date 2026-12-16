@@ -2164,6 +2164,27 @@ def test_settings_apply_the_trace_and_graph_options_to_the_open_window(window, l
     assert not window.model.display.data_hex and not window.model.display.id_hex
 
 
+def test_cancelling_settings_changes_nothing(window, log_files, monkeypatch):
+    from PySide6.QtWidgets import QDialog
+
+    from can_toolbox.ui.settings_dialog import LINE_WIDTH_KEY, TIME_DIGITS_KEY, SettingsDialog
+
+    _load(window, log_files[0])
+    display, width = window.model.display, window.graph.line_width()
+
+    def change_and_cancel(dialog):
+        dialog.id_format_input.setCurrentIndex(dialog.id_format_input.findData("dec"))
+        dialog.line_width_input.setCurrentIndex(dialog.line_width_input.findData("4"))
+        dialog.time_digits_input.setCurrentIndex(dialog.time_digits_input.findData("9"))
+        return QDialog.DialogCode.Rejected
+
+    monkeypatch.setattr(SettingsDialog, "exec", change_and_cancel)
+    window.settings_action.trigger()
+    assert window.model.display == display and window.graph.line_width() == width
+    assert window.model.time_digits == 3 and window._time_digits_actions[3].isChecked()
+    assert not window._settings.contains(LINE_WIDTH_KEY) and not window._settings.contains(TIME_DIGITS_KEY)
+
+
 def _titles(menu):
     return [action.text() for action in menu.actions() if not action.isSeparator()]
 
@@ -2179,12 +2200,16 @@ def test_the_view_menu_holds_commands_and_the_options_are_in_settings(window):
     assert window.signal_browser_action.icon().isNull()  # an icon would hide the tick
 
 
-def test_signal_browser_is_ticked_like_the_other_panels(window):
+def test_signal_browser_is_ticked_like_the_other_panels(window, log_files):
     window.show()
     window.signal_browser_action.trigger()
     assert window.browser_dock.isVisible() and window.signal_browser_action.isChecked()
     window.browser_dock.close()
     assert not window.signal_browser_action.isChecked()
+    window.open_log(str(log_files[0]))
+    # A panel can be shown or hidden while a log loads, this one like the others.
+    assert window.is_busy() and window.signal_browser_action.isEnabled()
+    wait_until(lambda: not window.is_busy())
     window.hide()
 
 

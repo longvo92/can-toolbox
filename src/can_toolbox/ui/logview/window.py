@@ -1377,7 +1377,6 @@ class LogViewerWindow(QMainWindow):
         self.start_action.setEnabled(not busy)
         self.stop_action.setEnabled(online)
         self.add_dbc_action.setEnabled(not working)
-        self.signal_browser_action.setEnabled(not working)
         self._update_search_help()
         self.recent_menu.setEnabled(not busy and bool(self.recent_logs()))
         self.recent_workspaces_menu.setEnabled(not busy and bool(self._recent_workspaces.paths()))
