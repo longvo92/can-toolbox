@@ -286,9 +286,10 @@ plotted signals, markers, pins, bitrates and cursors.
   on the window brings it back; **New Workspace** (Ctrl+N) starts clean.
 - Paths are stored relative to the workspace file, so a project folder can be moved or shared.
 - When a workspace names DBC files or logs that are no longer there, a **Files not found** window lists them
-  before anything loads: **Locate…** each one, let **Find in folder…** take same-named files from a folder, or
-  **Remove** an entry. **Open** applies the choices, **Skip** opens without them. What is still missing shows as
-  **Missing files** in the status bar (click it to choose again) and as **Not found** in the Logs panel.
+  before anything loads: **Locate…** each one, or let **Find in folder…** take same-named files from a folder.
+  **Skip** (**Open** once every file is located) removes the logs you left out from the workspace; a DBC left out
+  stays listed as **Missing files** in the status bar (click it to choose again). Save the workspace to keep the
+  change.
 
 ## Export
 

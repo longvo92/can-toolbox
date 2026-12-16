@@ -149,7 +149,7 @@ def test_the_status_label_reopens_the_question_and_applies_the_answer(window, lo
     assert [entry.path for entry in window.logs] == [str(new_blf)]
 
 
-def test_the_dialog_locates_finds_in_a_folder_and_removes(app, tmp_path, monkeypatch):
+def test_the_dialog_locates_and_skip_drops_the_logs_left_without_a_file(app, tmp_path, monkeypatch):
     from can_toolbox.ui.logview.dialogs import MissingFilesDialog
     from can_toolbox.ui.widgets import TextBinder
 
@@ -159,21 +159,57 @@ def test_the_dialog_locates_finds_in_a_folder_and_removes(app, tmp_path, monkeyp
     items = [MissingFile("dbc", str(tmp_path / "gone" / "a.dbc"), 1), MissingFile("dbc", str(tmp_path / "b.dbc")),
              MissingFile("log", str(tmp_path / "gone" / "c.blf"))]
     dialog = MissingFilesDialog(None, items, TextBinder("en"), opening=True)
-    assert dialog.table.rowCount() == 3 and dialog.replacements() == []
+    assert dialog.table.rowCount() == 3 and dialog.table.columnCount() == 2
+    assert dialog.open_button.text() == "Skip"
+    # A DBC left out stays listed as missing; a log left out is dropped, with nothing else to click.
+    assert [(r.item.name, r.path) for r in dialog.replacements()] == [("c.blf", None)]
     monkeypatch.setattr(dialog, "_pick_folder", lambda: str(folder))
     dialog._find_in_folder()
-    assert [r.path for r in dialog.replacements()] == [str(folder / "deep" / "A.dbc")]
-    assert dialog.table.item(0, 3).text() == str(folder / "deep" / "A.dbc")
-    dialog.remove(1)
+    assert dialog.table.item(0, 1).text() == str(folder / "deep" / "A.dbc")
+    assert dialog.open_button.text() == "Skip"
+    dialog.locate(1, str(tmp_path / "b2.dbc"))
     dialog.locate(2, str(tmp_path / "c2.blf"))
-    result = {r.item.name: r.path for r in dialog.replacements()}
-    assert result == {"a.dbc": str(folder / "deep" / "A.dbc"), "b.dbc": None, "c.blf": str(tmp_path / "c2.blf")}
-    dialog.skip_button.click()
-    assert dialog.choice == "skip"
+    assert dialog.open_button.text() == "Open"
+    assert [r.path for r in dialog.replacements()] == [
+        str(folder / "deep" / "A.dbc"), str(tmp_path / "b2.dbc"), str(tmp_path / "c2.blf")]
+    dialog.open_button.click()
+    assert dialog.choice == "open"
     other = MissingFilesDialog(None, items, TextBinder("en"), opening=False)
-    assert other.skip_button.isHidden() and other.open_button.text() == "Apply"
+    other.locate(0, "a"), other.locate(1, "b"), other.locate(2, "c")
+    assert other.open_button.text() == "Apply"
     dialog.deleteLater()
     other.deleteLater()
+
+
+def test_skipping_a_missing_log_drops_it_and_the_window_stays_usable(window, log_files, tmp_path, monkeypatch):
+    from can_toolbox.canlog.refs import SignalRef
+
+    blf = log_files[0]
+    _load(window, blf)
+    window.plot_signal(SignalRef(-1, 0x100, "Engine", "Rpm"))
+    _settled(window)
+    path = tmp_path / "s.cantoolbox.json"
+    assert window.save_workspace(path)
+    copy = tmp_path / "copy.blf"
+    shutil.copy(blf, copy)
+    blf.unlink()
+    window.new_workspace()
+    _settled(window)
+    monkeypatch.setattr(window, "_ask_missing_files", lambda items, *, opening: [
+        Replacement(MissingFile("log", str(blf)), None)])
+    window.open_workspace(path)
+    _settled(window)
+    assert not len(window.logs) and not window.logs.missing and window.missing_button.isHidden()
+    assert str(blf) in window.info.toPlainText() and window.is_dirty()
+    # Without a log the workspace can still be worked on and saved.
+    assert window.signal_panel.isEnabled() and window.info_action.isEnabled()
+    assert window.save_workspace_action.isEnabled()
+    assert [entry.ref.signal for entry in window.signals.entries()] == ["Rpm"]
+    assert window.save_workspace(path)
+    assert load_workspace(path).sources == ()
+    window.open_log(str(copy))  # and the next log gets the workspace's signals
+    _settled(window)
+    assert [series.ref.signal for series in window.graph.series] == ["Rpm"]
 
 
 def test_a_workspace_file_is_valid_json_after_replacements(window, log_files, tmp_path, monkeypatch):

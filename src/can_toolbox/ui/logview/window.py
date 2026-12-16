@@ -1296,8 +1296,8 @@ class LogViewerWindow(QMainWindow):
         self.missing_button.setToolTip(self._tr("Click to locate the files this workspace needs.") + os.linesep + paths)
 
     def _ask_missing_files(self, items, *, opening: bool):
-        """The dialog for files that are not there: the replacements chosen (an empty list to go on without),
-        or ``None`` to stop. The tests replace this."""
+        """The dialog for files that are not there: what to do with them (see ``MissingFilesDialog``), or
+        ``None`` to stop. The tests replace this; an empty list goes on with everything still listed as missing."""
         if os.environ.get(MISSING_PROMPT_ENV, "1") == "0":
             return []
         dialog = MissingFilesDialog(self, items, self._binder, opening=opening)
@@ -1306,9 +1306,7 @@ class LogViewerWindow(QMainWindow):
             choice, replacements = dialog.choice, dialog.replacements()
         finally:
             dialog.deleteLater()
-        if choice == "cancel":
-            return None
-        return replacements if choice == "open" else []
+        return replacements if choice == "open" else None
 
     def resolve_missing_files(self) -> None:
         """Offer to locate the DBC files and logs that are missing now and apply the answer to the open window."""
@@ -1332,6 +1330,7 @@ class LogViewerWindow(QMainWindow):
                 self.logs.forget_missing([item.path])
             elif (missing := self.logs.find_missing(item.path)) is not None:
                 located.append((missing, replacement.path))
+        self.report_removed_logs(replacements)
         if dbc_changed:
             self.apply_databases()
         if located:
@@ -1351,15 +1350,18 @@ class LogViewerWindow(QMainWindow):
         self.export_action.setEnabled(loaded and not busy)
         self.new_workspace_action.setEnabled(not busy)
         self.open_workspace_action.setEnabled(not busy)
-        self.save_workspace_action.setEnabled(loaded and not busy)
+        # Without a log (none found, or none opened yet) the workspace is still worked on: its signal list, DBCs
+        # and settings are edited and saved.
+        self.save_workspace_action.setEnabled(not busy)
         # While a measurement runs the search, the signal list and the graph stay usable: they act on the capture.
         self.filters.set_controls_enabled(loaded and not working)
         self.signal_browser.set_controls_enabled(loaded and not working)
         for action in self.graph_actions:
             action.setEnabled(loaded and not working)
-        self.signal_panel.setEnabled(loaded and not working)
-        for action in (self.statistics_action, self.info_action, self.signal_search_action,
-                       self.go_to_time_action, self.default_all_y_action):
+        self.signal_panel.setEnabled(not working)
+        self.info_action.setEnabled(not working)
+        for action in (self.statistics_action, self.signal_search_action, self.go_to_time_action,
+                       self.default_all_y_action):
             action.setEnabled(loaded and not working)
         self.start_action.setEnabled(not busy)
         self.stop_action.setEnabled(online)
@@ -2511,6 +2513,14 @@ class LogViewerWindow(QMainWindow):
 
     def is_dirty(self) -> bool:
         return self.workspace_control.is_dirty()
+
+    def report_removed_logs(self, replacements) -> None:
+        """Say which logs that were not found are no longer part of the workspace."""
+        gone = [item.item.path for item in replacements if item.item.kind == "log" and item.path is None]
+        if gone:
+            note = self._tr("Not found, removed from the workspace: {paths}", paths=", ".join(gone))
+            self._add_session_note(f"[!] {note}")
+            self._set_status("Not found, removed from the workspace: {paths}", paths=", ".join(gone))
 
     def confirm_discard_workspace(self) -> bool:
         return self.workspace_control.confirm_discard()

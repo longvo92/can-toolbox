@@ -10,6 +10,16 @@ for the procedure.
 
 ## [Unreleased]
 
+### Changed
+
+- **A simpler Files not found window.** **Skip** now removes the logs you did not locate from the workspace, so
+  there is no separate Remove step; a DBC left out stays listed as missing.
+
+### Fixed
+
+- **Working without a log.** A workspace whose logs are gone, or a session with no log yet, keeps the signal list
+  and Log Info usable and can be saved.
+
 ## [2.13.1] - 2026-12-16
 
 ### Fixed

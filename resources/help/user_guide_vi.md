@@ -282,9 +282,9 @@ marker, frame ghim, bitrate và cursor.
   sổ, nạp lại; **Workspace mới** (Ctrl+N) bắt đầu lại từ đầu.
 - Đường dẫn lưu tương đối so với file workspace, nên thư mục dự án có thể di chuyển hoặc chia sẻ.
 - Khi workspace nhắc tới file DBC hoặc log không còn ở chỗ cũ, cửa sổ **Không tìm thấy file** liệt kê chúng trước
-  khi nạp gì: **Chỉ đến file…** cho từng file, để **Tìm trong thư mục…** lấy các file cùng tên từ một thư mục, hoặc
-  **Xóa** một mục. **Mở** áp dụng lựa chọn, **Bỏ qua** mở mà không thay. File còn thiếu hiện là **Thiếu file** ở
-  thanh trạng thái (bấm để chọn lại) và là **Không tìm thấy** ở panel Danh sách log.
+  khi nạp gì: **Chỉ đến file…** cho từng file, hoặc để **Tìm trong thư mục…** lấy các file cùng tên từ một thư mục.
+  **Bỏ qua** (thành **Mở** khi đã chỉ đủ file) xóa khỏi workspace các log bạn không chọn file; DBC không chọn vẫn
+  nằm ở **Thiếu file** trên thanh trạng thái (bấm để chọn lại). Lưu workspace để giữ thay đổi.
 
 ## Export
 
