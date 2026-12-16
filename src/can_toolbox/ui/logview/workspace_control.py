@@ -177,14 +177,19 @@ class WorkspaceController:
             buttons.Save,
         )
 
+    def _has_content(self) -> bool:
+        """Signals or markers made by the user: they outlive the log they were made on."""
+        return bool(self.window.markers.user()) or any(
+            page.signals.groups or page.signals.entries() for page in self.window.pages.pages)
+
     def confirm_discard(self) -> bool:
         """Ask what to do with unsaved changes before they are replaced; ``False`` means stop.
 
-        Nothing is asked for a clean workspace, or for an empty session that has no file.
+        Nothing is asked for a clean workspace, or for a session with no file, no log and nothing built in it.
         """
         if os.environ.get(SAVE_PROMPT_ENV, "1") == "0":
             return True
-        if self.path is None and self.window.view is None:
+        if self.path is None and self.window.view is None and not self._has_content():
             return True
         if self.pending is not None:
             return True  # a workspace is still loading: the window holds a half-built state, not worth saving

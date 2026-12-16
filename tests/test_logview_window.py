@@ -1936,6 +1936,19 @@ def test_an_empty_window_without_a_file_never_asks(window, ask):
     assert window.new_workspace() and ask.asked == 0
 
 
+def test_a_signal_list_left_after_closing_the_log_is_not_dropped_without_asking(window, log_files, ask):
+    from PySide6.QtWidgets import QMessageBox
+
+    _fill_workspace(window, log_files)
+    window.close_logs(list(window.logs))
+    wait_until(lambda: not window.is_busy())
+    assert window.view is None and len(window.signals) == 1
+    before = ask.asked
+    assert not window.new_workspace() and ask.asked == before + 1 and len(window.signals) == 1  # cancelled
+    ask.answer = QMessageBox.StandardButton.Discard
+    assert window.new_workspace() and not len(window.signals)
+
+
 def test_opening_a_workspace_asks_before_replacing_unsaved_changes(window, log_files, ask, tmp_path):
     from PySide6.QtWidgets import QMessageBox
 
