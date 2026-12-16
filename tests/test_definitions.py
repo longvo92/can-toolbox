@@ -388,3 +388,21 @@ def test_an_excel_error_in_a_cell_is_refused_not_read_as_blank(tmp_path, error):
     ]})
     with pytest.raises(ConfigError, match=r"\[Inputs\]:3: .*CAN Signal"):
         load_definitions(path)
+
+
+@pytest.mark.parametrize(("value", "kept"), [
+    ("", True), ("TRUE", True), ("yes", True), ("1", True),
+    ("FALSE", False), ("No", False), ("0", False),
+])
+def test_enabled_reads_the_usual_words(tmp_path, value, kept):
+    path = tmp_path / "defs.csv"
+    path.write_text(f"Side,Interface,Data Element,Enabled\ninput,Bus,A,\ninput,Bus,B,{value}\n", encoding="utf-8")
+    assert [element.name for element in load_definitions(path).interfaces[0].elements] == ["A", "B"][:1 + kept]
+
+
+@pytest.mark.parametrize("value", ["OFF", "FLASE", "N"])
+def test_another_word_in_enabled_is_refused(tmp_path, value):
+    path = tmp_path / "defs.csv"
+    path.write_text(f"Side,Interface,Data Element,Enabled\ninput,Bus,A,{value}\n", encoding="utf-8")
+    with pytest.raises(ConfigError, match="defs.csv:2: Enabled must be TRUE or FALSE"):
+        load_definitions(path)

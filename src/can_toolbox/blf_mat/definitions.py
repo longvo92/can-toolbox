@@ -146,8 +146,14 @@ def safe_name(name: str, used: set[str]) -> str:
     return result
 
 
-def is_disabled(value: Any) -> bool:
-    return value is False or str(value).strip().casefold() in {"false", "0", "no"}
+def _is_enabled(value: Any, where: str) -> bool:
+    """TRUE/FALSE, 1/0, yes/no or blank; anything else is refused, so a typo cannot switch an element on."""
+    text = _text(value).casefold()
+    if text in ("", "true", "1", "yes"):
+        return True
+    if text in ("false", "0", "no"):
+        return False
+    raise ConfigError(f"{where}: Enabled must be TRUE or FALSE, got {value!r}.")
 
 
 class Builder:
@@ -166,7 +172,7 @@ class Builder:
         interface = _text(interface)
         # The blank entry a written file offers for a side it has nothing for.
         blank = not interface and all(raw.get(key) in (None, "", {}) for key in _FILLED_KEYS)
-        if blank or is_disabled(raw.get("enabled", True)):
+        if blank or not _is_enabled(raw.get("enabled", True), where):
             return
         name = _text(raw.get("element"))
         for label, value in (("interface name", interface), ("element name", name)):
