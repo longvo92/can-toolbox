@@ -375,3 +375,16 @@ def test_the_shipped_examples_load_and_agree():
               for suffix in (".yaml", ".csv", ".txt")]
     assert loaded[0].interfaces == loaded[1].interfaces == loaded[2].interfaces
     assert {interface.side for interface in loaded[0].interfaces} == {"input", "output"}
+
+
+@pytest.mark.parametrize("error", ["#N/A", "#REF!", "#NAME?", "#VALUE!"])
+def test_an_excel_error_in_a_cell_is_refused_not_read_as_blank(tmp_path, error):
+    from tests.workbooks import write_workbook
+
+    path = write_workbook(tmp_path / "defs.xlsx", {"Inputs": [
+        ["Interface", "Data Element", "CAN Signal", "Notes"],
+        ["Bus", "A", "S", "#N/A"],  # a column that is not read may hold anything
+        ["Bus", "B", error, ""],
+    ]})
+    with pytest.raises(ConfigError, match=r"\[Inputs\]:3: .*CAN Signal"):
+        load_definitions(path)

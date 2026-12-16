@@ -121,6 +121,20 @@ def test_an_element_without_a_source_holds_the_default(sample):
     assert found["Flag"]["Data"].tolist() == [0, 0] and found["Count"]["Data"].tolist() == [0, 0]
 
 
+def test_the_added_zero_and_the_default_are_not_transformed(sample):
+    """The notes promise a 0 at t = 0 and 0 for a signal without frames, whatever the element transforms."""
+    (sample["dbc"] / "quiet.dbc").write_text(
+        'VERSION ""\nNS_ :\nBS_:\nBU_: ECU\nBO_ 512 Quiet: 1 ECU\n SG_ Silent : 0|8@1+ (1,0) [0|255] "" ECU\n',
+        encoding="ascii",
+    )
+    path = definitions_of(sample, "      - {element: Offset, can_signal: SpeedCAN, value_map: '0=1', formula: x+40}\n"
+                                  "      - {element: Quiet, can_signal: Silent, value_map: '0=1', formula: 100/x}\n")
+    export(sample, definitions=path)
+    found = scenario(sample, "sample.mat")["Bus"]
+    assert found["Offset"]["Data"].tolist() == [0, 50, 70]
+    assert found["Quiet"]["Data"].tolist() == [0, 0]
+
+
 # -- Dataset (MATLAB mocked) -------------------------------------------------------------
 
 

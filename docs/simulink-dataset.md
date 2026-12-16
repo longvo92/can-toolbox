@@ -62,10 +62,10 @@ bus.VehicleSpeed.Data(1:3)
 - Each `timeseries` uses **zero-order hold** interpolation, which matches a signal that keeps its
   value until the next frame.
 - With a definitions file, an **input** element whose first sample is after 0 s gets a sample of 0 at t = 0, so
-  the model has a defined value from the start. The Value Map and formula act on that 0 too. Outputs keep their
-  samples as logged.
+  the model has a defined value from the start. The Value Map and formula apply to the logged samples only, not
+  to that 0. Outputs get no added sample.
 - An element that has no CAN signal, or whose signal never appears in the cut, is not left out:
-  it holds a default (0, or `false`) for the whole duration, again before the Value Map and formula. The export
+  it holds a default (0, or `false`) for the whole duration, untouched by the Value Map and formula. The export
   log gives counts, such as `warnings: no_mapping=3`, for `no_mapping`, `not_in_dbc` and `no_blf_samples`.
 - A CAN Signal or Message no assigned DBC has is listed before the export. If you continue, the element holds a
   plain 0 and the log names it.

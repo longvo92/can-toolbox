@@ -24,6 +24,8 @@ for the procedure.
   inputs. Files written for earlier releases are refused: start again from **Export example…**. A
   `signal_mapping.*` file beside the app is no longer read.
 - **MAT signals and Simulink Dataset need a DBC.** Use **MAT frames** for raw frames.
+- The 0 added to an input at t = 0, and the 0 of a signal without frames, are no longer changed by the Value Map
+  or Formula.
 - The definitions file is stored in the workspace.
 - A new application icon.
 

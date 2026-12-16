@@ -418,10 +418,6 @@ def build_mat_scenario(
                         t = np.asarray(info.get("time", []), dtype=np.float64)
                         y = np.asarray(info.get("data", []), dtype=np.float64)
 
-                if prepend_zero and t.size > 0 and y.size > 0 and float(t[0]) > INPUT_ZERO_TIME_EPS:
-                    t = np.insert(t, 0, 0.0)
-                    y = np.insert(y, 0, 0.0)
-
                 if y.size == 0:
                     default = safe_default_value(element.dtype)
                     t = np.asarray([0.0, end], dtype=np.float64)
@@ -429,15 +425,17 @@ def build_mat_scenario(
                     stats.defaulted += 1
                 else:
                     stats.decoded += 1
-
-                # A name the DBCs do not have holds the datatype default: nothing is transformed.
-                if status == "NOT_IN_DBC":
-                    log(f"  [WARN] {target_name}: its CAN Signal or Message is not in the DBC files; it holds 0.")
-                else:
+                    # Only decoded samples are transformed: the default and the 0 at t = 0 stay 0.
                     if element.value_map:
                         y = apply_value_map(y, dict(element.value_map), target_name)
                     if element.formula:
                         y = apply_signal_formula(y, element.formula, target_name)
+                    if prepend_zero and t.size > 0 and float(t[0]) > INPUT_ZERO_TIME_EPS:
+                        t = np.insert(t, 0, 0.0)
+                        y = np.insert(np.asarray(y, dtype=np.float64), 0, 0.0)
+
+                if status == "NOT_IN_DBC":
+                    log(f"  [WARN] {target_name}: its CAN Signal or Message is not in the DBC files; it holds 0.")
 
             # Keep the leaf intentionally simple and MATLAB-readable.
             values[element.name] = {

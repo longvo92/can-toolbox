@@ -41,8 +41,8 @@ COLUMNS = (
 SIDE_COLUMN = ("Side", "side")
 _WIDTHS = (22, 24, 26, 22, 12, 14, 22, 12, 10)
 EXCEL_MAX_ROWS = 1_048_576
-# Cell texts an Excel formula error leaves behind: blank.
-_BLANK = frozenset({"", "#N/A", "#NA"})
+# What a failed Excel formula leaves in a cell. Read as blank it would turn a signal into a silent 0.
+_EXCEL_ERRORS = frozenset({"#N/A", "#NA", "#NAME?", "#REF!", "#VALUE!", "#DIV/0!", "#NUM!", "#NULL!"})
 
 
 def cell(value: Any) -> str:
@@ -51,8 +51,7 @@ def cell(value: Any) -> str:
         return ""
     if isinstance(value, float) and math.isfinite(value) and value.is_integer():
         value = int(value)
-    text = str(value).strip()
-    return "" if text in _BLANK else text
+    return str(value).strip()
 
 
 def _add_rows(builder: Builder, rows: list[list[Any]], side: str, where: str) -> None:
@@ -76,6 +75,9 @@ def _add_rows(builder: Builder, rows: list[list[Any]], side: str, where: str) ->
         if not any(values.values()):
             continue
         place = f"{where}:{number}"
+        for title, key in expected:
+            if values.get(key, "").upper() in _EXCEL_ERRORS:
+                raise ConfigError(f"{place}: the column '{title}' holds the Excel error {values[key]}; fix the cell.")
         row_side = side or SHEETS.get(values["side"].title(), values["side"].lower())
         if row_side not in ("input", "output"):
             raise ConfigError(f"{place}: Side must be 'input' or 'output', got {values['side']!r}.")
