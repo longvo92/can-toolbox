@@ -42,7 +42,7 @@ jobs:
       matrix:
         python-version: ["3.11", "3.13"]
     runs-on: windows-latest
-    timeout-minutes: 45  # the Qt suite takes 25-35 minutes on the Windows runners
+    timeout-minutes: 30
     env:
       QT_QPA_PLATFORM: offscreen
     steps:

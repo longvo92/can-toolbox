@@ -10,34 +10,33 @@ for the procedure.
 
 ## [Unreleased]
 
+## [2.13.0] - 2026-12-16
+
 ### Changed
 
-- **A calmer, minimal look** in light and dark: one background for menus, toolbar, tabs and panel titles, fewer lines, compact rows, numbers aligned to the right, and one fixed-width font for the trace and the number columns.
+- **A calmer, minimal look** in light and dark: one background for menus, tabs and panel titles, fewer lines, compact rows, numbers aligned to the right, and one fixed-width font for the trace and the number columns.
 - **The icon toolbar and the Start button are gone.** Open Log, Add DBC, Signal Browser and Export are in the menus (File, View, Tools); Start and Stop Measurement are in Measurement (F9, Esc).
-- **The graph's buttons hide behind » earlier**, so the cursor times stay beside them instead of dropping under them.
 - **The trace draws about five times faster.**
 - **The signal list keeps names and values readable**: the name takes the free width; in a narrow list Min and Max are hidden before the name is shortened, and a number is never cut. A name column width you drag still wins.
 - **A low graph lane writes its signal name beside its axis** instead of cut off; lane lines and grid are quieter.
-- **A narrow graph** shows the cursor times under its toolbar, and the button to the hidden tools is easy to see.
+- **A narrow graph** keeps the cursor times beside its buttons, with the buttons that do not fit behind »; the button to them is easy to see.
 - **Line Width and Timestamp Decimals moved to the View menu** and apply at once; Settings no longer lists them. Timestamps show **3 decimals** by default (was 6), and the cursor times beside the graph follow the same choice.
 - **Cursor and 2 Cursors replace Cursor 1 and Cursor 2.** They exclude each other: turning one on shows its lines and turns the other off, turning the lit one off leaves no cursor (Ctrl+. and Ctrl+, do the same). Cursor 2 alone no longer exists.
 - **Copy and Save Image add the cursor times**: with Cursor on the picture says t1, with 2 Cursors t1, t2 and Δt, with the Timestamp Decimals you chose. With no cursor the picture is as before.
 - **The main window is the Trace and Graphics.** Logs, DBC Files, Markers, Statistics, Log Info and the Signal Browser open from the **View** menu as windows of their own (drag one into the main window to dock it). The Trace is docked on the left of the main window; drag it out to get a window. Saved window layouts reset once.
-- **Log Info opens after every load** as a small window in the middle of the window that never takes the focus; close it with its x and open it again from **View → Log Info**.
+- **Log Info opens after every load** as a small window in the middle of the main window that never takes the focus; close it with its x and open it again from **View → Log Info**.
 - **A search field in the middle of the menu bar** opens the command list right under it (click it, or press Ctrl+K), instead of a popup over the window. The **Detail View** is now a button at the end of the Trace's filter row, and its panel opens inside the Trace.
 - **Add to Graph on a message adds all its signals.**
 - **A load shows its real progress**: the bar follows the file from its first block (small logs moved only at the very end before) and then sorting and the DBCs; work that cannot say how far it is shows a busy bar.
-- **The command search no longer cuts its text** when it opens.
-- **Command Palette and New Graphics left the View menu**: the search field and the + after the last Graphics tab are always on screen, and Ctrl+K and Ctrl+T still work.
+- **New Graphics left the View menu**: the + after the last Graphics tab is always on screen, and Ctrl+T still works.
 - **One Export in the Tools menu**: Export Selection left the menu; right-click the selected frames in the trace → **Export Selection…** opens the same Export window for them.
-- **Panels open in the middle of the window**, whether from the View menu or floated with their button, instead of near the top.
+- **Panels open in the middle of the main window**, whether from the View menu or floated with their button.
 - **Moving a signal in the list no longer folds every group**, and a group you closed stays closed when the list changes.
 - **Mean and Std round to a setting**: **Settings → Graph → Mean and Std decimals** (0 to 9, 3 by default; they showed six significant digits before).
 - **The User Guide has pictures** (English and Vietnamese) and is shorter: tables and short steps in place of long paragraphs, and every changed screen described.
 - **A compact About window** with the app icon, the version and links, and a line with the Python, Qt and Windows versions you can copy into a bug report.
 - **Hovering a marker shows the signal values at its time**: on the flag, a tooltip with every plotted signal; resting on its line inside a lane, a label with the marker's name and that lane's values, as a cursor does.
 - **The cursor times stay on one line and stay put**: t1, t2 and Δt no longer wrap or change the row while a cursor moves, so dragging t1 is smooth.
-- **The main toolbar can always be brought back**: **View → Main Toolbar** switches it on again, even with every window hidden.
 - **The online measurement stays responsive with many signals and messages.** Redrawing the graph and the Statistics tables costs much less, and when a screen is slow to draw, the display updates less often instead of lagging behind clicks. No frame is lost.
 
 ### Added

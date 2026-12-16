@@ -157,8 +157,9 @@ def stage_logview(workdir: Path) -> None:
     print(f"logview/csv+trc: {len(reopened.frames)} and {len(trace.frames)} frames reopened")
 
 
-def stage_gui(_workdir: Path) -> None:
+def stage_gui(workdir: Path) -> None:
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PySide6.QtCore import QSettings
     from PySide6.QtWidgets import QApplication
 
     from can_toolbox.ui.app import configure_appearance
@@ -166,7 +167,9 @@ def stage_gui(_workdir: Path) -> None:
 
     app = QApplication.instance() or QApplication([])
     configure_appearance(app)
-    window = MainWindow()
+    # Its own settings: the layout this checks is the first-run one, and the user's saved one stays untouched.
+    window = MainWindow(QSettings(str(workdir / "smoke.ini"), QSettings.Format.IniFormat),
+                        legacy=QSettings(str(workdir / "legacy.ini"), QSettings.Format.IniFormat))
     try:
         docks = [window.logs_dock, window.dbc_dock, *window.panel_docks]
         titles = [dock.windowTitle() for dock in docks]
