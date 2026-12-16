@@ -346,25 +346,24 @@ def test_export_dialog_validates_the_range_formats_and_name(window, log_files, t
         with pytest.raises(ValueError, match="at least one output format"):
             dialog.build()
         dialog.format_inputs["signals"].setChecked(True)
-        with pytest.raises(ValueError, match="need a DBC"):
+        with pytest.raises(ValueError, match="assigned in the viewer"):
             dialog.build()
-        dialog.config_input.setText(str(tmp_path / "missing.yaml"))
+        dialog.definitions_input.setText(str(tmp_path / "missing.yaml"))
         with pytest.raises(ValueError, match="does not exist"):
             dialog.build()
     finally:
         dialog.deleteLater()
 
 
-def test_export_dialog_warns_until_definitions_are_given(window, log_files, tmp_path):
+def test_signal_formats_need_an_assigned_dbc(window, log_files, tmp_path):
     _load(window, log_files[0])
     dialog = _dialog(window, tmp_path)
     try:
         assert dialog.export_button.isEnabled() and not dialog.error_label.text()
         dialog.format_inputs["dataset"].setChecked(True)
-        assert "need a DBC" in dialog.error_label.text()
-        dialog.config_input.setText(str(tmp_path / "mapping.yaml"))
-        assert not dialog.error_label.text()
-        assert dialog.upgrade_button.isEnabled()
+        assert "assigned in the viewer" in dialog.error_label.text() and not dialog.export_button.isEnabled()
+        dialog.format_inputs["dataset"].setChecked(False)
+        assert dialog.export_button.isEnabled() and not dialog.error_label.text()
         for box in dialog.format_inputs.values():
             box.setChecked(False)
         assert not dialog.export_button.isEnabled()
@@ -416,31 +415,116 @@ def test_export_can_be_cancelled(window, log_files, tmp_path):
     assert not list(tmp_path.glob("cancel*.tmp"))
 
 
-def test_excel_template_and_upgraded_config_are_written(window, log_files, tmp_path, monkeypatch):
+def test_export_example_writes_the_assigned_dbcs_and_fills_the_field(window, log_files, tmp_path, monkeypatch):
     from PySide6.QtWidgets import QFileDialog
 
-    from can_toolbox.blf_mat.config import load_config
+    from can_toolbox.blf_mat.definitions import load_definitions
+
+    _load(window, log_files[0])
+    dialog = _dialog(window, tmp_path, dbc_paths=((log_files[1], 0),), use_definitions=False)
+    try:
+        assert not dialog.definitions_input.isEnabled() and not dialog.browse_button.isEnabled()
+        # The suffix of the chosen kind is added to a name typed without one.
+        monkeypatch.setattr(QFileDialog, "getSaveFileName",
+                            lambda *args, **kwargs: (str(tmp_path / "mine"), "CSV (*.csv)"))
+        dialog.example_button.click()
+        written = tmp_path / "mine.csv"
+        assert dialog.definitions_input.text() == str(written) and dialog.use_input.isChecked()
+        assert dialog.definitions_input.isEnabled()
+        interfaces = load_definitions(written).interfaces
+        assert "Engine" in [interface.name for interface in interfaces]
+    finally:
+        dialog.deleteLater()
+
+
+def test_unknown_names_are_asked_about_before_the_export(window, log_files, tmp_path, monkeypatch):
+    from can_toolbox.ui.logview.export_dialog import ExportDialog
+
+    _load(window, log_files[0])
+    definitions = tmp_path / "defs.csv"
+    definitions.write_text("Side,Interface,Data Element,CAN Signal\noutput,Bus,Typo,NoSuch\n", encoding="utf-8")
+    dialog = _dialog(window, tmp_path, dbc_paths=((log_files[1], 0),), definitions=str(definitions))
+    asked = []
+    try:
+        for key, box in dialog.format_inputs.items():
+            box.setChecked(key == "signals")
+        monkeypatch.setattr(ExportDialog, "_ask_unknown", lambda _self, check: asked.append(check) and False)
+        dialog._accept()
+        assert [item.element for item in asked[0].unknown] == ["Typo"]
+        assert dialog.job is None and dialog.error_label.text() == "Nothing was exported."
+        monkeypatch.setattr(ExportDialog, "_ask_unknown", lambda _self, check: True)
+        dialog._accept()
+        assert dialog.job.accept_unknown and dialog.job.definitions == definitions
+    finally:
+        dialog.deleteLater()
+
+
+def test_the_unknown_names_box_lists_them_and_defaults_to_cancel(window, log_files, tmp_path, monkeypatch):
+    from PySide6.QtWidgets import QMessageBox
+
+    from can_toolbox.blf_mat.definition_dbc import DefinitionCheck, UnknownReference
 
     _load(window, log_files[0])
     dialog = _dialog(window, tmp_path)
-    try:
-        template = tmp_path / "mapping_template.xlsx"
-        monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *args, **kwargs: (str(template), ""))
-        dialog.template_button.click()
-        assert template.is_file() and dialog.excel_input.text() == str(template)
+    seen = []
 
-        legacy = tmp_path / "legacy.yaml"
-        legacy.write_text(
-            "input_forces:\n- {interface: Inputs, element: Enable, value: 1}\n", encoding="utf-8"
-        )
-        dialog.config_input.setText(str(legacy))
-        upgraded = tmp_path / "legacy_v2.yaml"
-        monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *args, **kwargs: (str(upgraded), ""))
-        dialog.upgrade_button.click()
-        assert load_config(upgraded).version == 2
-        assert dialog.config_input.text() == str(upgraded)
+    def run(box):
+        seen.append((box.text(), box.informativeText(), box.defaultButton().text()))
+        return 0
+
+    monkeypatch.setattr(QMessageBox, "exec", run)
+    try:
+        check = DefinitionCheck((UnknownReference("output", "Bus", "Typo", "NoSuch", "", "signal"),), ("bad.dbc",))
+        assert dialog._ask_unknown(check) is False
+        text, listed, default = seen[0]
+        assert "1" in text and "Bus.Typo" in listed and "NoSuch" in listed and "bad.dbc" in listed
+        assert default == "Cancel"
     finally:
         dialog.deleteLater()
+
+
+def test_a_definitions_file_that_cannot_be_read_stops_in_the_dialog(window, log_files, tmp_path):
+    _load(window, log_files[0])
+    definitions = tmp_path / "defs.csv"
+    definitions.write_text("Interface,Data Element\nBus,A\n", encoding="utf-8")
+    dialog = _dialog(window, tmp_path, dbc_paths=((log_files[1], 0),), definitions=str(definitions))
+    try:
+        dialog.format_inputs["signals"].setChecked(True)
+        dialog._accept()
+        assert dialog.job is None and "Side" in dialog.error_label.text()
+        dialog.use_input.setChecked(False)  # DBC names only: the file is kept and not read
+        dialog._accept()
+        assert dialog.job.definitions == definitions and not dialog.job.use_definitions
+    finally:
+        dialog.deleteLater()
+
+
+def test_the_definitions_file_is_kept_in_the_window_and_the_workspace(window, log_files, tmp_path, monkeypatch):
+    from can_toolbox.ui.logview.export_dialog import ExportDialog
+
+    _load(window, log_files[0])
+    definitions = tmp_path / "defs.csv"
+    definitions.write_text("Side,Interface,Data Element\ninput,Bus,A\n", encoding="utf-8")
+
+    from PySide6.QtWidgets import QDialog
+
+    def export_with_definitions(dialog):
+        dialog.definitions_input.setText(str(definitions))
+        dialog._accept()
+        return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(ExportDialog, "exec", export_with_definitions)
+    monkeypatch.setattr(type(window), "start_export", lambda *args: None)
+    window.export_log(window.logs.current)
+    assert window.export_definitions == str(definitions) and window.export_use_definitions
+    target = tmp_path / "run.cantoolbox.json"
+    window.export_use_definitions = False
+    assert window.workspace_control.save(target)
+    assert window.workspace_control.new()
+    assert window.export_definitions == "" and window.export_use_definitions
+    window.workspace_control.open(target)
+    wait_until(lambda: not window.is_busy())
+    assert window.export_definitions == str(definitions) and not window.export_use_definitions
 
 
 def test_workspace_restores_log_dbcs_trace_settings_and_plots(app, window, legacy, log_files, tmp_path):
@@ -697,28 +781,6 @@ def test_a_workspace_cannot_be_saved_while_a_log_is_loading(window, log_files):
     assert window.is_busy() and not window.save_workspace_action.isEnabled()
     # The action comes back with the rest of the controls, once the load reports in.
     wait_until(lambda: not window.is_busy() and window.save_workspace_action.isEnabled())
-
-
-def test_a_mapping_file_beside_the_app_counts_as_definitions(window, log_files, tmp_path, monkeypatch):
-    """The engine falls back to signal_mapping.* beside the app, so the dialog must too."""
-    from can_toolbox.blf_mat import options as blf_options
-
-    _load(window, log_files[0])
-    beside = tmp_path / "app"
-    beside.mkdir()
-    (beside / "signal_mapping.yaml").write_text(
-        "input_forces:\n- {interface: Inputs, element: Enable, value: 1}\n", encoding="utf-8"
-    )
-    monkeypatch.setattr(blf_options, "application_directory", lambda: beside)
-    dialog = _dialog(window, tmp_path)
-    try:
-        dialog.format_inputs["signals"].setChecked(True)
-        assert not dialog.error_label.text()
-        job = dialog.build()
-        assert "signals" in job.formats and job.config_path is None
-        assert str(beside) in dialog.config_input.placeholderText()
-    finally:
-        dialog.deleteLater()
 
 
 def test_file_menu_lists_recent_logs_and_drops_missing_ones(window, log_files, tmp_path):

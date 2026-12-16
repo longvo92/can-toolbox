@@ -37,6 +37,15 @@ class MissingFilesTests(unittest.TestCase):
             reference=_key(self.gone_log),
         )
 
+    def test_a_missing_definitions_file_is_listed_after_the_logs_and_can_be_replaced(self) -> None:
+        workspace = Workspace(export_definitions=str(self.root / "gone.csv"))
+        item = MissingFile("definitions", str(self.root / "gone.csv"))
+        self.assertEqual(find_missing(workspace), (item,))
+        self.assertEqual(find_missing(dataclasses.replace(workspace, export_use_definitions=False)), ())
+        replaced = apply_replacements(workspace, [Replacement(item, str(self.root / "new.csv"))])
+        self.assertEqual(replaced.export_definitions, str(self.root / "new.csv"))
+        self.assertEqual(apply_replacements(workspace, [Replacement(item, None)]).export_definitions, "")
+
     def test_finds_exactly_the_files_that_are_not_there_in_workspace_order(self):
         self.assertEqual(find_missing(self.workspace),
                          (MissingFile("dbc", self.gone_dbc, 2), MissingFile("log", self.gone_log)))

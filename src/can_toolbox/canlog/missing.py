@@ -1,6 +1,6 @@
 """Files a workspace names that are no longer there: find them, and swap or drop them (Qt-free).
 
-A workspace stores the DBC files and logs of a measurement by path. When it is opened on another
+A workspace stores the DBC files, logs and signal definitions of a measurement by path. When it is opened on another
 machine, or after files moved, some paths lead nowhere. :func:`find_missing` lists them,
 :func:`match_by_name` proposes replacements from a folder the user picked, and
 :func:`apply_replacements` returns the workspace with the chosen files in place of the missing ones.
@@ -18,12 +18,12 @@ from typing import Literal
 from can_toolbox.canlog.paths import path_key
 from can_toolbox.canlog.workspace import SourceEntry, Workspace
 
-Kind = Literal["dbc", "log"]
+Kind = Literal["dbc", "log", "definitions"]
 
 
 @dataclass(frozen=True)
 class MissingFile:
-    """A DBC or a log of a workspace whose file is not there. ``channel`` is a DBC's scope (0: every channel)."""
+    """A DBC, a log or the definitions file of a workspace whose file is not there. ``channel`` is a DBC's scope (0: every channel)."""
 
     kind: Kind
     path: str
@@ -43,9 +43,12 @@ class Replacement:
 
 
 def find_missing(workspace: Workspace) -> tuple[MissingFile, ...]:
-    """The DBCs, then the logs, of ``workspace`` that are not files, each in workspace order."""
+    """The DBCs, the logs, then the definitions file (while it is used) of ``workspace`` that are not files."""
     items = [MissingFile("dbc", path, int(channel)) for path, channel in workspace.dbcs if not Path(path).is_file()]
     items += [MissingFile("log", source.path) for source in workspace.sources if not Path(source.path).is_file()]
+    definitions = workspace.export_definitions
+    if definitions and workspace.export_use_definitions is not False and not Path(definitions).is_file():
+        items.append(MissingFile("definitions", definitions))
     return tuple(items)
 
 
@@ -94,8 +97,13 @@ def apply_replacements(workspace: Workspace, replacements: Iterable[Replacement]
         moved[path_key(source.path)] = target
         if target is not None:
             sources.append(dataclasses.replace(source, path=target))
+    definitions = workspace.export_definitions
+    key = ("definitions", definitions, 0)
+    if key in chosen:
+        definitions = "" if chosen[key] is None else str(Path(chosen[key]))
     return dataclasses.replace(
         workspace,
+        export_definitions=definitions,
         dbcs=tuple(dbcs),
         sources=tuple(sources),
         pins=tuple(_follow(pin, moved) for pin in workspace.pins if not _dropped(pin, moved)),

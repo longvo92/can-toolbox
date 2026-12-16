@@ -562,3 +562,27 @@ def test_a_flat_graph_of_format_7_opens_as_one_page(tmp_path):
     }), encoding="utf-8")
     loaded = load_workspace(path)
     assert len(loaded.graphics) == 1 and loaded.graphics[0].plot_mode and len(loaded.graphics[0].signals) == 1
+
+
+def test_the_definitions_file_and_its_switch_are_stored_beside_the_workspace(tmp_path):
+    target = tmp_path / "project" / "run.cantoolbox.json"
+    target.parent.mkdir()
+    definitions = tmp_path / "project" / "signals.csv"
+    save_workspace(target, Workspace(export_definitions=str(definitions), export_use_definitions=False))
+    raw = json.loads(target.read_text(encoding="utf-8"))
+    assert raw["version"] == 9 and raw["export"] == {"definitions": "signals.csv", "use_definitions": False}
+    loaded = load_workspace(target)
+    assert loaded.export_definitions == str(definitions) and loaded.export_use_definitions is False
+    save_workspace(target, Workspace())
+    assert "export" not in json.loads(target.read_text(encoding="utf-8"))
+    loaded = load_workspace(target)
+    assert loaded.export_definitions is None and loaded.export_use_definitions is None
+
+
+@pytest.mark.parametrize("block", [3, {"definitions": 3}, {"use_definitions": "no"}])
+def test_a_wrong_export_block_is_refused(tmp_path, block):
+    target = tmp_path / "run.cantoolbox.json"
+    target.write_text(json.dumps({"format": "can-toolbox-workspace", "version": 9,
+                                  "measurement": {"sources": []}, "export": block}), encoding="utf-8")
+    with pytest.raises(WorkspaceError, match="invalid entry"):
+        load_workspace(target)

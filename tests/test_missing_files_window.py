@@ -253,3 +253,21 @@ def test_the_status_label_locates_every_missing_log_in_one_answer(window, log_fi
     _settled(window)
     assert sorted(entry.path for entry in window.logs) == sorted([str(new_first), str(new_second)])
     assert not window.logs.missing and window.missing_button.isHidden()
+
+
+def test_a_missing_definitions_file_is_listed_and_located(window, log_files, tmp_path, monkeypatch):
+    from can_toolbox.canlog.missing import Replacement
+
+    definitions = tmp_path / "signals.csv"
+    window.export_definitions = str(definitions)
+    assert window.missing_button.isVisibleTo(window)
+    definitions.write_text("x", encoding="utf-8")
+    moved = tmp_path / "moved.csv"
+    definitions.rename(moved)
+    monkeypatch.setattr(window, "_ask_missing_files",
+                        lambda items, **_kwargs: [Replacement(item, str(moved)) for item in items])
+    window.resolve_missing_files()
+    assert window.export_definitions == str(moved) and not window.missing_button.isVisibleTo(window)
+    moved.unlink()
+    window.export_use_definitions = False  # not used: not asked for
+    assert not window.missing_button.isVisibleTo(window)

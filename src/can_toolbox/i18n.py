@@ -411,6 +411,26 @@ SHELL_VI = {
     "These files exist and will be replaced:\n{files}\nReplace them?":
         "Các file sau đã có và sẽ bị ghi đè:\n{files}\nGhi đè?",
     "Nothing was exported.": "Chưa export gì.",
+    "MAT signals and Simulink Dataset need a DBC file assigned in the viewer.":
+        "MAT signals và Simulink Dataset cần một file DBC đã gán trong viewer.",
+    "MAT signals and Simulink Dataset decode the cut with the DBC files assigned in the viewer.":
+        "MAT signals và Simulink Dataset decode đoạn cắt bằng các file DBC đã gán trong viewer.",
+    "Signal definitions": "Định nghĩa signal",
+    "Use a definitions file": "Dùng file định nghĩa",
+    "Definitions file": "File định nghĩa",
+    "Optional: Excel, CSV, YAML, JSON or TXT": "Tùy chọn: Excel, CSV, YAML, JSON hoặc TXT",
+    "Export example…": "Xuất file mẫu…",
+    "Example written: {name}": "Đã ghi file mẫu: {name}",
+    "{count} element(s) name a CAN Signal or Message the DBC files do not have. They will hold 0. Export anyway?":
+        "{count} element dùng CAN Signal hoặc Message không có trong các file DBC. Chúng sẽ giữ giá trị 0. "
+        "Vẫn export?",
+    "Input": "Input",
+    "CAN Signal not found": "Không tìm thấy CAN Signal",
+    "Message not found": "Không tìm thấy Message",
+    "CAN Signal not in that Message": "CAN Signal không nằm trong Message đó",
+    "… and {count} more": "… và {count} mục nữa",
+    "DBC files that could not be read: {files}": "File DBC không đọc được: {files}",
+    "Continue": "Tiếp tục",
     "Export…": "Export…",
     "Export Log": "Export log",
     "Export": "Export",

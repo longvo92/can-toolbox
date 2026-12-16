@@ -32,6 +32,7 @@ LOG_FILTER = (
 )
 LOG_SUFFIXES = (".blf", ".asc", ".mf4", ".trc", ".log", ".csv")
 WORKSPACE_FILTER = "CAN Toolbox workspace (*.cantoolbox.json)"
+DEFINITIONS_FILTER = "Signal definitions (*.xlsx *.xlsm *.csv *.yaml *.yml *.json *.txt)"
 # The key group of the log viewer in QSettings.
 SETTINGS_PREFIX = "logview/"
 # Adding more logs than this, or more data, asks for a second look: every log is read into memory.
@@ -271,12 +272,12 @@ class GoToTimeDialog(QDialog):
 
 
 class MissingFilesDialog(QDialog):
-    """DBC files and logs a workspace names that are no longer there: pick a replacement for each, or skip.
+    """DBC files, logs and the definitions file a workspace names that are gone: pick a replacement, or skip.
 
     Nothing is searched on its own. **Locate…** (or a double-click) takes any file (a replacement DBC may have
     another name), **Find in folder…** proposes files of the same name from a folder the user picks and shows them
     before anything is used. The other button reads **Skip** while a file is left without a replacement: the logs
-    left out are dropped from the workspace, a DBC left out stays listed as missing. The dialog ends with
+    left out are dropped from the workspace, a DBC or definitions file left out stays listed as missing. The dialog ends with
     ``choice``: ``"open"`` (apply :meth:`replacements`) or ``"cancel"``.
     """
 
@@ -345,7 +346,7 @@ class MissingFilesDialog(QDialog):
     # File choosers: separate methods so tests can answer them without a native dialog.
     def _pick_file(self, item) -> str:
         start = str(Path(item.path).parent) if Path(item.path).parent.is_dir() else ""
-        kind = "DBC (*.dbc)" if item.kind == "dbc" else LOG_FILTER
+        kind = {"dbc": "DBC (*.dbc)", "log": LOG_FILTER, "definitions": DEFINITIONS_FILTER}[item.kind]
         path, _ = QFileDialog.getOpenFileName(self, self._tr("Locate {name}", name=item.name), start, kind)
         return path
 

@@ -1281,12 +1281,16 @@ class LogViewerWindow(QMainWindow):
         self._refresh_missing_button()
 
     def _missing_files(self):
-        """The DBC files and logs this window names that are not files (from its own state, not the workspace file)."""
+        """The files this window names that are not there (from its own state, not the workspace file)."""
         from can_toolbox.canlog.missing import MissingFile
 
         items = [MissingFile("dbc", path, int(channel)) for path, channel in self.dbc_assignments
                  if not Path(path).is_file()]
-        return items + [MissingFile("log", item.path) for item in self.logs.missing if item.reason == "not_found"]
+        items += [MissingFile("log", item.path) for item in self.logs.missing if item.reason == "not_found"]
+        definitions = self.export_definitions
+        if definitions and self.export_use_definitions and not Path(definitions).is_file():
+            items.append(MissingFile("definitions", definitions))
+        return items
 
     def _refresh_missing_button(self) -> None:
         items = self._missing_files()
@@ -1326,6 +1330,8 @@ class LogViewerWindow(QMainWindow):
                 else:
                     self.dbcs.replace((item.path, item.channel), replacement.path)
                 dbc_changed = True
+            elif item.kind == "definitions":
+                self.export_definitions = replacement.path or ""
             elif replacement.path is None:
                 self.logs.forget_missing([item.path])
             elif (missing := self.logs.find_missing(item.path)) is not None:
@@ -1394,6 +1400,26 @@ class LogViewerWindow(QMainWindow):
     def _remember_workspace(self, path: Path) -> None:
         self._recent_workspaces.remember(str(path))
         self._fill_recent_workspaces()
+
+    # The signal definitions of MAT signals / Dataset export: kept in the settings, saved in the workspace.
+
+    @property
+    def export_definitions(self) -> str:
+        return self._settings.value(SETTINGS_PREFIX + "export_definitions", "", type=str)
+
+    @export_definitions.setter
+    def export_definitions(self, value: str) -> None:
+        self._settings.setValue(SETTINGS_PREFIX + "export_definitions", value)
+        self._refresh_missing_button()
+
+    @property
+    def export_use_definitions(self) -> bool:
+        return self._settings.value(SETTINGS_PREFIX + "export_use_definitions", True, type=bool)
+
+    @export_use_definitions.setter
+    def export_use_definitions(self, value: bool) -> None:
+        self._settings.setValue(SETTINGS_PREFIX + "export_use_definitions", bool(value))
+        self._refresh_missing_button()
 
     @property
     def dbc_assignments(self) -> list[tuple[str, int]]:
@@ -2403,6 +2429,7 @@ class LogViewerWindow(QMainWindow):
             filtered_count=len(view.rows), total_count=len(view.order),
             folder=folder or str(log_path.parent), base_name="merged_cut" if merged else f"{log_path.stem}_cut",
             dbc_paths=tuple((Path(path), int(channel)) for path, channel in self.dbc_assignments),
+            definitions=self.export_definitions, use_definitions=self.export_use_definitions,
             selection=selection,
         )
         try:
@@ -2411,6 +2438,8 @@ class LogViewerWindow(QMainWindow):
             job = dialog.job
         finally:
             dialog.deleteLater()
+        self.export_definitions = str(job.definitions or "")
+        self.export_use_definitions = job.use_definitions
         self.start_export(job, view)
 
     def start_progress(self, known: bool = True) -> None:

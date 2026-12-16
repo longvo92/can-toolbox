@@ -5,8 +5,9 @@ from __future__ import annotations
 import dataclasses
 from pathlib import Path
 
-from PySide6.QtCore import QSettings
+from PySide6.QtCore import QSettings, Qt
 from PySide6.QtWidgets import (
+    QApplication,
     QCheckBox,
     QDialog,
     QDialogButtonBox,
@@ -23,20 +24,21 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from can_toolbox.ui.logview.dialogs import DEFINITIONS_FILTER, SETTINGS_PREFIX
 from can_toolbox.ui.widgets import NoWheelComboBox, TextBinder, section
 
-
-def _default_config():
-    """The mapping file beside the application, which the engine also falls back to."""
-    from can_toolbox.blf_mat.options import default_config_path
-
-    return default_config_path()
-
-
-CONFIG_FILTER = "Mapping config (*.yaml *.yml *.json *.txt)"
-EXCEL_FILTER = "Excel template (*.xlsx *.xlsm)"
-SETTINGS_PREFIX = "logview/"
-# Checkbox key, label key, needs signal definitions.
+# The kinds "Export example…" offers: the save-dialog filter and the suffix it stands for.
+EXAMPLE_KINDS = (
+    ("Excel (*.xlsx)", ".xlsx"),
+    ("CSV (*.csv)", ".csv"),
+    ("YAML (*.yaml)", ".yaml"),
+    ("JSON (*.json)", ".json"),
+    ("TXT (*.txt)", ".txt"),
+)
+# Unknown names shown in the question itself; the rest are under its details.
+UNKNOWN_SHOWN = 10
+NEEDS_DBC = "MAT signals and Simulink Dataset need a DBC file assigned in the viewer."
+# Checkbox key, label key, decodes signals.
 FORMAT_ROWS = (
     ("blf", "BLF (*.blf)", False),
     ("asc", "ASC (*.asc)", False),
@@ -64,6 +66,8 @@ class ExportDialog(QDialog):
         folder: str,
         base_name: str,
         dbc_paths: tuple[tuple[Path, int], ...] = (),
+        definitions: str = "",
+        use_definitions: bool = True,
         selection=None,
     ) -> None:
         super().__init__(parent)
@@ -74,7 +78,6 @@ class ExportDialog(QDialog):
         self._settings = settings
         self._cursors = cursors
         self._dbc_paths = dbc_paths
-        self._default_config = _default_config()
         self.job = None
         tr = self._tr
         self.setWindowTitle(tr("Export Log"))
@@ -86,7 +89,7 @@ class ExportDialog(QDialog):
 
         layout.addWidget(self._range_card(duration, cursors, filtered_count, total_count))
         layout.addWidget(self._format_card())
-        layout.addWidget(self._definitions_card())
+        layout.addWidget(self._definitions_card(definitions, use_definitions))
         layout.addWidget(self._output_card(folder, base_name))
 
         self.error_label = QLabel()
@@ -104,8 +107,7 @@ class ExportDialog(QDialog):
         # Connected last: every widget the handler touches exists by now.
         for box in self.format_inputs.values():
             box.toggled.connect(self._update_enabled)
-        for field in (self.config_input, self.excel_input):
-            field.textChanged.connect(self._update_enabled)
+        self.use_input.toggled.connect(self._update_enabled)
         self._update_enabled()
 
     # -- cards ---------------------------------------------------------------------
@@ -162,14 +164,14 @@ class ExportDialog(QDialog):
             self.format_inputs[key] = box
         self.format_inputs["blf"].setChecked(True)
         hint = self._binder.widget(
-            QLabel, "MAT signals and Simulink Dataset decode the cut; they need a DBC, an Excel template or a config.",
+            QLabel, "MAT signals and Simulink Dataset decode the cut with the DBC files assigned in the viewer.",
         )
         hint.setObjectName("hintLabel")
         hint.setWordWrap(True)
         grid.addWidget(hint, (len(FORMAT_ROWS) + 1) // 2, 0, 1, 2)
         return card
 
-    def _definitions_card(self) -> QWidget:
+    def _definitions_card(self, definitions: str, use_definitions: bool) -> QWidget:
         card, grid = section(self._binder, "Signal definitions")
         self.dbc_label = QLabel()
         self.dbc_label.setObjectName("hintLabel")
@@ -178,24 +180,18 @@ class ExportDialog(QDialog):
             "DBC files: {count} assigned in the Log Viewer", count=len(self._dbc_paths),
         ))
         grid.addWidget(self.dbc_label, 0, 0, 1, 4)
-        self.config_input = QLineEdit()
-        self.config_input.setPlaceholderText(
-            self._tr("Automatic: {path}", path=self._default_config) if self._default_config
-            else self._tr("Optional: YAML, JSON or TXT mapping")
-        )
-        self.excel_input = QLineEdit()
-        self.excel_input.setPlaceholderText(self._tr("Optional: Excel template"))
-        self._path_row(grid, 1, "Mapping config", self.config_input, CONFIG_FILTER)
-        self._path_row(grid, 2, "Excel template", self.excel_input, EXCEL_FILTER)
+        self.use_input = self._binder.widget(QCheckBox, "Use a definitions file")
+        self.use_input.setChecked(use_definitions)
+        grid.addWidget(self.use_input, 1, 0, 1, 4)
+        self.definitions_input = QLineEdit(str(Path(definitions)) if definitions else "")
+        self.definitions_input.setPlaceholderText(self._tr("Optional: Excel, CSV, YAML, JSON or TXT"))
+        self.browse_button = self._path_row(grid, 2, "Definitions file", self.definitions_input, DEFINITIONS_FILTER)
         buttons = QHBoxLayout()
-        self.template_button = self._binder.widget(QPushButton, "Save Excel template…")
-        self.upgrade_button = self._binder.widget(QPushButton, "Save upgraded config…")
+        self.example_button = self._binder.widget(QPushButton, "Export example…")
         buttons.addStretch()
-        buttons.addWidget(self.template_button)
-        buttons.addWidget(self.upgrade_button)
+        buttons.addWidget(self.example_button)
         grid.addLayout(buttons, 3, 0, 1, 4)
-        self.template_button.clicked.connect(self._save_template)
-        self.upgrade_button.clicked.connect(self._save_upgraded_config)
+        self.example_button.clicked.connect(self._export_example)
         return card
 
     def _output_card(self, folder: str, base_name: str) -> QWidget:
@@ -209,7 +205,7 @@ class ExportDialog(QDialog):
         grid.addWidget(self.name_input, 1, 1, 1, 3)
         return card
 
-    def _path_row(self, grid: QGridLayout, row: int, key: str, field: QLineEdit, filters: str) -> None:
+    def _path_row(self, grid: QGridLayout, row: int, key: str, field: QLineEdit, filters: str) -> QPushButton:
         label = self._binder.widget(QLabel, key)
         label.setBuddy(field)
         self._binder.bind(field.setAccessibleName, key)
@@ -218,6 +214,7 @@ class ExportDialog(QDialog):
         grid.addWidget(label, row, 0)
         grid.addWidget(field, row, 1, 1, 2)
         grid.addWidget(browse, row, 3)
+        return browse
 
     # -- behaviour -----------------------------------------------------------------
 
@@ -232,57 +229,45 @@ class ExportDialog(QDialog):
     def selected_formats(self) -> tuple[str, ...]:
         return tuple(key for key, box in self.format_inputs.items() if box.isChecked())
 
+    def _needs_signals(self) -> bool:
+        return any(box.isChecked() for box in self.format_inputs.values() if box.property("needsSignals"))
+
     def _update_enabled(self, *_args) -> None:
-        """Keep the Export button and the warning in step with the chosen formats."""
-        needs_signals = any(
-            box.isChecked() for box in self.format_inputs.values() if box.property("needsSignals")
-        )
-        self.export_button.setEnabled(bool(self.selected_formats()))
-        self.upgrade_button.setEnabled(bool(self.config_input.text().strip()))
-        missing = needs_signals and not (
-            self._dbc_paths or self.config_input.text().strip() or self.excel_input.text().strip()
-            or self._default_config
-        )
+        """Keep the Export button, the warning and the definitions row in step with the choices."""
+        for widget in (self.definitions_input, self.browse_button):
+            widget.setEnabled(self.use_input.isChecked())
+        missing = self._needs_signals() and not self._dbc_paths
+        self.export_button.setEnabled(bool(self.selected_formats()) and not missing)
         if missing:
-            self.error_label.setText(self._tr(
-                "MAT signals and Simulink Dataset need a DBC, an Excel template or a mapping config."
-            ))
+            self.error_label.setText(self._tr(NEEDS_DBC))
         elif self.error_label.text():
             self.error_label.clear()
 
-    def _save_template(self) -> None:
-        from can_toolbox.blf_mat.excel_template import write_template
+    def _export_example(self) -> None:
+        from can_toolbox.blf_mat.definition_dbc import example_definitions
+        from can_toolbox.blf_mat.definitions import write_definitions
 
-        start = self.excel_input.text().strip() or str(Path(self.folder_input.text().strip() or ".") / "mapping_template.xlsx")
-        path, _ = QFileDialog.getSaveFileName(self, self._tr("Save Excel template…"), start, EXCEL_FILTER)
+        start = self.definitions_input.text().strip() or str(
+            Path(self.folder_input.text().strip() or ".") / "signal_definitions.xlsx")
+        filters = ";;".join(label for label, _suffix in EXAMPLE_KINDS)
+        path, chosen = QFileDialog.getSaveFileName(self, self._tr("Export example…"), start, filters)
         if not path:
             return
+        target = Path(path)
+        kinds = dict(EXAMPLE_KINDS)
+        if target.suffix.lower() not in (*kinds.values(), ".yml"):
+            target = target.with_name(target.name + kinds.get(chosen, ".xlsx"))
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
         try:
-            written = write_template(Path(path))
-        except OSError as exc:
+            write_definitions(target, example_definitions([dbc for dbc, _channel in self._dbc_paths]))
+        except (OSError, RuntimeError, ValueError) as exc:
             self.error_label.setText(str(exc))
             return
-        self.excel_input.setText(str(written))
-        self.error_label.setText(self._tr("Template written: {name}", name=written.name))
-
-    def _save_upgraded_config(self) -> None:
-        from can_toolbox.blf_mat.config import ConfigError, load_config, write_config
-
-        source = self.config_input.text().strip()
-        if not source:
-            self.error_label.setText(self._tr("Choose a mapping config to upgrade first."))
-            return
-        start = str(Path(source).with_name(Path(source).stem + "_v2" + Path(source).suffix))
-        path, _ = QFileDialog.getSaveFileName(self, self._tr("Save upgraded config…"), start, CONFIG_FILTER)
-        if not path:
-            return
-        try:
-            written = write_config(Path(path), load_config(Path(source)))
-        except (ConfigError, OSError) as exc:
-            self.error_label.setText(str(exc))
-            return
-        self.config_input.setText(str(written))
-        self.error_label.setText(self._tr("Config written: {name}", name=written.name))
+        finally:
+            QApplication.restoreOverrideCursor()
+        self.use_input.setChecked(True)
+        self.definitions_input.setText(str(target))
+        self.error_label.setText(self._tr("Example written: {name}", name=target.name))
 
     # -- result --------------------------------------------------------------------
 
@@ -309,16 +294,15 @@ class ExportDialog(QDialog):
         name = self.name_input.text().strip()
         if not name:
             raise ValueError(self._tr("Choose a name for the exported files."))
-        config_path = Path(self.config_input.text().strip()) if self.config_input.text().strip() else None
-        excel = Path(self.excel_input.text().strip()) if self.excel_input.text().strip() else None
-        for path, label in ((config_path, "Mapping config"), (excel, "Excel template")):
-            if path is not None and not path.is_file():
-                raise ValueError(self._tr("{label} does not exist: {path}", label=self._tr(label), path=path))
-        needs_signals = any(key in formats for key in ("signals", "dataset"))
-        if needs_signals and not (self._dbc_paths or config_path or excel or self._default_config):
-            raise ValueError(self._tr(
-                "MAT signals and Simulink Dataset need a DBC, an Excel template or a mapping config."
-            ))
+        text = self.definitions_input.text().strip()
+        definitions = Path(text) if text else None
+        use = self.use_input.isChecked()
+        if self._needs_signals():
+            if use and definitions is not None and not definitions.is_file():
+                raise ValueError(self._tr("{label} does not exist: {path}",
+                                          label=self._tr("Definitions file"), path=definitions))
+            if not self._dbc_paths:
+                raise ValueError(self._tr(NEEDS_DBC))
         request = ExportRequest(start_s=start, end_s=end,
                                 filtered=self._selection is None and self.filtered_input.isChecked(),
                                 rebase=bool(self.time_input.currentData()),
@@ -329,8 +313,8 @@ class ExportDialog(QDialog):
             folder=folder,
             base_name=name,
             dbc_paths=self._dbc_paths,
-            excel=excel,
-            config_path=config_path,
+            definitions=definitions,
+            use_definitions=use,
             matlab=str(self._settings.value("matlab/executable", "", type=str)).strip(),
         )
 
@@ -342,12 +326,73 @@ class ExportDialog(QDialog):
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.No)
         return answer == QMessageBox.StandardButton.Yes
 
+    def _unknown_lines(self, check) -> list[str]:
+        sides = {"input": "Input", "output": "Output"}
+        reasons = {
+            "signal": "CAN Signal not found",
+            "message": "Message not found",
+            "signal_in_message": "CAN Signal not in that Message",
+        }
+        lines = []
+        for item in check.unknown:
+            named = item.signal + (f" ({item.message})" if item.message else "")
+            lines.append(f"{self._tr(sides[item.side])} {item.interface}.{item.element}: {named} – "
+                         f"{self._tr(reasons[item.reason])}")
+        return lines
+
+    def _ask_unknown(self, check) -> bool:
+        """List the names no DBC has and ask whether to export anyway; the tests replace this."""
+        lines = self._unknown_lines(check)
+        shown = lines[:UNKNOWN_SHOWN]
+        if len(lines) > len(shown):
+            shown.append(self._tr("… and {count} more", count=len(lines) - len(shown)))
+        if check.skipped_dbcs:
+            shown.append(self._tr("DBC files that could not be read: {files}", files=", ".join(check.skipped_dbcs)))
+        box = QMessageBox(self)
+        box.setIcon(QMessageBox.Icon.Warning)
+        box.setWindowTitle(self.windowTitle())
+        box.setTextFormat(Qt.TextFormat.PlainText)
+        box.setText(self._tr("{count} element(s) name a CAN Signal or Message the DBC files do not have. "
+                             "They will hold 0. Export anyway?", count=len(lines)))
+        box.setInformativeText("\n".join(shown))
+        if len(lines) > UNKNOWN_SHOWN:
+            box.setDetailedText("\n".join(lines))
+        proceed = box.addButton(self._tr("Continue"), QMessageBox.ButtonRole.AcceptRole)
+        cancel = box.addButton(self._tr("Cancel"), QMessageBox.ButtonRole.RejectRole)
+        box.setDefaultButton(cancel)
+        box.setEscapeButton(cancel)
+        box.exec()
+        return box.clickedButton() is proceed
+
+    def _check_definitions(self, job):
+        """``job``, accepting the unknown names when the user says so; ``None`` to stop in the dialog."""
+        from can_toolbox.canlog.export import load_job_definitions
+
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            _definitions, check = load_job_definitions(job)
+        except (OSError, RuntimeError, ValueError) as exc:
+            self.error_label.setText(str(exc))
+            return None
+        finally:
+            QApplication.restoreOverrideCursor()
+        if not check.unknown:
+            return job
+        if not self._ask_unknown(check):
+            self.error_label.setText(self._tr("Nothing was exported."))
+            return None
+        return dataclasses.replace(job, accept_unknown=True)
+
     def _accept(self) -> None:
         try:
             job = self.build()
         except ValueError as exc:
             self.error_label.setText(str(exc))
             return
+        if job.signal_formats:
+            job = self._check_definitions(job)
+            if job is None:
+                return
         existing = [path for path in job.candidate_paths() if path.exists()]
         if existing:
             if not self._confirm_replace(existing):
@@ -366,13 +411,7 @@ class ExportDialog(QDialog):
         if names:
             for key, box in self.format_inputs.items():
                 box.setChecked(key in names)
-        for key, field in (("export_config", self.config_input), ("export_excel", self.excel_input)):
-            value = str(self._settings.value(SETTINGS_PREFIX + key, "", type=str))
-            if value:
-                field.setText(value)
 
     def _save(self) -> None:
         self._settings.setValue(SETTINGS_PREFIX + "export_formats", list(self.selected_formats()))
-        self._settings.setValue(SETTINGS_PREFIX + "export_config", self.config_input.text().strip())
-        self._settings.setValue(SETTINGS_PREFIX + "export_excel", self.excel_input.text().strip())
         self._settings.setValue(SETTINGS_PREFIX + "export_folder", self.folder_input.text().strip())

@@ -148,6 +148,8 @@ class WorkspaceController:
             markers=MarkerSet(self.window.markers.user(), self.window.markers.start_time),
             pins=tuple(self.window.pins),
             reference=self.window.reference,
+            export_definitions=self.window.export_definitions,
+            export_use_definitions=self.window.export_use_definitions,
         )
 
     @staticmethod
@@ -227,6 +229,8 @@ class WorkspaceController:
         self.deferred_replaced = False
         self.window.merge_date_time_action.setChecked(True)
         self.window.dbc_assignments = []
+        self.window.export_definitions = ""
+        self.window.export_use_definitions = True
         self.window.bitrates = {}
         self.window.filters.restore_display_modes("fixed", "relative")
         self.window._set_display(TraceDisplay())
@@ -314,8 +318,15 @@ class WorkspaceController:
         # open, a later Save must ask where to write instead of overwriting that file.
         # The previous session's graph pages, markers, pins, condition and filters go now, as for File > New: a
         # workspace that opens only in part must not leave them to be saved under this one's name.
+        # A file from before 2.14 says nothing about the definitions: the window keeps its own.
+        definitions = self.window.export_definitions
+        use_definitions = self.window.export_use_definitions
         self.reset()
         self.window.dbc_assignments = list(workspace.dbcs)
+        self.window.export_definitions = (definitions if workspace.export_definitions is None
+                                          else workspace.export_definitions)
+        self.window.export_use_definitions = (use_definitions if workspace.export_use_definitions is None
+                                              else workspace.export_use_definitions)
         self.window.filters.restore_display_modes(workspace.mode, workspace.time)
         self.window._set_display(workspace.display)
         present = [source for source in workspace.sources if Path(source.path).is_file()]

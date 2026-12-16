@@ -30,6 +30,7 @@ FORMAT = "can-toolbox-workspace"
 # 8: several Graphics pages (graph.pages, graph.active); files up to 7 read as one page.
 # 9 (2.9): no channel mapping (sets and per-source choices of older files are reported and ignored); a plotted
 #    DBC signal with channel -1 (AUTO_CHANNEL) follows its message to the channel its DBC decodes it on.
+#    9 (2.14): an optional "export" block names the signal definitions file and its switch; 2.13 ignores it.
 VERSION = 9
 TRACE_MODES = ("chronological", "fixed")
 # The values of ``measurement.MergeMode`` (that module needs the engine stack, this one must not).
@@ -161,6 +162,9 @@ class Workspace:
     pins: tuple[EventKey, ...] = ()
     # The frame the trace compares Time and Data with (``time == "reference"`` shows Δt to it).
     reference: EventKey | None = None
+    # The signal definitions of MAT signals / Dataset export and whether they are used; None: the file says nothing.
+    export_definitions: str | None = None
+    export_use_definitions: bool | None = None
     # Remarks made while reading the file (not part of the workspace itself); the window shows them.
     notes: tuple[str, ...] = field(default=(), compare=False)
     # (source path, channels) an older file chose; never applied (every channel loads). ``save_workspace`` writes
@@ -222,6 +226,27 @@ def _resolve(path: str, base: Path) -> str:
     return str(candidate if candidate.is_absolute() else (base / candidate).resolve())
 
 
+
+
+def _export_data(workspace: Workspace, base: Path) -> dict:
+    block: dict = {}
+    if workspace.export_definitions is not None:
+        block["definitions"] = _portable(workspace.export_definitions, base)
+    if workspace.export_use_definitions is not None:
+        block["use_definitions"] = workspace.export_use_definitions
+    return {"export": block} if block else {}
+
+
+def _read_export(block, base: Path) -> dict:
+    if not isinstance(block, dict):
+        raise TypeError("the export block must be an object")
+    definitions, use = block.get("definitions"), block.get("use_definitions")
+    if definitions is not None and not isinstance(definitions, str):
+        raise TypeError("the definitions file must be a path")
+    if use is not None and not isinstance(use, bool):
+        raise TypeError("use_definitions must be true or false")
+    return {"export_definitions": None if definitions is None else _resolve(definitions, base),
+            "export_use_definitions": use}
 
 
 def _markers_data(markers: MarkerSet) -> dict:
@@ -373,6 +398,7 @@ def save_workspace(path: Path, workspace: Workspace) -> Path:
             ],
         },
         "dbcs": [{"path": _portable(dbc, base), "channel": channel} for dbc, channel in workspace.dbcs],
+        **_export_data(workspace, base),
         "trace": {
             "filter": workspace.filter,
             "filter_regex": workspace.filter_regex,
@@ -569,6 +595,7 @@ def load_workspace(path: Path) -> Workspace:
             reference=_read_pins([trace["reference"]], base)[0] if trace.get("reference") is not None else None,
             notes=notes,
             legacy_channels=legacy,
+            **_read_export(data.get("export", {}), base),
         )
     except (KeyError, TypeError, ValueError) as exc:
         raise WorkspaceError(f"Workspace {path.name} has an invalid entry: {exc}") from exc
