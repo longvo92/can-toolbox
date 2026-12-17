@@ -11,6 +11,8 @@ for the procedure.
 
 ## [Unreleased]
 
+## [2.14.1] - 2026-12-17
+
 ### Fixed
 
 - **Values after changing Graphics tab.** **Value**, **Min** and **Max** no longer stay empty for a signal added on
