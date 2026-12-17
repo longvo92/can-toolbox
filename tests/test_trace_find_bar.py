@@ -146,3 +146,43 @@ def test_restoring_a_workspace_sets_the_toggles_without_filtering(window):
     assert bar.frame_text() == "Rpm"
     bar.restore_filters("", 0, "all", True)
     assert not bar.case_button.isChecked() and not bar.word_button.isChecked()
+
+
+def test_the_clear_button_follows_text_set_by_the_program(window):
+    bar = window.filters
+    window.show()
+    bar.set_controls_enabled(True)
+    field = bar.search_input
+    bar.set_query("100")  # Show only this message: the field's signals are blocked meanwhile
+    assert field.text() == "100" and not field.clear_button.isHidden()
+    bar.restore_filters("", 0, "all", True)  # New workspace
+    assert field.text() == "" and field.clear_button.isHidden()
+    bar.restore_filters("Rpm", 0, "all", True)  # Open workspace
+    assert not field.clear_button.isHidden()
+
+
+def test_hiding_a_message_keeps_match_case_and_whole_word_of_the_applied_filter(loaded):
+    bar = loaded.filters
+    engine = _shown(loaded, "Eng", word_button=True)  # "Eng" is not a whole word of Engine: nothing
+    assert engine == 0
+    bar.set_query("Engine", keep_options=True)
+    assert bar.word_button.isChecked()
+    bar.set_query("Engine")  # without the flag a menu query means what it says
+    assert not bar.word_button.isChecked()
+    bar.word_button.setChecked(True)
+    bar.set_search("Engine")
+    _settle(loaded)
+    kept = loaded.model.rowCount()
+    assert kept > 0
+    loaded._search_frames("Eng !18FF0001x", keep_options=True)  # what Hide this message builds
+    _settle(loaded)
+    assert bar.word_button.isChecked() and loaded.model.rowCount() == 0  # "Eng" still has to be a whole word
+
+
+def test_whole_word_with_an_inline_global_flag_marks_the_field_instead_of_keeping_the_old_filter(window):
+    bar = window.filters
+    bar.regex_button.setChecked(True)
+    bar.search_input.setText("(?i)rpm")
+    assert bar._regex_error() is None
+    bar.word_button.setChecked(True)
+    assert bar._regex_error() is not None  # (?i) is no longer at the start of the wrapped pattern

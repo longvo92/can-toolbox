@@ -864,12 +864,17 @@ class FilterBar(QWidget):
         self.search_input.setText(text)
         self._submit()
 
-    def set_query(self, text: str) -> None:
-        """Filter by the frame query ``text`` in one pass, leaving the saved ``.*`` preference alone."""
+    def set_query(self, text: str, keep_options: bool = False) -> None:
+        """Filter by the frame query ``text`` in one pass, leaving the saved toggle preferences alone.
+
+        The toggles are cleared (a query from a menu means what it says) unless ``keep_options``: refining the
+        applied text keeps Match case and Whole word, which are part of what that text means.
+        """
+        keep = (self.case_button.isChecked(), self.word_button.isChecked()) if keep_options else (False, False)
         for widget, apply in ((self.search_input, lambda: self.search_input.setText(text)),
                               (self.regex_button, lambda: self.regex_button.setChecked(False)),
-                              (self.case_button, lambda: self.case_button.setChecked(False)),
-                              (self.word_button, lambda: self.word_button.setChecked(False))):
+                              (self.case_button, lambda: self.case_button.setChecked(keep[0])),
+                              (self.word_button, lambda: self.word_button.setChecked(keep[1]))):
             widget.blockSignals(True)
             apply()
             widget.blockSignals(False)
@@ -970,8 +975,10 @@ class FilterBar(QWidget):
         """Why the text is not a valid regular expression, or ``None`` (also with regex off)."""
         if not self.regex_button.isChecked():
             return None
+        text = self.search_input.text().strip()
         try:
-            re.compile(self.search_input.text().strip())
+            # What a search compiles: Whole word wraps the pattern, which a global flag such as (?i) cannot survive.
+            re.compile(rf"(?<!\w)(?:{text})(?!\w)" if self.word_button.isChecked() else text)
         except re.error as error:
             return str(error)
         return None

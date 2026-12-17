@@ -43,7 +43,7 @@ class FindField(QLineEdit):
             binder.bind(clear.setAccessibleName, "Clear")
             clear.clicked.connect(self.clear)
             clear.setVisible(False)
-            self.textChanged.connect(lambda text: clear.setVisible(bool(text)))
+            self.textChanged.connect(self._sync_clear)
             layout.addWidget(clear, 0, Qt.AlignmentFlag.AlignVCenter)
         for button in buttons:
             layout.addWidget(button, 0, Qt.AlignmentFlag.AlignVCenter)
@@ -69,6 +69,15 @@ class FindField(QLineEdit):
         binder.bind(button.setAccessibleName, key)
         QShortcut(QKeySequence(shortcut), self, button.toggle, context=Qt.ShortcutContext.WidgetShortcut)
         return button
+
+    def _sync_clear(self, *_args) -> None:
+        if self.clear_button is not None:
+            self.clear_button.setVisible(bool(self.text()))
+
+    def setText(self, text: str) -> None:
+        """Set the text; the ✕ follows it even when the field's signals are blocked."""
+        super().setText(text)
+        self._sync_clear()
 
     def query(self):
         """What the field asks for, as a :class:`can_toolbox.canlog.dbc_lookup.Query`."""

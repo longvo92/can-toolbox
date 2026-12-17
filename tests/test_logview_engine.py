@@ -727,3 +727,9 @@ def test_fixed_index_from_codes_rejects_indexes_it_cannot_cover():
         FixedIndex.from_codes(times, np.asarray([0, 4]), codes, values)
     with pytest.raises(ValueError):
         FixedIndex.from_codes(times, np.asarray([0, 1]), np.asarray([0, 1, 0, 0], np.uint16), values)
+
+
+def test_a_regex_finds_the_id_text_whatever_the_case_and_the_word_option(dbcs):
+    view = LogView(_log(_messages()), LogDatabase.load([DbcAssignment(dbcs[0])]))
+    for options in ({}, {"match_case": True}, {"whole_word": True}):
+        assert len(_rows(view, "18ff", regex=True, **options)) == 1  # the extended frame 18FF0001x, by its ID text

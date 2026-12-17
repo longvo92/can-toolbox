@@ -288,3 +288,16 @@ def test_channel_statistics_of_a_growing_view_match_the_finished_log(mixed, data
         assert row.rate_avg == pytest.approx(want.rate_avg) if want.rate_avg else row.rate_avg is None
     assert next(row for row in rows if row.channel == 1).load_max == 42.0
     assert all(row.load_max is None for row in rows if row.channel != 1)
+
+
+def test_a_filter_by_signal_name_sees_signals_of_messages_that_arrive_later(mixed, database):
+    log = LogView(_Log(mixed), database)
+    signal = next(names[0] for names in log._signal_names.values() if names)
+    wanted = FrameFilter(query=FrameQuery.parse(signal))
+    expected = log.apply(wanted) or log.rows
+    live, _ = _live(mixed, database, steps=(5, 60), frame_filter=wanted)
+    assert 0 < len(live.rows) < len(mixed)
+    assert np.array_equal(live.rows, expected)
+    after, _ = _live(mixed, database, steps=(5, 60))
+    after.apply(wanted)  # the same filter set after the growth (the re-filter path)
+    assert np.array_equal(after.rows, expected)

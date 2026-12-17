@@ -49,12 +49,14 @@ class FrameQuery:
     the ID in hexadecimal (``100``, ``18FF0001x``), whatever the trace displays.
 
     Names ignore case unless ``match_case``; ``whole_word`` lets a fragment match only a whole word (an underscore
-    joins words: ``Speed`` is not found in ``Speed_Kph``). Neither changes how IDs are read.
+    joins words: ``Speed`` is not found in ``Speed_Kph``). Neither changes how IDs are read, a regular
+    expression included: it finds the ID text whatever the case, as one word or not.
     """
 
     ids: tuple[IdMatch, ...] = ()
     names: tuple[str, ...] = ()
     pattern: re.Pattern | None = None
+    id_pattern: re.Pattern | None = None  # the regex as typed, for the ID text: no word wrap, case ignored
     excluded_ids: tuple[IdMatch, ...] = ()
     excluded_names: tuple[str, ...] = ()
     match_case: bool = False
@@ -68,6 +70,7 @@ class FrameQuery:
                 return cls()
             try:
                 return cls(pattern=re.compile(_name_source(text.strip(), True, whole_word), _flags(match_case)),
+                           id_pattern=re.compile(text.strip(), re.IGNORECASE),
                            match_case=match_case, whole_word=whole_word)
             except re.error as error:
                 raise QueryError(str(error)) from error
@@ -87,7 +90,7 @@ class FrameQuery:
                     ids.append(IdMatch(min(values), max(values), extended))
                     continue
             names.append(term if match_case else term.casefold())
-        return cls(tuple(wanted[0]), tuple(wanted[1]), None, tuple(excluded[0]), tuple(excluded[1]),
+        return cls(tuple(wanted[0]), tuple(wanted[1]), None, None, tuple(excluded[0]), tuple(excluded[1]),
                    match_case, whole_word)
 
     def __bool__(self) -> bool:
@@ -107,7 +110,7 @@ class FrameQuery:
                      signals: dict[tuple[int, int], tuple[str, ...]]) -> bool:
         """Whether the regex matches the message name, a signal name or the ID text of one (channel, key) pair."""
         return (any(self.pattern.search(text) for text in _texts(pair, names, signals))
-                or bool(self.pattern.search(format_key(pair[1]))))
+                or bool(self.id_pattern.search(format_key(pair[1]))))
 
     def mask(self, table: FrameTable, rows: np.ndarray, names: dict[tuple[int, int], str],
              signals: dict[tuple[int, int], tuple[str, ...]] | None = None) -> np.ndarray:

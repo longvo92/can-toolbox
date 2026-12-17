@@ -678,9 +678,9 @@ class LogViewerWindow(QMainWindow):
 
         self._search_frames(" ".join(format_key(key) for key in self._undescribed))
 
-    def _search_frames(self, text: str) -> None:
+    def _search_frames(self, text: str, keep_options: bool = False) -> None:
         """Filter the trace by the frame query ``text``."""
-        self.filters.set_query(text)
+        self.filters.set_query(text, keep_options)
 
     def _filter_message(self, index, hide: bool) -> None:
         """Show only, or hide, the message of the frame under ``index``."""
@@ -696,7 +696,7 @@ class LogViewerWindow(QMainWindow):
         term = format_key(key)
         if hide:
             applied = "" if self.filters.filter_regex() else self.filters.frame_text().strip()
-            self._search_frames(f"{applied} !{term}".strip())
+            self._search_frames(f"{applied} !{term}".strip(), keep_options=True)
         else:
             self._search_frames(term)
 
