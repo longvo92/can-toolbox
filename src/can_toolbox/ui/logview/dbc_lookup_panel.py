@@ -47,7 +47,8 @@ COLUMNS = (
     ("Signal", "Signal"), ("Message", "Message"), ("ID", "ID"), ("Unit", "Unit"), ("DBC file", None),
     ("Channel", None), ("Found in", None),
 )
-SHOWN_LABELS = {label for _key, label in COLUMNS if label}
+FIELD_ID_DEC = "ID (dec)"  # the engine's label (the engine is imported only when a search runs)
+SHOWN_LABELS = {label for _key, label in COLUMNS if label} | {FIELD_ID_DEC}  # the ID column shows both forms
 FOUND_IN_LIMIT = 2  # matches named in the "Found in" cell; the rest is counted
 
 
@@ -109,7 +110,12 @@ class LookupModel(QAbstractTableModel):
             return result, spans
         text = {"Signal": item.signal, "Message": item.message, "ID": item.id_hex, "Unit": item.unit}[label]
         spans = hit.spans(label, text)
-        return (f"{text}  ({item.frame_id})" if column == 2 else text), spans
+        if column == 2:  # the hex ID, then the decimal one: both are searched and both are highlighted
+            decimal = str(item.frame_id)
+            offset = len(text) + 3
+            spans += tuple((start + offset, end + offset) for start, end in hit.spans(FIELD_ID_DEC, decimal))
+            return f"{text}  ({decimal})", spans
+        return text, spans
 
     def data(self, index: QModelIndex, role: int = Qt.ItemDataRole.DisplayRole):
         if not index.isValid():

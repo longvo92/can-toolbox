@@ -69,7 +69,7 @@ cho mọi channel.
 ### Tra cứu DBC
 
 **Công cụ → Tra cứu DBC…** mở cửa sổ toàn màn hình để tìm mọi message và signal của các file trong danh sách này, không cần mở log. **Tìm trong**
-chọn tất cả file hoặc một file; **Thêm DBC…**, hoặc thả file `.dbc` vào panel, thêm file vào danh sách.
+chọn tất cả file hoặc một file; **Thêm DBC…**, hoặc thả file `.dbc` vào cửa sổ, thêm file vào danh sách.
 
 Thanh tìm kiếm giống của trình soạn thảo code: **Aa** phân biệt hoa thường, **ab** khớp cả từ, **.\*** coi văn bản là
 biểu thức chính quy (mẫu sai thì thanh tìm viền đỏ và giữ kết quả cũ). Văn bản được tìm trong tên, ID (hex hoặc

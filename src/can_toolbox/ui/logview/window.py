@@ -215,7 +215,8 @@ class LogViewerWindow(QMainWindow):
         self.dbc_lookup = DbcLookupPanel(self.dbcs, self._binder)
         self.dbc_lookup.plot_blocker = self._lookup_plot_blocker
         # Not a dock: a window of its own that opens full screen, for searching big DBC files at a glance.
-        self.lookup_window = ToolWindow(self, self.dbc_lookup, self._binder, settings=self._settings, key="dbc_lookup")
+        # No parent: an owned window would stay above the viewer, hide it once maximized and have no taskbar button.
+        self.lookup_window = ToolWindow(None, self.dbc_lookup, self._binder, settings=self._settings, key="dbc_lookup")
         self.markers_panel = MarkersPanel(self._binder)
         self.pins: list[EventKey] = []
         self.reference: EventKey | None = None
@@ -3166,6 +3167,7 @@ class LogViewerWindow(QMainWindow):
 
     def closeEvent(self, event) -> None:
         self._save_window_state()
+        self.lookup_window.close()  # it has no parent: it would keep the application alive and not save its size
         self._closing = True
         self._decode_queue.clear()
         self._cancel_dbc_load()

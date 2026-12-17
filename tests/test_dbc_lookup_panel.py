@@ -314,8 +314,9 @@ def test_the_value_table_has_its_own_titled_pane_and_marks_the_match(panel):
 def test_a_decimal_id_match_is_named_in_found_in(panel):
     _type(panel, "1024")
     assert len(panel.model.hits) == 2
-    text, spans = panel.model.cell(0, 6)
-    assert text == "ID (dec): 1024" and spans == ((10, 14),)
+    text, spans = panel.model.cell(0, 2)
+    assert text == "0x400  (1024)" and spans == ((8, 12),)  # highlighted in the ID column ...
+    assert panel.model.cell(0, 6)[0] == ""  # ... so Found in does not repeat it
 
 
 def test_a_second_change_while_the_first_read_runs_keeps_the_old_thread_alive_and_shows_the_newest(
@@ -404,9 +405,13 @@ def test_the_id_column_carries_the_decimal_id_so_the_details_do_not_repeat_it(pa
 
 def test_the_lookup_is_a_window_of_its_own_not_a_dock(window):
     assert window.lookup_window.centralWidget() is window.dbc_lookup
+    assert window.lookup_window.parent() is None  # an owned window would sit above the viewer for good
     assert not hasattr(window, "lookup_dock")
     assert window.lookup_window.windowTitle() == "DBC Lookup"
     window.dbc_lookup_action.trigger()
     assert window.lookup_window.isMaximized()
+    window.dbc_lookup.field.setText("gear")
     window.lookup_window.close()
-    assert window.dbc_lookup.field is not None  # closing hides it and keeps what was typed
+    assert window.lookup_window.isHidden() and window.dbc_lookup.field.text() == "gear"
+    window.dbc_lookup_action.trigger()
+    assert window.lookup_window.isVisible() and window.dbc_lookup.field.text() == "gear"
