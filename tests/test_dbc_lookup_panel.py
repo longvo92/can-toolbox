@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+import pathlib
+
 import pytest
 
 pytest.importorskip("PySide6.QtCore")
@@ -415,3 +417,22 @@ def test_the_lookup_is_a_window_of_its_own_not_a_dock(window):
     assert window.lookup_window.isHidden() and window.dbc_lookup.field.text() == "gear"
     window.dbc_lookup_action.trigger()
     assert window.lookup_window.isVisible() and window.dbc_lookup.field.text() == "gear"
+
+
+def test_a_dbc_replaced_with_the_same_size_and_time_stamp_is_read_again(tmp_path, app, dbc_file):
+    import os
+
+    widget = DbcLookupPanel(DbcSet([(dbc_file, 0)]), TextBinder("en"))
+    widget.show()
+    widget.activate()
+    _settle(widget)
+    before = widget._signature
+    stat = os.stat(dbc_file)
+    text = pathlib.Path(dbc_file).read_text(encoding="utf-8")
+    replacement = tmp_path / "replacement.dbc"
+    replacement.write_text(text.replace("Gearbox", "Gearbax"), encoding="utf-8")  # same length
+    os.utime(replacement, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+    os.replace(replacement, dbc_file)  # a new file under the old name, with the old size and modification time
+    assert os.stat(dbc_file).st_size == stat.st_size and os.stat(dbc_file).st_mtime_ns == stat.st_mtime_ns
+    assert widget._files_signature() != before
+    widget.close()

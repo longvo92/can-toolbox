@@ -201,3 +201,21 @@ def test_the_fields_of_a_hit_are_worked_out_on_demand(index):
     assert hits[0]._fields is None  # nothing computed for a result nobody looks at
     assert {field.label for field in hits[0].fields} == {"Message", "Signal", "Message comment", "Comment"}
     assert hits[0]._fields is not None
+
+
+def test_a_regex_that_backtracks_forever_is_stopped_instead_of_freezing_the_search(tmp_path, monkeypatch):
+    from can_toolbox.canlog import dbc_lookup
+
+    dbc = tmp_path / "long.dbc"
+    dbc.write_text(
+        'VERSION ""\nNS_ :\nBS_:\nBU_: ECU\nBO_ 256 Engine: 8 ECU\n SG_ Rpm : 0|16@1+ (1,0) [0|100] "rpm" ECU\n'
+        f'CM_ SG_ 256 Rpm "{"a" * 40}!";\n', encoding="utf-8")
+    index = build_index([(str(dbc), 0)])
+    monkeypatch.setattr(dbc_lookup, "MATCH_TIMEOUT", 0.05)
+    import time
+
+    start = time.perf_counter()
+    with pytest.raises(QueryError, match="too long"):
+        search(index.rows, Query("(a|aa)+$", regex=True))  # exponential in a backtracking engine
+    assert time.perf_counter() - start < 5
+    assert len(search(index.rows, Query("rpm"))) == 1  # an ordinary search is unaffected

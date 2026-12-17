@@ -7,7 +7,7 @@ GUI-only Windows desktop app shipped as one PyInstaller exe. The window is a CAN
 - `scripts/` (`build.py`, `release_check.py`, `check_vendored.py` (vendored DBC comparison files against the dbc-compare-tool checkout), `smoke.py`, `evaluate_pairing.py`, `screenshots.py` (README screenshots of the viewer; needs a real display), `examples/` (DBC baselines, `blf/` signal-definition samples), `resources/help/`, `resources/icons/` (toolbar SVGs tinted per theme), `tests/`; Windows launcher `run_gui.bat`.
 
 ## Runtime
-- Python >=3.11; PySide6, pyqtgraph, asammdf, cantools, openpyxl, numba, numpy, scipy, python-can and PyYAML as declared in `pyproject.toml`. MATLAB only for Dataset export.
+- Python >=3.11; PySide6, pyqtgraph, asammdf, cantools, openpyxl, numba, numpy, scipy, python-can, PyYAML and regex (DBC Lookup's time-limited regular expressions) as declared in `pyproject.toml`. MATLAB only for Dataset export.
 - Distributed only as the exe: add runtime libraries freely when they help; no pyzw/zipapp or CLI builds.
 
 ## Commands

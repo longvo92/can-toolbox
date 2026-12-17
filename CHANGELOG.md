@@ -17,7 +17,8 @@ for the procedure.
   log open, through a find bar like a code editor's: **Aa** (match case), **ab** (whole word) and **.\*** (regular
   expression). It looks in names, IDs (hex and decimal), comments, units, value tables, nodes and attributes, highlights
   what matched, and shows the details of the selected signal. Search all files or one; **Add to Graph** draws a signal
-  that is in the open log.
+  that is in the open log. A regular expression that would run for ever on a DBC is stopped with a message (a new
+  dependency, `regex`, limits its time).
 
 ## [2.14.1] - 2026-12-17
 

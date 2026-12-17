@@ -226,7 +226,12 @@ def build_index(assignments: Sequence[tuple[str, int]], *, cancelled: Callable[[
 # -- searching --------------------------------------------------------------------------------------------------
 
 class QueryError(ValueError):
-    """The text is not a valid regular expression; the message says why."""
+    """The text is not a usable regular expression (invalid, or so slow on this data that it was stopped)."""
+
+
+# One look of a pattern at one text may take this long. ``re`` cannot be interrupted (and holds the GIL), so a
+# pattern such as ``(a+)+b`` over a long near-match would freeze the window; the ``regex`` module stops it.
+MATCH_TIMEOUT = 0.5
 
 
 @dataclass(frozen=True)
@@ -236,16 +241,21 @@ class Query:
     whole_word: bool = False
     regex: bool = False
 
-    def pattern(self) -> re.Pattern[str] | None:
-        """The compiled query; ``None`` for an empty text (everything matches). Raises :class:`QueryError`."""
+    def pattern(self):
+        """The compiled query; ``None`` for an empty text (everything matches). Raises :class:`QueryError`.
+
+        Its ``search`` and ``finditer`` are called with ``timeout=MATCH_TIMEOUT`` (a ``regex`` pattern).
+        """
         if not self.text:
             return None
+        import regex
+
         source = self.text if self.regex else re.escape(self.text)
         if self.whole_word:
             source = rf"(?<!\w)(?:{source})(?!\w)"
         try:
-            return re.compile(source, 0 if self.match_case else re.IGNORECASE)
-        except re.error as error:
+            return regex.compile(source, 0 if self.match_case else regex.IGNORECASE)
+        except regex.error as error:
             raise QueryError(str(error)) from error
 
 
@@ -266,7 +276,7 @@ class Hit:
     __slots__ = ("row", "_fields", "_pattern")
 
     def __init__(self, row: LookupRow, fields: tuple[FieldHit, ...] | None = None,
-                 pattern: re.Pattern[str] | None = None) -> None:
+                 pattern=None) -> None:
         self.row = row
         self._fields = () if (fields is None and pattern is None) else fields
         self._pattern = pattern
@@ -290,12 +300,16 @@ class Hit:
         return tuple(hit for hit in self.fields if hit.label not in shown)
 
 
-def _field_hits(row: LookupRow, pattern: re.Pattern[str] | None) -> tuple[FieldHit, ...]:
+def _field_hits(row: LookupRow, pattern) -> tuple[FieldHit, ...]:
     if pattern is None:
         return ()
     found: list[FieldHit] = []
     for label, text in row.fields:
-        spans = tuple((match.start(), match.end()) for match in pattern.finditer(text) if match.end() > match.start())
+        try:
+            matches = list(pattern.finditer(text, timeout=MATCH_TIMEOUT))
+        except TimeoutError:  # the row matched, but marking where is not worth a freeze: it is listed without marks
+            continue
+        spans = tuple((match.start(), match.end()) for match in matches if match.end() > match.start())
         if spans:
             found.append(FieldHit(label, text, spans))
     return tuple(found)
@@ -315,21 +329,24 @@ def search(rows: Iterable[LookupRow], query: Query) -> list[Hit]:
     # (``\s`` matches the line break between them): it is checked field by field for the rows that pass.
     joined = "\n" not in query.text and (not query.regex or _CONTEXT.search(query.text) is None)
     hits: list[Hit] = []
-    for row in rows:
-        if joined:
-            if pattern.search(row.haystack) is None:
+    try:
+        for row in rows:
+            if joined:
+                if pattern.search(row.haystack, timeout=MATCH_TIMEOUT) is None:
+                    continue
+                if query.regex and not _in_a_field(row, pattern):
+                    continue
+            elif not _in_a_field(row, pattern):
                 continue
-            if query.regex and not _in_a_field(row, pattern):
-                continue
-        elif not _in_a_field(row, pattern):
-            continue
-        hits.append(Hit(row, pattern=pattern))
+            hits.append(Hit(row, pattern=pattern))
+    except TimeoutError as error:
+        raise QueryError("This regular expression takes too long on these DBC files; make it simpler.") from error
     return hits
 
 
-def _in_a_field(row: LookupRow, pattern: re.Pattern[str]) -> bool:
+def _in_a_field(row: LookupRow, pattern) -> bool:
     for _label, text in row.fields:
-        for match in pattern.finditer(text):
+        for match in pattern.finditer(text, timeout=MATCH_TIMEOUT):
             if match.end() > match.start():
                 return True
     return False

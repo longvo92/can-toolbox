@@ -446,9 +446,10 @@ class DbcLookupPanel(QWidget):
         for path, channel in self._dbcs.assignments:
             try:
                 info = os.stat(path)
-                state.append((path, channel, info.st_mtime_ns, info.st_size))
+                # The inode and the change time tell a replaced file that kept its size and its time stamp.
+                state.append((path, channel, info.st_mtime_ns, info.st_size, info.st_ino, info.st_ctime_ns))
             except OSError:
-                state.append((path, channel, None, None))
+                state.append((path, channel, None, None, None, None))
         return tuple(state)
 
     def showEvent(self, event) -> None:
