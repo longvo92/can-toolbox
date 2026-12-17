@@ -11,6 +11,14 @@ for the procedure.
 
 ## [Unreleased]
 
+### Added
+
+- **DBC Lookup.** **Tools → DBC Lookup…** searches every message and signal of the DBC files in **DBC Files**, with no
+  log open, through a find bar like a code editor's: **Aa** (match case), **ab** (whole word) and **.\*** (regular
+  expression). It looks in names, IDs (hex and decimal), comments, units, value tables, nodes and attributes, highlights
+  what matched, and shows the details of the selected signal. Search all files or one; **Add to Graph** draws a signal
+  that is in the open log.
+
 ## [2.14.1] - 2026-12-17
 
 ### Fixed

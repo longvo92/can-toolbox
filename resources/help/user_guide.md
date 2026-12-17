@@ -68,6 +68,18 @@ the open logs, and the databases under the channel each one decodes.
 A database on a channel wins over one on **All channels**. Dropping `.dbc` files on the window adds them for all
 channels.
 
+### Look up a DBC
+
+**Tools → DBC Lookup…** searches every message and signal of the files in this list, with no log open. **Search in**
+picks all files or one; **Add DBC…**, or a `.dbc` file dropped on the panel, adds a file to the list.
+
+The search bar works like a code editor's: **Aa** matches case, **ab** whole words, **.\*** reads the text as a
+regular expression (a bad pattern outlines the bar in red and keeps the last results). The text is looked for in names,
+IDs (hex or decimal), comments, units, value tables (`2 = Drive`), sender and receiver nodes and attributes. The
+matched text is highlighted, and **Found in** names a match that no other column shows. Select a row for the start
+bit, factor, range, value table and comments. **Add to Graph** (or a double-click) draws the signal when the open log
+has its message.
+
 ## The trace
 
 It lists every frame: time, channel, ID (extended IDs end in `x`, as in CANoe), message name, direction, type, DLC

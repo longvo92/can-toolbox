@@ -66,6 +66,17 @@ của các log đang mở, cùng database dưới channel mà mỗi file decode.
 Database gán cho một channel được ưu tiên hơn database ở **Mọi channel**. Kéo thả file `.dbc` vào cửa sổ sẽ thêm
 cho mọi channel.
 
+### Tra cứu DBC
+
+**Công cụ → Tra cứu DBC…** tìm mọi message và signal của các file trong danh sách này, không cần mở log. **Tìm trong**
+chọn tất cả file hoặc một file; **Thêm DBC…**, hoặc thả file `.dbc` vào panel, thêm file vào danh sách.
+
+Thanh tìm kiếm giống của trình soạn thảo code: **Aa** phân biệt hoa thường, **ab** khớp cả từ, **.\*** coi văn bản là
+biểu thức chính quy (mẫu sai thì thanh tìm viền đỏ và giữ kết quả cũ). Văn bản được tìm trong tên, ID (hex hoặc
+thập phân), ghi chú, đơn vị, value table (`2 = Drive`), node gửi và nhận, và attribute. Phần khớp được tô sáng, còn
+**Tìm thấy ở** cho biết chỗ khớp mà cột khác không hiện. Chọn một dòng để xem start bit, factor, khoảng giá trị,
+value table và ghi chú. **Thêm vào đồ thị** (hoặc nhấp đúp) vẽ signal khi log đang mở có message của nó.
+
 ## Trace
 
 Trace liệt kê từng frame: thời gian, channel, ID (ID extended kết thúc bằng `x` như CANoe), tên message, hướng,

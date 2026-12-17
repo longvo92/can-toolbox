@@ -86,6 +86,8 @@ class Theme:
     marker_row: str
     # The bytes of a frame that differ from the reference frame's, in the trace's Data column.
     diff_bg: str
+    # The text a find bar matched, in the results it filtered; the cell's text stays readable on it.
+    find_match: str
     grid_alpha: float
     curves: tuple[str, ...]
 
@@ -146,6 +148,7 @@ LIGHT = Theme(
     marker="#8e24aa",
     marker_row="#efdcf5",
     diff_bg="#ffe08a",
+    find_match="#ffd866",
     grid_alpha=1.0,
     curves=("#1d4ed8", "#dc2626", "#16a34a", "#9333ea", "#ea580c", "#0891b2", "#be185d", "#4d7c0f",
             "#7c3aed", "#b45309", "#0f766e", "#e11d48", "#2563eb", "#65a30d", "#c026d3", "#475569"),
@@ -204,6 +207,7 @@ DARK = Theme(
     marker="#d28cf0",
     marker_row="#42264e",
     diff_bg="#5e4700",
+    find_match="#6b5200",
     grid_alpha=1.0,
     curves=("#60a5fa", "#f87171", "#4ade80", "#c084fc", "#fb923c", "#22d3ee", "#f472b6", "#a3e635",
             "#a78bfa", "#fbbf24", "#2dd4bf", "#fb7185", "#38bdf8", "#bef264", "#e879f9", "#aab6cc"),
@@ -276,6 +280,20 @@ QToolButton:pressed, QToolButton:checked { background: $pressed; }
 QToolButton:focus { border-color: $accent; }
 QToolButton:disabled { color: $disabled_text; background: $disabled_bg; }
 QToolButton[active="true"] { border: 1px solid $accent; }
+QToolButton#findToggle {
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 4px;
+    padding: 0;
+    font-size: 9pt;
+    font-weight: 600;
+}
+QToolButton#findToggle:hover { background: $hover; }
+QToolButton#findToggle:checked {
+    background: $accent_tint;
+    border: 1px solid $accent;
+}
+QToolButton#findToggle:focus { border: 1px solid $accent; }
 QToolButton::menu-indicator {
     subcontrol-origin: padding;
     subcontrol-position: right center;

@@ -41,6 +41,7 @@ from can_toolbox.ui.logview.command_palette import (
     signal_items,
 )
 from can_toolbox.ui.logview.condition_control import ConditionController
+from can_toolbox.ui.logview.dbc_lookup_panel import DbcLookupPanel
 from can_toolbox.ui.logview.dbc_panel import DbcPanel
 from can_toolbox.ui.logview.dbc_set import DbcSet
 from can_toolbox.ui.logview.detail_panel import DetailPanel
@@ -96,6 +97,7 @@ TRACE_SHARE = 0.4
 PANEL_SIZES = {
     "logsDock": (360, 420), "dbcDock": (420, 420), "markersDock": (420, 360), "statisticsDock": (560, 460),
     "logInfoDock": (460, 280), "signalBrowserDock": (380, 620), "traceDock": (640, 560),
+    "dbcLookupDock": (900, 780),
 }
 # Narrower than this: the left column (260) + signal list (260) + a usable graph no longer fit.
 COLLAPSE_WIDTH = 1200
@@ -210,6 +212,8 @@ class LogViewerWindow(QMainWindow):
         self.logs_panel = LogsPanel(self.logs, self._binder)
         self.dbc_panel = DbcPanel(self.dbcs, self.logs, self._binder)
         self.dbc_panel.open_channels = lambda: {channel for entry in self.logs for channel in entry.channels()}
+        self.dbc_lookup = DbcLookupPanel(self.dbcs, self._binder)
+        self.dbc_lookup.plot_blocker = self._lookup_plot_blocker
         self.markers_panel = MarkersPanel(self._binder)
         self.pins: list[EventKey] = []
         self.reference: EventKey | None = None
@@ -270,6 +274,7 @@ class LogViewerWindow(QMainWindow):
         self._recent_workspaces = RecentFiles(self._settings, SETTINGS_PREFIX + "recent_workspaces", RECENT_LOGS)
         self.dbc_action = self._action("DBC Files…", icon="dbc")
         self.export_action = self._action("Export…", "Ctrl+E", icon="export")
+        self.dbc_lookup_action = self._action("DBC Lookup…")
         self.new_workspace_action = self._action("New Workspace", "Ctrl+N")
         self.open_workspace_action = self._action("Open Workspace…")
         self.save_workspace_action = self._action("Save Workspace…", "Ctrl+S")
@@ -487,9 +492,10 @@ class LogViewerWindow(QMainWindow):
         self.statistics_dock = self._dock("Statistics", self.statistics_tabs, right, "statisticsDock")
         self.info_dock = self._dock("Log Info", self.info, right, "logInfoDock")
         self.browser_dock = self._dock("Signal Browser", self.signal_browser, left, "signalBrowserDock")
+        self.lookup_dock = self._dock("DBC Lookup", self.dbc_lookup, left, "dbcLookupDock")
         # The panels a small window collapses (see _apply_compact) are all but the Trace.
         self.panel_docks = (self.logs_dock, self.dbc_dock, self.markers_dock, self.statistics_dock, self.info_dock,
-                            self.browser_dock)
+                            self.browser_dock, self.lookup_dock)
         self.side_docks = self.panel_docks
         for dock in self.panel_docks:
             dock.setFloating(True)
@@ -792,6 +798,7 @@ class LogViewerWindow(QMainWindow):
         self.tools_menu = self.menuBar().addMenu("")
         self._binder.bind(self.tools_menu.setTitle, "Tools")
         self.tools_menu.addAction(self.export_action)
+        self.tools_menu.addAction(self.dbc_lookup_action)
 
     def _build_display_menu(self) -> None:
         """Hex or decimal IDs and data bytes, symbolic or numeric signal values: one choice each."""
@@ -921,6 +928,12 @@ class LogViewerWindow(QMainWindow):
         self.channel_statistics.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.channel_statistics.customContextMenuRequested.connect(self._show_channel_menu)
         self.signal_browser.plot_requested.connect(self.plot_signal)
+        self.dbc_lookup_action.triggered.connect(self.show_dbc_lookup)
+        self.dbc_lookup.plot_requested.connect(self.plot_signal)
+        self.dbc_lookup.add_requested.connect(lambda: self._add_dbc_dialog(0))
+        self.dbc_lookup.files_dropped.connect(self.add_dbcs)
+        # Shown by a restored layout or the View menu rather than Tools: still reads the files, but only on screen.
+        self.lookup_dock.visibilityChanged.connect(lambda shown: shown and self.isVisible() and self.dbc_lookup.activate())
         self.signal_browser.add_selected.connect(self._plot_selected)
         # Ticking the panel also brings it to the front, as the search buttons do.
         self.signal_browser_action.triggered.connect(lambda shown: shown and self._open_signal_browser())
@@ -1173,6 +1186,7 @@ class LogViewerWindow(QMainWindow):
         self.signal_browser.update_language()
         self.markers_panel.update_language()
         self.dbc_panel.update_language()
+        self.dbc_lookup.update_language()
         self.marker_control.set_markers(self.marker_control.markers)
         key, parameters = self._status
         self._set_status(key, **parameters)
@@ -1258,7 +1272,7 @@ class LogViewerWindow(QMainWindow):
             self._online.stop(open_log=False)
         for worker in (self.worker, self.stats_worker, self.channel_worker, self.warm_worker, self.cleanup_worker,
                        self.decode_worker, self.expand_worker, self.condition.worker, self.sort_control.worker, self.dbc_worker,
-                       *self._retired):
+                       self.dbc_lookup.worker, *self._retired):
             if worker and worker.isRunning():
                 worker.cancelled.set()
                 worker.wait(5000)
@@ -1266,7 +1280,7 @@ class LogViewerWindow(QMainWindow):
     def wait_for_workers(self, timeout_ms: int = 5000) -> None:
         for worker in (self.worker, self.stats_worker, self.channel_worker, self.warm_worker, self.cleanup_worker,
                        self.decode_worker, self.expand_worker, self.condition.worker, self.sort_control.worker, self.dbc_worker,
-                       *self._retired):
+                       self.dbc_lookup.worker, *self._retired):
             if worker:
                 worker.wait(timeout_ms)
 
@@ -2308,6 +2322,21 @@ class LogViewerWindow(QMainWindow):
         self.dbc_dock.show()
         self.dbc_dock.raise_()
         self.dbc_panel.tree.setFocus()
+
+    def show_dbc_lookup(self) -> None:
+        """Open DBC Lookup with the cursor in its find bar, the text of the last search selected."""
+        self.open_panel(self.lookup_dock)
+        self.dbc_lookup.activate()
+        self.dbc_lookup.field.setFocus()
+        self.dbc_lookup.field.selectAll()
+
+    def _lookup_plot_blocker(self, ref) -> str | None:
+        """Why DBC Lookup cannot draw ``ref`` now (a translation key), or None when it can."""
+        if self.view is None:
+            return "No log is open."
+        if not self._in_log(ref):
+            return "This message is not in the open log."
+        return None
 
     def _dbc_start_dir(self) -> str:
         return str(Path(self.dbcs.assignments[-1][0]).parent) if self.dbcs.assignments else ""
