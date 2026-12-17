@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
+from functools import cached_property
 from typing import Protocol
 
 import numpy as np
@@ -38,14 +39,17 @@ class QueryError(ValueError):
 
 @dataclass(frozen=True)
 class FrameQuery:
-    """Identifiers, ID ranges and message-name fragments; a frame matching any term (and no ``!`` term) passes.
+    """Identifiers, ID ranges and name fragments; a frame matching any term (and no ``!`` term) passes.
 
     Text syntax, terms separated by commas or spaces: ``100`` (hex ID),
     ``18FF0001x`` (extended, CANoe notation), ``100-1FF`` (range) and any
-    other word as a case-insensitive message-name fragment. A term starting with ``!``
-    excludes what it matches (``!100``); with only such terms, everything else passes. With ``regex=True`` the
-    whole text is one case-insensitive regular expression searched in the message
-    name and in the ID in hexadecimal (``100``, ``18FF0001x``), whatever the trace displays.
+    other word as a name fragment: it matches the name of the message or of one of its signals. A term starting
+    with ``!`` excludes what it matches (``!100``); with only such terms, everything else passes. With
+    ``regex=True`` the whole text is one regular expression searched in the message name, its signal names and
+    the ID in hexadecimal (``100``, ``18FF0001x``), whatever the trace displays.
+
+    Names ignore case unless ``match_case``; ``whole_word`` lets a fragment match only a whole word (an underscore
+    joins words: ``Speed`` is not found in ``Speed_Kph``). Neither changes how IDs are read.
     """
 
     ids: tuple[IdMatch, ...] = ()
@@ -53,14 +57,18 @@ class FrameQuery:
     pattern: re.Pattern | None = None
     excluded_ids: tuple[IdMatch, ...] = ()
     excluded_names: tuple[str, ...] = ()
+    match_case: bool = False
+    whole_word: bool = False
 
     @classmethod
-    def parse(cls, text: str, regex: bool = False) -> FrameQuery:
+    def parse(cls, text: str, regex: bool = False, match_case: bool = False,
+              whole_word: bool = False) -> FrameQuery:
         if regex:
             if not text.strip():
                 return cls()
             try:
-                return cls(pattern=re.compile(text.strip(), re.IGNORECASE))
+                return cls(pattern=re.compile(_name_source(text.strip(), True, whole_word), _flags(match_case)),
+                           match_case=match_case, whole_word=whole_word)
             except re.error as error:
                 raise QueryError(str(error)) from error
         wanted: tuple[list[IdMatch], list[str]] = ([], [])
@@ -78,36 +86,54 @@ class FrameQuery:
                     extended = True if any(match.group(2) for match in parsed) else None
                     ids.append(IdMatch(min(values), max(values), extended))
                     continue
-            names.append(term.casefold())
-        return cls(tuple(wanted[0]), tuple(wanted[1]), None, tuple(excluded[0]), tuple(excluded[1]))
+            names.append(term if match_case else term.casefold())
+        return cls(tuple(wanted[0]), tuple(wanted[1]), None, tuple(excluded[0]), tuple(excluded[1]),
+                   match_case, whole_word)
 
     def __bool__(self) -> bool:
         return bool(self.ids or self.names or self.pattern or self.excluded_ids or self.excluded_names)
 
-    def _pattern_hit(self, pair: tuple[int, int], names: dict[tuple[int, int], str]) -> bool:
-        """Whether the regex matches the message name or the ID text of one (channel, key) pair."""
-        return bool(self.pattern.search(names.get(pair, "")) or self.pattern.search(format_key(pair[1])))
+    @cached_property
+    def _name_patterns(self) -> tuple[re.Pattern, ...]:
+        return tuple(re.compile(_name_source(term, False, self.whole_word), _flags(self.match_case))
+                     for term in self.names)
 
-    def mask(self, table: FrameTable, rows: np.ndarray, names: dict[tuple[int, int], str]) -> np.ndarray:
-        """Boolean mask over ``rows``; ``names`` maps (channel, message key) to a message name."""
+    @cached_property
+    def _excluded_patterns(self) -> tuple[re.Pattern, ...]:
+        return tuple(re.compile(_name_source(term, False, self.whole_word), _flags(self.match_case))
+                     for term in self.excluded_names)
+
+    def _pattern_hit(self, pair: tuple[int, int], names: dict[tuple[int, int], str],
+                     signals: dict[tuple[int, int], tuple[str, ...]]) -> bool:
+        """Whether the regex matches the message name, a signal name or the ID text of one (channel, key) pair."""
+        return (any(self.pattern.search(text) for text in _texts(pair, names, signals))
+                or bool(self.pattern.search(format_key(pair[1]))))
+
+    def mask(self, table: FrameTable, rows: np.ndarray, names: dict[tuple[int, int], str],
+             signals: dict[tuple[int, int], tuple[str, ...]] | None = None) -> np.ndarray:
+        """Boolean mask over ``rows``; ``names`` maps (channel, message key) to a message name and ``signals`` to
+        the names of its signals."""
         if not self:
             return np.ones(len(rows), np.bool_)
+        signals = signals or {}
         if self.pattern is not None:
             pairs = pair_keys(table, rows)
             unique, inverse = np.unique(pairs, return_inverse=True)
-            wanted = np.asarray([self._pattern_hit(_split_pair(int(pair)), names) for pair in unique], np.bool_)
+            wanted = np.asarray([self._pattern_hit(_split_pair(int(pair)), names, signals) for pair in unique],
+                                np.bool_)
             return wanted[inverse] if len(unique) else np.zeros(len(rows), np.bool_)
         if self.ids or self.names:
-            hit = self._matches(table, rows, names, self.ids, self.names)
+            hit = self._matches(table, rows, names, signals, self.ids, self._name_patterns)
         else:
             hit = np.ones(len(rows), np.bool_)  # only exclusions
         if self.excluded_ids or self.excluded_names:
-            hit &= ~self._matches(table, rows, names, self.excluded_ids, self.excluded_names)
+            hit &= ~self._matches(table, rows, names, signals, self.excluded_ids, self._excluded_patterns)
         return hit
 
     @staticmethod
     def _matches(table: FrameTable, rows: np.ndarray, names: dict[tuple[int, int], str],
-                 id_terms: tuple[IdMatch, ...], name_terms: tuple[str, ...]) -> np.ndarray:
+                 signals: dict[tuple[int, int], tuple[str, ...]], id_terms: tuple[IdMatch, ...],
+                 name_terms: tuple[re.Pattern, ...]) -> np.ndarray:
         """The rows any of the terms matches."""
         hit = np.zeros(len(rows), np.bool_)
         ids = table.arbitration_id[rows]
@@ -122,13 +148,31 @@ class FrameQuery:
             unique, inverse = np.unique(pairs, return_inverse=True)
             wanted = np.asarray(
                 [
-                    any(fragment in names.get(_split_pair(int(pair)), "").casefold() for fragment in name_terms)
+                    any(term.search(text) for term in name_terms
+                        for text in _texts(_split_pair(int(pair)), names, signals))
                     for pair in unique
                 ],
                 np.bool_,
             )
             hit |= wanted[inverse]
         return hit
+
+
+def _flags(match_case: bool) -> int:
+    return 0 if match_case else re.IGNORECASE
+
+
+def _name_source(text: str, regex: bool, whole_word: bool) -> str:
+    """The regular expression of a name term: the text itself or its escape, optionally a whole word."""
+    source = text if regex else re.escape(text)
+    return rf"(?<!\w)(?:{source})(?!\w)" if whole_word else source
+
+
+def _texts(pair: tuple[int, int], names: dict[tuple[int, int], str],
+           signals: dict[tuple[int, int], tuple[str, ...]]) -> tuple[str, ...]:
+    """What a name term is looked for in: the message name and the names of its signals."""
+    name = names.get(pair, "")
+    return (name, *signals.get(pair, ())) if name else ()
 
 
 @dataclass(frozen=True)
@@ -147,9 +191,10 @@ class FrameFilter:
     frames: np.ndarray | None = field(default=None, compare=False)
 
     def mask(self, table: FrameTable, rows: np.ndarray, names: dict[tuple[int, int], str],
-             sources: np.ndarray | None = None) -> np.ndarray:
+             sources: np.ndarray | None = None,
+             signals: dict[tuple[int, int], tuple[str, ...]] | None = None) -> np.ndarray:
         flags = table.flags[rows]
-        keep = self.query.mask(table, rows, names)
+        keep = self.query.mask(table, rows, names, signals)
         if self.channels:
             keep &= np.isin(table.channel[rows], np.fromiter(self.channels, np.int64))
         if self.sources and sources is not None:
@@ -364,6 +409,7 @@ class LogView:
         # Dense codes: pair_values[pair_codes[i]] == _pairs[i]; pair_values is sorted.
         self.pair_codes, self.pair_values = dense_pair_codes(self._pairs)
         self._names: dict[tuple[int, int], str] = {}
+        self._signal_names: dict[tuple[int, int], tuple[str, ...]] = {}
         self.set_database(self.database)
         self.filter = FrameFilter()
         self.rows = self.order
@@ -375,11 +421,13 @@ class LogView:
     def set_database(self, database: LogDatabase) -> None:
         self.database = database
         self._names = {}
+        self._signal_names = {}
         for pair in self.pair_values.tolist():
             channel, key = _split_pair(pair)
             name = database.message_name(key, channel) if database else ""
             if name:
                 self._names[(channel, key)] = name
+                self._signal_names[(channel, key)] = database.signal_names(key, channel)
 
     def undescribed_keys(self) -> list[int]:
         """Message keys seen on a channel where no assigned database describes them, sorted.
@@ -400,7 +448,7 @@ class LogView:
 
     def apply(self, frame_filter: FrameFilter) -> np.ndarray:
         self.filter = frame_filter
-        keep = frame_filter.mask(self.frames, self.order, self._names, self.sources)
+        keep = frame_filter.mask(self.frames, self.order, self._names, self.sources, self._signal_names)
         self.rows = self.order[keep]
         self.row_times = self.frames.time_ns[self.rows]
         return self.rows
@@ -418,7 +466,7 @@ class LogView:
         rows = self.rows if rows is None else np.asarray(rows)
         if not query or not len(rows):
             return -1
-        return _next_hit(query.mask(self.frames, rows, self._names), start, forward, where)
+        return _next_hit(query.mask(self.frames, rows, self._names, self._signal_names), start, forward, where)
 
     def find_in_mask(self, frames: np.ndarray, start: int, forward: bool = True, rows: np.ndarray | None = None,
                      where: np.ndarray | None = None) -> int:

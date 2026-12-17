@@ -13,6 +13,9 @@ for the procedure.
 
 ### Added
 
+- **A find bar for the trace.** The trace's search field has **Aa** (match case), **ab** (whole word) and **.\*** (regular
+  expression) inside it, like a code editor's, and a name now also matches the **signals** of a message: `EngSpeed`
+  filters or finds the frames of the message that carries it. Changing a button applies it at once; workspaces keep them.
 - **DBC Lookup.** **Tools → DBC Lookup…** opens a full-screen window that searches every message and signal of the DBC files in **DBC Files**, with no
   log open, through a find bar like a code editor's: **Aa** (match case), **ab** (whole word) and **.\*** (regular
   expression). It looks in names, IDs (hex and decimal), comments, units, value tables, nodes and attributes, highlights

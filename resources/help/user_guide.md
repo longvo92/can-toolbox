@@ -105,7 +105,12 @@ and data. Error frames are red. **View → Trace** shows or hides it.
 One field above the trace does both jobs. Type IDs, ranges and name fragments, for example
 `100, 200-2FF, 18FF00x, Engine`, or a **signal condition**; the label at its left shows which one
 it took (**ID** or **ƒ**). Press Enter to apply. **Show** narrows the trace by **Channel**,
-**Direction** and **Show error frames**; the **.\*** button reads the text as a regular expression.
+**Direction** and **Show error frames**.
+
+A name fragment matches the name of a message **or of one of its signals**: `EngSpeed` finds the frames of the
+message that carries it. The three buttons inside the field work like a code editor's find bar: **Aa** matches
+case, **ab** whole words only (`Eng` does not find `Engine`), **.\*** reads the text as a regular expression, also
+searched in signal names. Changing one applies it at once; the ✕ empties the field.
 
 - `!` before a term hides what it matches: `!100`, `!100-1FF`, `!Engine`.
 - Names are suggested as you type; press ↓ in the empty field for your last ten searches.

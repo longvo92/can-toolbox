@@ -41,6 +41,7 @@ from PySide6.QtWidgets import (
 )
 
 from can_toolbox.ui import theme as app_theme
+from can_toolbox.ui.logview.find_field import FindField
 from can_toolbox.ui.logview.signal_tree import SignalTree
 from can_toolbox.ui.logview.trace import (
     DATA_COLUMN,
@@ -60,6 +61,8 @@ from can_toolbox.ui.widgets import (
 )
 
 TRACE_REGEX_KEY = "logview/trace/filter_regex"
+TRACE_CASE_KEY = "logview/trace/filter_case"
+TRACE_WORD_KEY = "logview/trace/filter_word"
 SEARCH_HISTORY_KEY = "logview/trace/search_history"
 SEARCH_HISTORY_LIMIT = 10
 # The last term of a search: what the suggestions complete.
@@ -716,13 +719,17 @@ class FilterBar(QWidget):
 
         self.kind_label = QLabel()
         self.kind_label.setObjectName("hintLabel")
-        self.search_input = QLineEdit()
-        self.search_input.setClearButtonEnabled(True)
-        self.search_input.setMinimumWidth(220)
-        self.search_input.setMaximumWidth(420)
-        self.regex_button = regex_toggle(binder)
+        # One find bar like a code editor's: Match case, Whole word and Regular expression inside the field.
+        self.search_input = FindField(binder, clearable=True)
+        self.search_input.setMinimumWidth(240)
+        self.search_input.setMaximumWidth(440)
+        self.regex_button = self.search_input.regex_button
+        self.case_button = self.search_input.match_case_button
+        self.word_button = self.search_input.whole_word_button
         if settings is not None:
             self.regex_button.setChecked(settings.value(TRACE_REGEX_KEY, False, type=bool))
+            self.case_button.setChecked(settings.value(TRACE_CASE_KEY, False, type=bool))
+            self.word_button.setChecked(settings.value(TRACE_WORD_KEY, False, type=bool))
         self.filter_button = _ChoiceButton()
         self.filter_button.setObjectName("compactButton")
         self.filter_button.setCheckable(True)
@@ -778,7 +785,6 @@ class FilterBar(QWidget):
         layout.setSpacing(5)
         layout.addWidget(self.kind_label)
         layout.addWidget(self.search_input, 100)  # grows to its maximum before the stretch takes the rest
-        layout.addWidget(self.regex_button)
         layout.addWidget(self.filter_button)
         layout.addWidget(self.find_button)
         layout.addWidget(self.find_prev_button)
@@ -796,6 +802,8 @@ class FilterBar(QWidget):
         self.search_input.returnPressed.connect(self._submit)
         self.search_input.textChanged.connect(self._text_changed)
         self.regex_button.toggled.connect(self._regex_toggled)
+        self.case_button.toggled.connect(partial(self._option_toggled, TRACE_CASE_KEY))
+        self.word_button.toggled.connect(partial(self._option_toggled, TRACE_WORD_KEY))
         self.filter_button.toggled.connect(self._filter_toggled)
         self.find_button.toggled.connect(lambda on: self.filter_button.setChecked(not on))
         self.find_next_button.clicked.connect(partial(self.find_requested.emit, True))
@@ -809,7 +817,7 @@ class FilterBar(QWidget):
     def _level_heights(self) -> None:
         """One height for the whole bar: the search field's."""
         height = self.search_input.sizeHint().height()
-        for widget in (self.regex_button, self.filter_button, self.find_button, self.find_prev_button, self.find_next_button,
+        for widget in (self.filter_button, self.find_button, self.find_prev_button, self.find_next_button,
                        self.filters_button, self.mode_input, self.time_input, self.follow_button):
             widget.setFixedHeight(height)
 
@@ -859,7 +867,9 @@ class FilterBar(QWidget):
     def set_query(self, text: str) -> None:
         """Filter by the frame query ``text`` in one pass, leaving the saved ``.*`` preference alone."""
         for widget, apply in ((self.search_input, lambda: self.search_input.setText(text)),
-                              (self.regex_button, lambda: self.regex_button.setChecked(False))):
+                              (self.regex_button, lambda: self.regex_button.setChecked(False)),
+                              (self.case_button, lambda: self.case_button.setChecked(False)),
+                              (self.word_button, lambda: self.word_button.setChecked(False))):
             widget.blockSignals(True)
             apply()
             widget.blockSignals(False)
@@ -932,6 +942,13 @@ class FilterBar(QWidget):
         if self.filters_on() and self.search_input.text().strip():
             self._emit_filters()
 
+    def _option_toggled(self, key: str, checked: bool) -> None:
+        """Match case and Whole word: kept as a preference, and a filtering bar applies them at once."""
+        if self._settings is not None:
+            self._settings.setValue(key, checked)
+        if self.filters_on() and self.search_input.text().strip():
+            self._emit_filters()
+
     def _filter_toggled(self, checked: bool) -> None:
         self.find_button.setChecked(not checked)
         self._enable_steps()
@@ -944,7 +961,7 @@ class FilterBar(QWidget):
         tr = self._binder.tr
         kind = self.kind()
         self.kind_label.setText({"frames": "ID", "condition": "ƒ"}.get(kind, ""))
-        tip = {"frames": "Searching frames by ID, range or name",
+        tip = {"frames": "Searching frames by ID, range, message or signal name",
                "condition": "Searching by a condition on signal values"}.get(kind)
         self.kind_label.setToolTip(tr(tip) if tip else "")
         self.kind_label.setVisible(kind != "none")
@@ -978,7 +995,9 @@ class FilterBar(QWidget):
             self._last_query = FrameQuery()
         else:
             try:
-                self._last_query = FrameQuery.parse(text, regex=self.regex_button.isChecked())
+                self._last_query = FrameQuery.parse(text, regex=self.regex_button.isChecked(),
+                                                    match_case=self.case_button.isChecked(),
+                                                    whole_word=self.word_button.isChecked())
             except QueryError:
                 if self._last_query is None:
                     self._last_query = FrameQuery()
@@ -1109,24 +1128,34 @@ class FilterBar(QWidget):
     def filter_regex(self) -> bool:
         return self.regex_button.isChecked()
 
+    def filter_case(self) -> bool:
+        return self.case_button.isChecked()
+
+    def filter_word(self) -> bool:
+        return self.word_button.isChecked()
+
     def set_reference_available(self, available: bool) -> None:
         """Δt to reference can be chosen only while there is a reference frame."""
         item = self.time_input.model().item(self.time_input.findData("reference"))
         if item is not None:
             item.setEnabled(available)
 
-    def restore_filters(self, text: str, channel: int, direction: str, errors: bool, regex: bool = False) -> None:
-        """Set the search and the Filters menu without filtering; ``regex`` is part of what the text means.
+    def restore_filters(self, text: str, channel: int, direction: str, errors: bool, regex: bool = False,
+                        match_case: bool = False, whole_word: bool = False) -> None:
+        """Set the search and the Filters menu without filtering; the toggles are part of what the text means.
 
-        The ``.*`` toggle is set without touching the saved preference, and the last good query is
+        The toggles are set without touching the saved preferences, and the last good query is
         dropped so an invalid restored pattern cannot show the previous session's filter.
         """
         # A workspace stores a search that was applied, so Filter is on again (the preference is kept).
-        widgets = (self.search_input, self.regex_button, self.filter_button, self.find_button)
+        widgets = (self.search_input, self.regex_button, self.case_button, self.word_button, self.filter_button,
+                   self.find_button)
         for widget in widgets:
             widget.blockSignals(True)
         try:
             self.regex_button.setChecked(regex)
+            self.case_button.setChecked(match_case)
+            self.word_button.setChecked(whole_word)
             self.filter_button.setChecked(True)
             self.find_button.setChecked(False)
             self.search_input.setText(text)
@@ -1155,7 +1184,7 @@ class FilterBar(QWidget):
         self.time_input.setItemText(0, tr("Relative"))
         self.time_input.setItemText(1, tr("Absolute"))
         self.time_input.setItemText(2, tr("Δt to reference"))
-        self.search_input.setPlaceholderText(tr("IDs, names or a signal condition: 100, 200-2FF, Engine, EngSpeed > 3000"))
+        self.search_input.setPlaceholderText(tr("IDs, message or signal names, or a condition: 100, 200-2FF, Engine, EngSpeed > 3000"))
         self.search_input.setAccessibleName(tr("Search"))
         self.follow_button.setText(tr("Follow"))
         self.follow_button.setToolTip(tr("Keep the newest frame in view while measuring"))

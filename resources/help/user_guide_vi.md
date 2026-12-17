@@ -102,7 +102,12 @@ loại, DLC và dữ liệu. Error frame màu đỏ. **Hiển thị → Trace** 
 Một ô phía trên trace làm cả hai việc. Gõ ID, khoảng ID và một phần tên, ví dụ
 `100, 200-2FF, 18FF00x, Engine`, hoặc một **điều kiện signal**; nhãn bên trái ô cho biết nó hiểu là
 loại nào (**ID** hay **ƒ**). Nhấn Enter để áp dụng. **Hiện** thu hẹp thêm theo **Channel**,
-**Hướng** và **Hiện error frame**; nút **.\*** đọc nội dung ô như một regular expression.
+**Hướng** và **Hiện error frame**.
+
+Một phần tên khớp với tên message **hoặc tên một signal của nó**: `EngSpeed` tìm các frame của message chứa signal
+đó. Ba nút trong ô hoạt động như thanh tìm của trình soạn thảo code: **Aa** phân biệt hoa thường, **ab** chỉ khớp cả
+từ (`Eng` không tìm ra `Engine`), **.\*** đọc nội dung ô như regular expression, cũng tìm trong tên signal. Đổi một
+nút là áp dụng ngay; dấu ✕ xóa ô.
 
 - `!` trước một mục ẩn những gì nó khớp: `!100`, `!100-1FF`, `!Engine`.
 - Tên được gợi ý khi gõ; nhấn ↓ ở ô trống để xem mười lần tìm gần nhất.

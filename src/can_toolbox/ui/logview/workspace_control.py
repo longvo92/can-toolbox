@@ -144,6 +144,8 @@ class WorkspaceController:
             measure=self.window.graph.measuring,
             display=self.window.model.display,
             filter_regex=self.window.filters.filter_regex(),
+            filter_case=self.window.filters.filter_case(),
+            filter_word=self.window.filters.filter_word(),
             condition=self.window.condition.text,
             markers=MarkerSet(self.window.markers.user(), self.window.markers.start_time),
             pins=tuple(self.window.pins),
@@ -420,7 +422,9 @@ class WorkspaceController:
                 'the signal condition is applied.', text=workspace.filter))
         # The ".*" toggle belongs to an ID filter; a condition is never a regular expression.
         self.window.filters.restore_filters(text, workspace.channel, workspace.direction, workspace.errors,
-                                     workspace.filter_regex and not workspace.condition)
+                                     workspace.filter_regex and not workspace.condition,
+                                     workspace.filter_case and not workspace.condition,
+                                     workspace.filter_word and not workspace.condition)
         self.window.condition.restore(workspace.condition)
         self.window.condition.view_changed()
         self.window.pins = list(workspace.pins)

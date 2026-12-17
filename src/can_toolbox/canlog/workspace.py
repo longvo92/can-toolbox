@@ -154,6 +154,9 @@ class Workspace:
     display: TraceDisplay = TraceDisplay()
     # Whether the trace filter text is a regular expression (files before this had none: plain text).
     filter_regex: bool = False
+    # Match case and Whole word of the filter's name fragments (files before these had neither).
+    filter_case: bool = False
+    filter_word: bool = False
     # The trace's signal condition as typed ("" for none), e.g. ``EngSpeed > 3000``.
     condition: str = ""
     # The user's markers (markers read from a log are read from the file again, never saved).
@@ -402,6 +405,9 @@ def save_workspace(path: Path, workspace: Workspace) -> Path:
         "trace": {
             "filter": workspace.filter,
             "filter_regex": workspace.filter_regex,
+            # Written only when on, so a workspace that uses neither stays as it was.
+            **({"filter_case": True} if workspace.filter_case else {}),
+            **({"filter_word": True} if workspace.filter_word else {}),
             "condition": workspace.condition,
             "channel": workspace.channel,
             "direction": workspace.direction,
@@ -578,6 +584,8 @@ def load_workspace(path: Path) -> Workspace:
             dbcs=tuple((_resolve(str(item["path"]), base), int(item.get("channel", 0))) for item in data.get("dbcs", [])),
             filter=str(trace.get("filter", "")),
             filter_regex=bool(trace.get("filter_regex", False)),
+            filter_case=bool(trace.get("filter_case", False)),
+            filter_word=bool(trace.get("filter_word", False)),
             condition=str(trace.get("condition", "")),
             channel=int(trace.get("channel", 0)),
             direction=str(trace.get("direction", "all")),

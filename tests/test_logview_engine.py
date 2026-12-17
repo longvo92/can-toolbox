@@ -139,6 +139,64 @@ def test_regex_query_searches_the_message_name_and_the_id_text(dbcs):
     assert view.apply(FrameFilter(FrameQuery.parse("^eng"))).tolist() == []
 
 
+def _rows(view, text: str, **options) -> list[int]:
+    return view.apply(FrameFilter(FrameQuery.parse(text, **options))).tolist()
+
+
+def test_a_name_fragment_finds_the_messages_that_carry_a_signal(dbcs):
+    view = LogView(_log(_messages()), LogDatabase.load([DbcAssignment(dbcs[0])]))
+    assert _rows(view, "rpm") == [0, 1, 3]  # a signal of Engine
+    assert _rows(view, "GEAR") == [0, 1, 3]
+    assert _rows(view, "code") == [2]  # the only signal of Diag
+    assert _rows(view, "engine") == [0, 1, 3]  # the message name still works
+    assert _rows(view, "rpm diag") == [0, 2, 1, 3]  # terms are alternatives, signal or message
+    assert _rows(view, "!rpm") == [2, 4, 5]  # an exclusion looks at signal names too
+    assert _rows(view, "door") == []  # no DBC describes it
+    assert view.database.signal_names(0x100, 1) == ("Rpm", "Gear")
+    assert view.database.signal_names(0x555, 1) == ()
+
+
+def test_a_regular_expression_is_searched_in_the_signal_names_too(dbcs):
+    view = LogView(_log(_messages()), LogDatabase.load([DbcAssignment(dbcs[0])]))
+    assert _rows(view, "^rpm$", regex=True) == [0, 1, 3]
+    assert _rows(view, "^(rpm|code)$", regex=True) == [0, 2, 1, 3]
+    assert _rows(view, "^ge", regex=True) == [0, 1, 3]
+
+
+def test_match_case_makes_a_name_fragment_case_sensitive(dbcs):
+    view = LogView(_log(_messages()), LogDatabase.load([DbcAssignment(dbcs[0])]))
+    assert _rows(view, "RPM") == [0, 1, 3]
+    assert _rows(view, "RPM", match_case=True) == []
+    assert _rows(view, "Rpm", match_case=True) == [0, 1, 3]
+    assert _rows(view, "engine", match_case=True) == []  # the name is Engine
+    assert _rows(view, "!Rpm", match_case=True) == [2, 4, 5]
+    assert _rows(view, "!rpm", match_case=True) == [0, 2, 1, 3, 4, 5]  # nothing to exclude
+    assert _rows(view, "^rpm$", regex=True, match_case=True) == []
+    assert _rows(view, "^Rpm$", regex=True, match_case=True) == [0, 1, 3]
+    assert FrameQuery.parse("Rpm", match_case=True).names == ("Rpm",)
+    assert FrameQuery.parse("Rpm").names == ("rpm",)
+
+
+def test_whole_word_matches_a_name_only_as_a_whole(dbcs):
+    view = LogView(_log(_messages()), LogDatabase.load([DbcAssignment(dbcs[0])]))
+    assert _rows(view, "eng") == [0, 1, 3]
+    assert _rows(view, "eng", whole_word=True) == []
+    assert _rows(view, "Engine", whole_word=True) == [0, 1, 3]
+    assert _rows(view, "gea", whole_word=True) == []
+    assert _rows(view, "gear", whole_word=True) == [0, 1, 3]
+    assert _rows(view, "rp|gear", regex=True, whole_word=True) == [0, 1, 3]
+    assert _rows(view, "rp", regex=True, whole_word=True) == []
+    assert _rows(view, "100", whole_word=True, match_case=True) == [0, 1, 3]  # IDs are read as before
+
+
+def test_find_steps_through_the_frames_of_a_signal_name(dbcs):
+    view = LogView(_log(_messages()), LogDatabase.load([DbcAssignment(dbcs[0])]))
+    query = FrameQuery.parse("rpm")
+    assert view.find(query, -1, True) == 0
+    assert view.find(query, 0, True) == 2  # the next frame of Engine in time order
+    assert view.find(FrameQuery.parse("RPM", match_case=True), -1, True) == -1
+
+
 def test_regex_query_with_a_bad_pattern_raises_query_error():
     with pytest.raises(QueryError, match="unterminated subpattern"):
         FrameQuery.parse("(eng", regex=True)

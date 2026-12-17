@@ -2692,7 +2692,8 @@ class LogViewerWindow(QMainWindow):
             return
         text = self.filters.search()
         try:
-            search = parse_search(text, regex=self.filters.filter_regex())
+            search = parse_search(text, regex=self.filters.filter_regex(), match_case=self.filters.filter_case(),
+                                  whole_word=self.filters.filter_word())
             mask = self.condition.find_mask(search.condition) if search.kind == "condition" else None
         except ValueError as error:  # QueryError and ConditionError
             self._set_status("Cannot search: {error}", error=error)

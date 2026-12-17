@@ -16,12 +16,13 @@ class FindField(QLineEdit):
     """The text and the three toggles of a find bar. ``changed`` fires when the text or a toggle changes.
 
     The toggles sit inside the field's right edge, the text never runs under them. Alt+C, Alt+W and Alt+R switch
-    them while the field has the focus.
+    them while the field has the focus. With ``clearable`` a ✕ at their left empties the field (shown only while it
+    holds text).
     """
 
     changed = Signal()
 
-    def __init__(self, binder: TextBinder, parent: QWidget | None = None) -> None:
+    def __init__(self, binder: TextBinder, parent: QWidget | None = None, *, clearable: bool = False) -> None:
         super().__init__(parent)
         self.match_case_button = self._toggle(binder, "Aa", "Match case", "Alt+C")
         self.whole_word_button = self._toggle(binder, "ab", "Match whole word", "Alt+W", underline=True)
@@ -31,9 +32,23 @@ class FindField(QLineEdit):
         layout.setContentsMargins(0, 0, EDGE, 0)
         layout.setSpacing(2)
         layout.addStretch(1)
+        self.clear_button: QToolButton | None = None
+        if clearable:
+            clear = self.clear_button = QToolButton(self)
+            clear.setObjectName("findToggle")
+            clear.setText("✕")
+            clear.setFixedSize(BUTTON_SIZE, BUTTON_SIZE)
+            clear.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+            binder.bind(clear.setToolTip, "Clear")
+            binder.bind(clear.setAccessibleName, "Clear")
+            clear.clicked.connect(self.clear)
+            clear.setVisible(False)
+            self.textChanged.connect(lambda text: clear.setVisible(bool(text)))
+            layout.addWidget(clear, 0, Qt.AlignmentFlag.AlignVCenter)
         for button in buttons:
             layout.addWidget(button, 0, Qt.AlignmentFlag.AlignVCenter)
-        self.setTextMargins(0, 0, len(buttons) * (BUTTON_SIZE + 2) + EDGE, 0)
+        slots = len(buttons) + (1 if clearable else 0)
+        self.setTextMargins(0, 0, slots * (BUTTON_SIZE + 2) + EDGE, 0)
         self.textChanged.connect(self.changed)
         for button in buttons:
             button.toggled.connect(self.changed)

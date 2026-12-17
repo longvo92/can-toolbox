@@ -107,7 +107,7 @@ class LiveView(LogView):
             self.rows = self.order
             self.row_times = frames.time_ns
         else:
-            kept = new_rows[self.filter.mask(frames, new_rows, self._names)]
+            kept = new_rows[self.filter.mask(frames, new_rows, self._names, None, self._signal_names)]
             self._rows_buffer.append(kept)
             self._times_buffer.append(frames.time_ns[kept])
             self.rows = self._rows_buffer.view
@@ -135,6 +135,7 @@ class LiveView(LogView):
                 name = database.message_name(key, channel) if database else ""
                 if name:
                     self._names[(channel, key)] = name
+                    self._signal_names[(channel, key)] = database.signal_names(key, channel)
         codes = np.searchsorted(self.pair_values, new_pairs).astype(self._codes_buffer.view.dtype)
         self._codes_buffer.append(codes)
         self.pair_codes = self._codes_buffer.view
@@ -258,7 +259,7 @@ class LiveView(LogView):
             self.row_times = self.frames.time_ns
             kept = self.order
         else:
-            kept = self.order[frame_filter.mask(self.frames, self.order, self._names)]
+            kept = self.order[frame_filter.mask(self.frames, self.order, self._names, None, self._signal_names)]
             self._rows_buffer = _Growing(np.int64, max(len(kept), 1024))
             self._rows_buffer.append(kept)
             self._times_buffer = _Growing(np.int64, max(len(kept), 1024))

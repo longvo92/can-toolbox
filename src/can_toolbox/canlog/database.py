@@ -163,6 +163,11 @@ class LogDatabase:
         codec = self.codec(key, channel)
         return codec.name if codec is not None else ""
 
+    def signal_names(self, key: int, channel: int) -> tuple[str, ...]:
+        """The names of the signals of the message ``key`` on ``channel`` (empty when no DBC describes it)."""
+        codec = self.codec(key, channel)
+        return tuple(signal.name for signal in codec.message.signals) if codec is not None else ()
+
     def messages(self) -> Iterable[tuple[int, Any]]:
         """Every (channel scope, cantools message) pair, in lookup order."""
         for scope, by_key, _ in self._scoped:
