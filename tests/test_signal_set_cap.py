@@ -133,6 +133,16 @@ def test_every_row_of_the_list_is_decoded_drawn_or_not():
     assert len(signals.refs_to_decode()) == len(signals.entries())  # Ctrl+click plots two, the list keeps its values
 
 
+def test_a_running_measurement_decodes_the_drawn_signals_of_a_long_list():
+    signals = SignalSet()
+    for ref in _refs(3):
+        signals.add(ref)
+    signals.set_visible(signals.entries()[0], False)
+    assert len(signals.live_refs_to_decode()) == 3  # a short list: every row, as in a log
+    signals = _full(5)
+    assert signals.live_refs_to_decode() == [entry.ref for entry in signals.visible_entries()]  # one decode per tick each
+
+
 def test_a_batch_reports_once_however_many_signals_it_adds():
     signals = SignalSet()
     changes, capped = _heard(signals.changed), _heard(signals.capped)

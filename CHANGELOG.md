@@ -17,7 +17,7 @@ for the procedure.
 
 - **Values after changing Graphics tab.** **Value**, **Min** and **Max** no longer stay empty for a signal added on
   another tab, and every row of the signal list shows them, also in Ctrl+click plot mode and past the 20 drawn signals
-  (a long list now takes longer to decode).
+  (a long list now takes longer to decode; a running measurement still decodes only the drawn signals of a list past 20).
 
 ## [2.14.0] - 2026-12-17
 

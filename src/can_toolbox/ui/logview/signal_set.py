@@ -146,6 +146,14 @@ class SignalSet(QObject):
         Value, Min and Max for the whole list (in Ctrl+click plot mode and past the cap of drawn signals too)."""
         return [entry.ref for entry in self.entries()]
 
+    def live_refs_to_decode(self) -> list[SignalRef]:
+        """What a running measurement decodes on every tick, on the GUI thread: the whole list while it fits the
+        cap, the drawn ones of a longer list, so a list of hundreds does not cost hundreds of decodes a tick."""
+        entries = self.entries()
+        if len(entries) > MAX_SIGNALS:
+            entries = self.visible_entries()
+        return [entry.ref for entry in entries]
+
     def selection(self) -> list[Entry]:
         return [entry for entry in self.entries() if entry in set(self._selected)]
 

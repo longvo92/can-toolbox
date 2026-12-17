@@ -284,7 +284,7 @@ class OnlineMeasurement(QObject):
                 low, high = graph.x_range()
                 width = max(high - low, 1.0)
                 graph.set_x_range(max(duration - width, 0.0), max(duration, width))
-            refs = window.signals.refs_to_decode()
+            refs = window.signals.live_refs_to_decode()
             if refs:
                 state.series.update(state.signal_source(self.bitrates).series_for(refs))
             window._refresh_graph()
@@ -292,7 +292,7 @@ class OnlineMeasurement(QObject):
     def decode_missing(self) -> bool:
         """Signals just added to the list get their curve now (the window asks); True when there were any."""
         state = self.state
-        refs = [ref for ref in self.window.signals.refs_to_decode() if ref not in state.series]
+        refs = [ref for ref in self.window.signals.live_refs_to_decode() if ref not in state.series]
         if refs:
             state.series.update(state.signal_source(self.bitrates).series_for(refs))
         return bool(refs)
