@@ -11,6 +11,12 @@ for the procedure.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Values after changing Graphics tab.** **Value**, **Min** and **Max** no longer stay empty for a signal added on
+  another tab, and every row of the signal list shows them, also in Ctrl+click plot mode and past the 20 drawn signals
+  (a long list now takes longer to decode).
+
 ## [2.14.0] - 2026-12-17
 
 ### Added

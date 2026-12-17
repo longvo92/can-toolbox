@@ -2817,7 +2817,10 @@ class LogViewerWindow(QMainWindow):
         self._start_decode()
 
     def _start_decode(self) -> None:
-        if (self.decode_worker is not None and self.decode_worker.isRunning()) or not self._decode_queue:
+        # A batch is outstanding until its ``finished`` has been delivered (``_decoding``), not just until its thread
+        # ended: starting another worker then replaces ``decode_worker`` and drops the first one's results.
+        if self._decoding or (self.decode_worker is not None and self.decode_worker.isRunning()) \
+                or not self._decode_queue:
             return
         entry = self.logs.current
         if entry is None:
@@ -2910,11 +2913,8 @@ class LogViewerWindow(QMainWindow):
         self._request_decode()
 
     def _is_pending(self, ref) -> bool:
-        """No samples yet, which is not the same as not being in the log: queued, or an unticked row of a list
-        past the cap, which is decoded once it is ticked."""
-        if ref in self._decoding or ref in self._decode_queue:
-            return True
-        return ref not in self.signals.refs_to_decode() and self._in_log(ref)
+        """No samples yet, which is not the same as not being in the log: queued or being decoded."""
+        return ref in self._decoding or ref in self._decode_queue
 
     def _update_signal_values(self) -> None:
         self.signal_panel.set_view_state(self.signal_panel.series_for, self.signal_panel.pending,

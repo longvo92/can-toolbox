@@ -120,14 +120,17 @@ def test_plot_mode_adds_without_a_warning():
     assert capped == []
 
 
-def test_only_a_list_past_the_cap_leaves_unticked_signals_undecoded():
+def test_every_row_of_the_list_is_decoded_drawn_or_not():
     signals = SignalSet()
     for ref in _refs(3):
         signals.add(ref)
     signals.set_visible(signals.entries()[0], False)
-    assert len(signals.refs_to_decode()) == 3  # a short list shows the values of every row
+    assert len(signals.refs_to_decode()) == 3  # the panel shows the values of every row
     signals = _full(5)
-    assert signals.refs_to_decode() == [entry.ref for entry in signals.visible_entries()]
+    assert signals.refs_to_decode() == [entry.ref for entry in signals.entries()]
+    assert len(signals.refs_to_decode()) > len(signals.visible_entries())
+    signals.set_plot_mode(True, selection=signals.entries()[:2])
+    assert len(signals.refs_to_decode()) == len(signals.entries())  # Ctrl+click plots two, the list keeps its values
 
 
 def test_a_batch_reports_once_however_many_signals_it_adds():

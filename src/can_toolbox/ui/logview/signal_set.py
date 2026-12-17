@@ -142,12 +142,9 @@ class SignalSet(QObject):
         return lanes
 
     def refs_to_decode(self) -> list[SignalRef]:
-        """The signals whose samples the page needs: the whole list while it fits the cap, the drawn ones of a
-        longer list, so a list of hundreds does not cost hundreds of decodes."""
-        entries = self.entries()
-        if len(entries) > MAX_SIGNALS:
-            entries = self.visible_entries()
-        return [entry.ref for entry in entries]
+        """The signals whose samples the page needs: every row of the list, drawn or not, so the panel shows
+        Value, Min and Max for the whole list (in Ctrl+click plot mode and past the cap of drawn signals too)."""
+        return [entry.ref for entry in self.entries()]
 
     def selection(self) -> list[Entry]:
         return [entry for entry in self.entries() if entry in set(self._selected)]

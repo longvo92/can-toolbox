@@ -55,6 +55,22 @@ def test_a_hidden_page_neither_decodes_nor_draws(window, monkeypatch):
     assert drawn and not second.stale and len(second.graph._order) == 1
 
 
+def test_a_signal_queued_behind_a_finished_decode_still_gets_its_values(window):
+    first = window.pages.current
+    window.plot_signal(RPM)  # a decode starts
+    second = window.pages.add()
+    window.plot_signal(GEAR)  # waits behind it
+    # The thread is done and its results are not delivered yet: nothing below may run the event loop
+    # (set_current does not) until the tab change has asked for a decode again.
+    window.decode_worker.wait()
+    window.pages.set_current(first)  # changing tab asks for a decode again
+    wait_until(lambda: not window.is_decoding())
+    QApplication.processEvents()
+    window.pages.set_current(second)
+    values = window.signal_panel.model.values[id(second.signals.entries()[0])]
+    assert values[0] and values[3] and values[4]  # Value, Min and Max
+
+
 def test_a_tab_takes_over_the_time_range_and_cursors(window):
     first = window.pages.current
     _plot(window, RPM)
