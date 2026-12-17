@@ -722,7 +722,7 @@ class FilterBar(QWidget):
         # One find bar like a code editor's: Match case, Whole word and Regular expression inside the field.
         self.search_input = FindField(binder, clearable=True)
         self.search_input.setMinimumWidth(240)
-        self.search_input.setMaximumWidth(440)
+        self.search_input.setMaximumWidth(420)
         self.regex_button = self.search_input.regex_button
         self.case_button = self.search_input.match_case_button
         self.word_button = self.search_input.whole_word_button
