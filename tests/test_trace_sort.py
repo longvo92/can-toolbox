@@ -47,6 +47,9 @@ class _Database:
     def message_name(self, key: int, channel: int) -> str:
         return _NAMES.get(key & 0x1FFFFFFF, "")
 
+    def signal_names(self, key: int, channel: int) -> tuple[str, ...]:
+        return ()
+
 
 def _messages(count: int = 90, seed: int = 5) -> list[can.Message]:
     rng = random.Random(seed)
