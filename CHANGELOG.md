@@ -10,6 +10,8 @@ for the procedure.
 
 ## [Unreleased]
 
+## [2.14.0] - 2026-12-17
+
 ### Added
 
 - **CSV signal definitions**, a **Message** column that picks which DBC message a CAN signal is decoded from, a
@@ -32,7 +34,6 @@ for the procedure.
   also in the trace's right-click menu, and all three in the command search). **Add Logs…** and **Add Folder…** are in
   **File**; **View** groups Find and the marker actions into submenus; **Signal Browser** is ticked like the other
   panels.
-
 - **A simpler Files not found window.** **Skip** now removes the logs you did not locate from the workspace, so
   there is no separate Remove step; a DBC left out stays listed as missing.
 
