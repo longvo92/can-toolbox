@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+
 import pytest
 
 from can_toolbox.canlog.database import clear_dbc_cache
@@ -161,7 +163,8 @@ def test_rows_of_picks_the_files(tmp_path, vehicle):
 
 
 def test_a_file_assigned_to_several_channels_is_listed_once(vehicle):
-    index = build_index([(vehicle, 2), (vehicle, 1), (vehicle.upper(), 0)])
+    other_spelling = os.path.join(os.path.dirname(vehicle), "sub", "..", os.path.basename(vehicle))  # same file, on any OS
+    index = build_index([(vehicle, 2), (vehicle, 1), (other_spelling, 0)])
     assert len(index.files) == 1 and index.files[0].channels == (0, 1, 2)
     assert len(index.rows) == 4
 
