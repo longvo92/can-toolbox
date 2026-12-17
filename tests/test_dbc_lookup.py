@@ -97,7 +97,7 @@ def test_an_empty_query_lists_every_row_with_no_match_to_show(index):
     ("dash", [("Gearbox", "Gear"), ("Gearbox", "Speed_Kph"), ("Body_Ext", "Door_Open")]),  # sender and receiver
     ("GenMsgCycleTime = 20", [("Gearbox", "Gear"), ("Gearbox", "Speed_Kph")]),  # an attribute
     ("empty", [("Empty_Msg", "")]),  # a message with no signals
-    ("vehicle.dbc", [("Gearbox", "Gear"), ("Gearbox", "Speed_Kph"), ("Body_Ext", "Door_Open"), ("Empty_Msg", "")]),
+    ("vehicle.dbc", []),  # the file is picked by the scope, its name never buries the real hits
     ("nothing like this", []),
 ])
 def test_the_text_is_found_in_every_field_of_a_row(index, text, found):

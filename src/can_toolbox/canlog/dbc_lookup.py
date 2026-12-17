@@ -20,9 +20,9 @@ from can_toolbox.canlog.text import clean_comment
 
 # Field labels, as the window translates them. The names of the columns come first: a match in one of those is
 # shown by the highlight in its cell, the others by the "found in" text.
-FIELD_DBC = "DBC file"
 FIELD_MESSAGE = "Message"
 FIELD_ID = "ID"
+FIELD_ID_DEC = "ID (dec)"
 FIELD_SIGNAL = "Signal"
 FIELD_UNIT = "Unit"
 FIELD_COMMENT = "Comment"
@@ -144,8 +144,7 @@ def _rows_of_file(number: int, file: DbcFile, database) -> list[LookupRow]:
         message_comment = clean_comment(message.comment)
         senders = tuple(_text(sender) for sender in (message.senders or ()))
         message_attributes = _attributes(message)
-        shared: list[Field] = [(FIELD_DBC, file.name), (FIELD_MESSAGE, message.name), (FIELD_ID, id_hex),
-                               (FIELD_ID, str(frame_id))]
+        shared: list[Field] = [(FIELD_MESSAGE, message.name), (FIELD_ID, id_hex), (FIELD_ID_DEC, str(frame_id))]
         if message_comment:
             shared.append((FIELD_MESSAGE_COMMENT, message_comment))
         shared.extend((FIELD_SENDER, sender) for sender in senders)

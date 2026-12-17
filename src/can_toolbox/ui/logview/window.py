@@ -1272,7 +1272,7 @@ class LogViewerWindow(QMainWindow):
             self._online.stop(open_log=False)
         for worker in (self.worker, self.stats_worker, self.channel_worker, self.warm_worker, self.cleanup_worker,
                        self.decode_worker, self.expand_worker, self.condition.worker, self.sort_control.worker, self.dbc_worker,
-                       self.dbc_lookup.worker, *self._retired):
+                       *self.dbc_lookup.workers(), *self._retired):
             if worker and worker.isRunning():
                 worker.cancelled.set()
                 worker.wait(5000)
@@ -1280,7 +1280,7 @@ class LogViewerWindow(QMainWindow):
     def wait_for_workers(self, timeout_ms: int = 5000) -> None:
         for worker in (self.worker, self.stats_worker, self.channel_worker, self.warm_worker, self.cleanup_worker,
                        self.decode_worker, self.expand_worker, self.condition.worker, self.sort_control.worker, self.dbc_worker,
-                       self.dbc_lookup.worker, *self._retired):
+                       *self.dbc_lookup.workers(), *self._retired):
             if worker:
                 worker.wait(timeout_ms)
 
@@ -3172,7 +3172,7 @@ class LogViewerWindow(QMainWindow):
         # The condition's evaluation and the ones it retired are not "busy" work, but a QThread
         # destroyed while it runs aborts the process too.
         for worker in (self.decode_worker, self.stats_worker, self.channel_worker, self.expand_worker,
-                       self.condition.worker, self.dbc_worker, *self._retired):
+                       self.condition.worker, self.dbc_worker, *self.dbc_lookup.workers(), *self._retired):
             if worker is not None and worker.isRunning():
                 worker.cancelled.set()
                 worker.wait()

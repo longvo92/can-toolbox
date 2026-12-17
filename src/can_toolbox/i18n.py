@@ -667,6 +667,7 @@ SHELL_VI = {
     "Match case": "Phân biệt hoa thường",
     "Match whole word": "Khớp cả từ",
     "DBC file": "File DBC",
+    "ID (dec)": "ID (thập phân)",
     "Found in": "Tìm thấy ở",
     "Length": "Độ dài",
     "Sender": "Bên gửi",

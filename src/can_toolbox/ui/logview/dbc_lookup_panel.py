@@ -44,7 +44,7 @@ SPANS_ROLE = Qt.ItemDataRole.UserRole + 1
 SEARCH_DELAY_MS = 120
 # The columns, as (translation key, field label of the engine whose matches the cell highlights).
 COLUMNS = (
-    ("Signal", "Signal"), ("Message", "Message"), ("ID", "ID"), ("Unit", "Unit"), ("DBC file", "DBC file"),
+    ("Signal", "Signal"), ("Message", "Message"), ("ID", "ID"), ("Unit", "Unit"), ("DBC file", None),
     ("Channel", None), ("Found in", None),
 )
 SHOWN_LABELS = {label for _key, label in COLUMNS if label}
@@ -91,6 +91,8 @@ class LookupModel(QAbstractTableModel):
         hit = self.hits[row]
         item = hit.row
         label = COLUMNS[column][1]
+        if column == 4:
+            return item.dbc, ()
         if column == 5:
             return channels_text(item.channels, self._tr), ()
         if column == 6:
@@ -105,8 +107,7 @@ class LookupModel(QAbstractTableModel):
             more = len(others) - FOUND_IN_LIMIT
             result = "  ·  ".join(shown) + (f"  (+{more})" if more > 0 else "")
             return result, spans
-        text = {"Signal": item.signal, "Message": item.message, "ID": item.id_hex, "Unit": item.unit,
-                "DBC file": item.dbc}[label]
+        text = {"Signal": item.signal, "Message": item.message, "ID": item.id_hex, "Unit": item.unit}[label]
         return text, hit.spans(label, text)
 
     def data(self, index: QModelIndex, role: int = Qt.ItemDataRole.DisplayRole):
@@ -168,7 +169,8 @@ class HighlightDelegate(QStyledItemDelegate):
 
 
 class DetailView(QWidget):
-    """Everything the DBC says about the selected row: the message, the signal, its value table."""
+    """What the DBC says about the selected row: the message and the signal on the left, and, big on the right,
+    the value table (hidden for a signal that has none)."""
 
     ROWS = (
         ("Message", "message"), ("ID", "id"), ("Length", "length"), ("Sender", "senders"),
@@ -202,20 +204,45 @@ class DetailView(QWidget):
         self.comments = QLabel()
         self.comments.setWordWrap(True)
         self.comments.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        info = QWidget()
+        info_layout = QVBoxLayout(info)
+        info_layout.setContentsMargins(0, 0, 0, 0)
+        info_layout.setSpacing(6)
+        info_layout.addLayout(grid)
+        info_layout.addWidget(self.comments)
+        info_layout.addStretch(1)
+
+        self.table_title = QLabel()
+        self.table_title.setObjectName("sectionTitle")
         self.table = QTableWidget(0, 2)
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.table.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
+        self.table.setAlternatingRowColors(True)
+        self.table.setShowGrid(False)
         self.table.verticalHeader().hide()
+        self.table.verticalHeader().setDefaultSectionSize(app_theme.row_height())
         self.table.horizontalHeader().setStretchLastSection(True)
-        self.table.setMinimumHeight(100)
+        self.table.horizontalHeader().setDefaultAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        self.table.setColumnWidth(0, 80)
         binder.bind(lambda text: self.table.setHorizontalHeaderItem(0, QTableWidgetItem(text)), "Value")
         binder.bind(lambda text: self.table.setHorizontalHeaderItem(1, QTableWidgetItem(text)), "Name")
+        self.values_box = QWidget()
+        values_layout = QVBoxLayout(self.values_box)
+        values_layout.setContentsMargins(0, 0, 0, 0)
+        values_layout.setSpacing(4)
+        values_layout.addWidget(self.table_title)
+        values_layout.addWidget(self.table, 1)
+
+        self.splitter = QSplitter(Qt.Orientation.Horizontal)
+        self.splitter.setChildrenCollapsible(False)
+        self.splitter.addWidget(info)
+        self.splitter.addWidget(self.values_box)
+        self.splitter.setStretchFactor(0, 2)
+        self.splitter.setStretchFactor(1, 3)
+        self.splitter.setSizes([340, 520])
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(6)
-        layout.addLayout(grid)
-        layout.addWidget(self.comments)
-        layout.addWidget(self.table, 1)
+        layout.addWidget(self.splitter)
         self.show_hit(None)
 
     def show_hit(self, hit) -> None:
@@ -224,13 +251,12 @@ class DetailView(QWidget):
         self._matched = set() if hit is None else {(found.label, found.text) for found in hit.fields}
         row = self._row
         tr = self._binder.tr
-        for name, label in self._values.items():
-            label.setText("")
         if row is None:
             for name in self._values:
                 self._set(name, "")
             self.comments.setText("")
             self.table.setRowCount(0)
+            self.values_box.hide()
             return
         self._set("message", row.message)
         self._set("id", f"{row.id_hex}  ({row.frame_id})" + (f"  ·  {tr('extended')}" if row.extended else ""))
@@ -253,18 +279,19 @@ class DetailView(QWidget):
         self._set("receivers", ", ".join(row.receivers))
         self._set("multiplex", row.multiplex)
         self._set("attributes", "\n".join(f"{name} = {value}" for name, value in row.attributes))
-        channels = channels_text(row.channels, tr)
-        self._set("file", f"{row.dbc}  ·  {channels}\n{row.path}")
+        self._set("file", row.dbc)
         parts = [f"{tr('Message comment')}: {row.message_comment}" if row.message_comment else "",
                  f"{tr('Comment')}: {row.comment}" if row.comment else ""]
         self.comments.setText("\n".join(part for part in parts if part))
         self._fill_table(row)
 
     def _fill_table(self, row) -> None:
+        theme = app_theme.current_theme()
+        highlight, text_color = QColor(theme.find_match), QColor(theme.text)
+        self.table_title.setText(f"{self._binder.tr('Value table')}  ({len(row.choices)})")
         self.table.setRowCount(len(row.choices))
-        self.table.setVisible(bool(row.choices))
-        highlight = QColor(app_theme.current_theme().find_match)
-        text_color = QColor(app_theme.current_theme().text)
+        self.values_box.setVisible(bool(row.choices))
+        first = None
         for number, (value, name) in enumerate(row.choices):
             matched = ("Value table", f"{value} = {name}") in self._matched
             for column, text in enumerate((str(value), name)):
@@ -272,12 +299,11 @@ class DetailView(QWidget):
                 if matched:
                     item.setBackground(highlight)
                     item.setForeground(text_color)
+                    if first is None:
+                        first = item
                 self.table.setItem(number, column, item)
-        if self.table.rowCount() and self._matched:
-            for number, (value, name) in enumerate(row.choices):
-                if ("Value table", f"{value} = {name}") in self._matched:
-                    self.table.scrollToItem(self.table.item(number, 0))
-                    break
+        if first is not None:
+            self.table.scrollToItem(first)
 
     def _set(self, name: str, text: str) -> None:
         self._values[name].setText(text)
@@ -309,6 +335,7 @@ class DbcLookupPanel(QWidget):
         self._active = False  # the window has opened the panel at least once: only then are the files read
         self._generation = 0
         self.worker: Task | None = None
+        self._retired: list[Task] = []  # cancelled reads still running: a QThread must not be destroyed meanwhile
         # The window sets this: why ``ref`` cannot be drawn now (a translation key), or None when it can.
         self.plot_blocker: Callable[[object], str | None] = lambda ref: "No log is open."
         self._summary_state: tuple = ("empty",)
@@ -346,7 +373,7 @@ class DbcLookupPanel(QWidget):
         header.setStretchLastSection(True)
         header.setDefaultAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
         header.setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
-        for column, width in enumerate((170, 170, 90, 70, 130, 80)):
+        for column, width in enumerate((150, 150, 80, 60, 110, 90)):
             self.table.setColumnWidth(column, width)
         self.detail = DetailView(binder)
 
@@ -369,8 +396,8 @@ class DbcLookupPanel(QWidget):
         self.splitter = QSplitter(Qt.Orientation.Vertical)
         self.splitter.addWidget(self.table)
         self.splitter.addWidget(self.detail)
-        self.splitter.setStretchFactor(0, 3)
-        self.splitter.setStretchFactor(1, 2)
+        self.splitter.setStretchFactor(0, 2)
+        self.splitter.setStretchFactor(1, 3)
         self.splitter.setChildrenCollapsible(False)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(6, 6, 6, 6)
@@ -442,8 +469,7 @@ class DbcLookupPanel(QWidget):
         assignments = tuple(self._dbcs.assignments)
         self._generation += 1
         generation = self._generation
-        if self.worker is not None and self.worker.isRunning():
-            self.worker.cancelled.set()
+        self._retire_worker()
         if not assignments:
             self._finished(generation, build_index(()))
             return
@@ -453,6 +479,17 @@ class DbcLookupPanel(QWidget):
         worker.failed.connect(lambda error, number=generation: self._failed(number, error))
         self.worker = worker
         worker.start()
+
+    def _retire_worker(self) -> None:
+        old = self.worker
+        if old is not None and old.isRunning():
+            old.cancelled.set()
+            self._retired.append(old)
+            old.finished.connect(lambda task=old: self._retired.remove(task) if task in self._retired else None)
+
+    def workers(self) -> list[Task]:
+        """The reads that may still be running, the current one and the cancelled ones: the window waits for them."""
+        return [worker for worker in (self.worker, *self._retired) if worker is not None]
 
     def _failed(self, generation: int, error: str) -> None:
         if generation == self._generation:
@@ -516,12 +553,12 @@ class DbcLookupPanel(QWidget):
 
     def _selected_key(self):
         row = self.current_row()
-        return None if row is None else (row.file, row.key, row.signal)
+        return None if row is None else (row.path, row.key, row.signal)
 
     def _restore_selection(self, key) -> None:
         if key is not None:
             for number, hit in enumerate(self.model.hits):
-                if (hit.row.file, hit.row.key, hit.row.signal) == key:
+                if (hit.row.path, hit.row.key, hit.row.signal) == key:
                     self.table.selectRow(number)
                     return
         if self.model.hits:

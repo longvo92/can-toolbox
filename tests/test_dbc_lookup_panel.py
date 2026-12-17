@@ -83,6 +83,8 @@ def test_typing_filters_after_a_short_pause_and_selects_the_first_result(panel):
     assert _names(panel) == [("Body_Ext", "Door_Open")]
     assert panel.current_row().signal == "Door_Open"
     assert panel.detail._values["message"].text() == "Body_Ext"
+    assert panel.detail._values["file"].text() == "vehicle.dbc"  # no channel and no path under it
+    assert not panel.detail.values_box.isVisibleTo(panel)  # Door_Open has no value table
 
 
 def test_the_value_table_is_searched_and_shown_as_the_reason(panel):
@@ -279,7 +281,7 @@ def test_the_lookup_never_blocks_a_window_without_a_log(app, settings, legacy):
     viewer.show()
     viewer.dbc_lookup_action.trigger()
     assert viewer.lookup_dock.isVisible() and "No DBC files" in viewer.dbc_lookup.summary.text()
-    assert viewer.dbc_lookup.field.hasFocus() or viewer.lookup_dock.isFloating()
+    assert viewer.lookup_dock.focusWidget() is viewer.dbc_lookup.field  # the focus it takes once the window is active
     viewer.wait_for_workers()
     viewer.close()
     viewer.deleteLater()
@@ -295,4 +297,96 @@ def test_a_panel_nobody_opened_reads_no_dbc_file(app, dbc_file):
     widget._dbcs.add([dbc_file.replace("vehicle", "other")], 0)
     QApplication.processEvents()
     assert widget.worker is None and widget._index is None
+    widget.close()
+
+
+def test_the_value_table_has_its_own_titled_pane_and_marks_the_match(panel):
+    _type(panel, "gear")
+    panel.table.selectRow(0)
+    detail = panel.detail
+    assert detail.values_box.isVisibleTo(panel) and detail.table_title.text() == "Value table  (3)"
+    assert detail.table.rowCount() == 3 and detail.table.item(2, 1).text() == "Reverse"
+    left, right = detail.splitter.sizes()
+    assert right > left  # the value table gets the wider pane
+    assert "All channels" not in detail._values["file"].text() and "\\" not in detail._values["file"].text()
+
+
+def test_a_decimal_id_match_is_named_in_found_in(panel):
+    _type(panel, "1024")
+    assert len(panel.model.hits) == 2
+    text, spans = panel.model.cell(0, 6)
+    assert text == "ID (dec): 1024" and spans == ((10, 14),)
+
+
+def test_a_second_change_while_the_first_read_runs_keeps_the_old_thread_alive_and_shows_the_newest(
+        tmp_path, app, dbc_file):
+    import threading
+
+    from can_toolbox.canlog import dbc_lookup
+
+    gate = threading.Event()
+    real = dbc_lookup.build_index
+
+    def slow(assignments, *, cancelled=None, progress=None):
+        gate.wait(10)
+        return real(assignments, cancelled=cancelled, progress=progress)
+
+    other = tmp_path / "other.dbc"
+    other.write_text(VEHICLE.replace("Gearbox", "Engine"), encoding="utf-8")
+    dbcs = DbcSet([(dbc_file, 0)])
+    widget = DbcLookupPanel(dbcs, TextBinder("en"))
+    widget.show()
+    dbc_lookup.build_index = slow
+    try:
+        widget.activate()
+        first = widget.worker
+        dbcs.add([str(other)], 0)  # a second change while the first read is still waiting
+        assert first.isRunning() and first in widget.workers() and widget.worker is not first
+        gate.set()
+        for task in widget.workers():
+            task.wait(10_000)
+        QApplication.processEvents()
+        QApplication.processEvents()
+    finally:
+        dbc_lookup.build_index = real
+        gate.set()
+    assert widget.scope.count() == 3  # the newest list: both files
+    assert widget._retired == []  # the old thread is forgotten once it ended
+    widget.close()
+
+
+def test_closing_the_window_waits_for_a_lookup_that_is_still_reading(window, tmp_path):
+    import threading
+
+    from can_toolbox.canlog import dbc_lookup
+
+    gate = threading.Event()
+    real = dbc_lookup.build_index
+    dbc_lookup.build_index = lambda *args, **kwargs: (gate.wait(10), real(*args, **kwargs))[1]
+    try:
+        window.dbc_lookup_action.trigger()
+        worker = window.dbc_lookup.worker
+        assert worker is not None and worker.isRunning()
+        threading.Timer(0.3, gate.set).start()
+        window.close()
+        assert not worker.isRunning()  # closing waited for it instead of destroying a running thread
+    finally:
+        dbc_lookup.build_index = real
+        gate.set()
+
+
+def test_the_selection_survives_removing_a_file_listed_before_it(tmp_path, app, dbc_file):
+    first = tmp_path / "first.dbc"
+    first.write_text(VEHICLE.replace("Gearbox", "Engine"), encoding="utf-8")
+    dbcs = DbcSet([(str(first), 0), (dbc_file, 0)])
+    widget = DbcLookupPanel(dbcs, TextBinder("en"))
+    widget.show()
+    widget.activate()
+    _settle(widget)
+    _type(widget, "door")
+    widget.table.selectRow(1)  # Door_Open of vehicle.dbc, the second file
+    assert widget.current_row().path == dbc_file
+    dbcs.remove([(str(first), 0)])
+    _settle(widget)
+    assert widget.current_row().path == dbc_file and widget.current_row().signal == "Door_Open"
     widget.close()
