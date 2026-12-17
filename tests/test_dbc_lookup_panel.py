@@ -82,8 +82,9 @@ def test_typing_filters_after_a_short_pause_and_selects_the_first_result(panel):
     panel.search()
     assert _names(panel) == [("Body_Ext", "Door_Open")]
     assert panel.current_row().signal == "Door_Open"
-    assert panel.detail._values["message"].text() == "Body_Ext"
-    assert panel.detail._values["file"].text() == "vehicle.dbc"  # no channel and no path under it
+    assert panel.detail._values["receivers"].text() == "ECU"
+    assert set(panel.detail._values) == {"length", "senders", "cycle", "position", "scaling", "range", "receivers",
+                                         "multiplex", "attributes"}  # nothing the table already shows
     assert not panel.detail.values_box.isVisibleTo(panel)  # Door_Open has no value table
 
 
@@ -241,7 +242,7 @@ def test_tools_opens_the_lookup_on_the_dbc_files_of_the_window(window):
     assert window.dbc_lookup_action in window.tools_menu.actions()
     window.dbc_lookup_action.trigger()
     panel = window.dbc_lookup
-    assert window.lookup_dock.isVisible()
+    assert window.lookup_window.isVisible() and window.lookup_window.isMaximized()
     _settle(panel)
     assert [(hit.row.message, hit.row.signal) for hit in panel.model.hits] == [("Engine", "Rpm"), ("Engine", "Gear")]
     window.add_dbcs([])  # no change
@@ -280,8 +281,8 @@ def test_the_lookup_never_blocks_a_window_without_a_log(app, settings, legacy):
     viewer = MainWindow(settings, legacy=legacy)
     viewer.show()
     viewer.dbc_lookup_action.trigger()
-    assert viewer.lookup_dock.isVisible() and "No DBC files" in viewer.dbc_lookup.summary.text()
-    assert viewer.lookup_dock.focusWidget() is viewer.dbc_lookup.field  # the focus it takes once the window is active
+    assert viewer.lookup_window.isVisible() and "No DBC files" in viewer.dbc_lookup.summary.text()
+    assert viewer.lookup_window.focusWidget() is viewer.dbc_lookup.field  # the focus it takes once the window is active
     viewer.wait_for_workers()
     viewer.close()
     viewer.deleteLater()
@@ -308,7 +309,6 @@ def test_the_value_table_has_its_own_titled_pane_and_marks_the_match(panel):
     assert detail.table.rowCount() == 3 and detail.table.item(2, 1).text() == "Reverse"
     left, right = detail.splitter.sizes()
     assert right > left  # the value table gets the wider pane
-    assert "All channels" not in detail._values["file"].text() and "\\" not in detail._values["file"].text()
 
 
 def test_a_decimal_id_match_is_named_in_found_in(panel):
@@ -390,3 +390,23 @@ def test_the_selection_survives_removing_a_file_listed_before_it(tmp_path, app, 
     _settle(widget)
     assert widget.current_row().path == dbc_file and widget.current_row().signal == "Door_Open"
     widget.close()
+
+
+def test_the_id_column_carries_the_decimal_id_so_the_details_do_not_repeat_it(panel):
+    _type(panel, "speed")
+    assert panel.model.cell(0, 2)[0] == "0x400  (1024)"
+    panel.table.selectRow(0)
+    assert panel.detail._values["length"].text() == "8 bytes"
+    _type(panel, "ext")
+    panel.table.selectRow(0)
+    assert panel.detail._values["length"].text() == "8 bytes  ·  extended"
+
+
+def test_the_lookup_is_a_window_of_its_own_not_a_dock(window):
+    assert window.lookup_window.centralWidget() is window.dbc_lookup
+    assert not hasattr(window, "lookup_dock")
+    assert window.lookup_window.windowTitle() == "DBC Lookup"
+    window.dbc_lookup_action.trigger()
+    assert window.lookup_window.isMaximized()
+    window.lookup_window.close()
+    assert window.dbc_lookup.field is not None  # closing hides it and keeps what was typed

@@ -108,7 +108,8 @@ class LookupModel(QAbstractTableModel):
             result = "  ·  ".join(shown) + (f"  (+{more})" if more > 0 else "")
             return result, spans
         text = {"Signal": item.signal, "Message": item.message, "ID": item.id_hex, "Unit": item.unit}[label]
-        return text, hit.spans(label, text)
+        spans = hit.spans(label, text)
+        return (f"{text}  ({item.frame_id})" if column == 2 else text), spans
 
     def data(self, index: QModelIndex, role: int = Qt.ItemDataRole.DisplayRole):
         if not index.isValid():
@@ -172,11 +173,11 @@ class DetailView(QWidget):
     """What the DBC says about the selected row: the message and the signal on the left, and, big on the right,
     the value table (hidden for a signal that has none)."""
 
+    # Only what the results table does not show already: its Signal, Message, ID, Unit and DBC file are not repeated.
     ROWS = (
-        ("Message", "message"), ("ID", "id"), ("Length", "length"), ("Sender", "senders"),
-        ("Cycle time", "cycle"), ("Signal", "signal"), ("Position", "position"), ("Factor / Offset", "scaling"),
-        ("Range", "range"), ("Unit", "unit"), ("Receiver", "receivers"), ("Multiplexing", "multiplex"),
-        ("Attribute", "attributes"), ("DBC file", "file"),
+        ("Length", "length"), ("Sender", "senders"), ("Cycle time", "cycle"), ("Position", "position"),
+        ("Factor / Offset", "scaling"), ("Range", "range"), ("Receiver", "receivers"), ("Multiplexing", "multiplex"),
+        ("Attribute", "attributes"),
     )
 
     def __init__(self, binder: TextBinder, parent: QWidget | None = None) -> None:
@@ -258,12 +259,9 @@ class DetailView(QWidget):
             self.table.setRowCount(0)
             self.values_box.hide()
             return
-        self._set("message", row.message)
-        self._set("id", f"{row.id_hex}  ({row.frame_id})" + (f"  ·  {tr('extended')}" if row.extended else ""))
-        self._set("length", f"{row.length} {tr('bytes')}")
+        self._set("length", f"{row.length} {tr('bytes')}" + (f"  ·  {tr('extended')}" if row.extended else ""))
         self._set("senders", ", ".join(row.senders))
         self._set("cycle", f"{row.cycle_time} ms" if row.cycle_time else "")
-        self._set("signal", row.signal)
         if row.signal:
             order = tr("Intel (little endian)") if "little" in row.byte_order else tr("Motorola (big endian)")
             kind = tr("float") if row.is_float else tr("signed") if row.signed else tr("unsigned")
@@ -275,11 +273,9 @@ class DetailView(QWidget):
         else:
             for name in ("position", "scaling", "range"):
                 self._set(name, "")
-        self._set("unit", row.unit)
         self._set("receivers", ", ".join(row.receivers))
         self._set("multiplex", row.multiplex)
         self._set("attributes", "\n".join(f"{name} = {value}" for name, value in row.attributes))
-        self._set("file", row.dbc)
         parts = [f"{tr('Message comment')}: {row.message_comment}" if row.message_comment else "",
                  f"{tr('Comment')}: {row.comment}" if row.comment else ""]
         self.comments.setText("\n".join(part for part in parts if part))
@@ -322,7 +318,6 @@ class DbcLookupPanel(QWidget):
     files_dropped = Signal(list)
 
     title_key = "DBC Lookup"
-    subtitle_key = "Search every message and signal of the DBC files, no log needed."
 
     def __init__(self, dbcs: DbcSet, binder: TextBinder, parent: QWidget | None = None) -> None:
         super().__init__(parent)

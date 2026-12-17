@@ -256,7 +256,8 @@ def test_export_lives_in_tools_menu_after_the_viewer_entries(window):
     entries = window.tools_menu.actions()
     # One Export: the selection is exported from the trace's right-click menu, through the same window.
     assert entries[0] is window.export_action
-    assert entries[1].isSeparator() and entries[2] is window.compare_action
+    assert entries[1] is window.dbc_lookup_action  # the DBC tools follow: Lookup here, Compare below
+    assert entries[2].isSeparator() and entries[3] is window.compare_action
     assert window.export_action.shortcut().toString() == "Ctrl+E"
 
 

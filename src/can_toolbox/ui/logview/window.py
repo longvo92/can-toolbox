@@ -84,6 +84,7 @@ from can_toolbox.ui.logview.trace_layout import MARKER_ROW
 from can_toolbox.ui.logview.workspace_control import WorkspaceController
 from can_toolbox.ui.theme import icon as themed_icon
 from can_toolbox.ui.theme import manager as theme_manager
+from can_toolbox.ui.tool_windows import ToolWindow
 from can_toolbox.ui.widgets import TextBinder, add_menu_heading
 
 _LOADING_DBC = "Loading the DBC files…"
@@ -97,7 +98,6 @@ TRACE_SHARE = 0.4
 PANEL_SIZES = {
     "logsDock": (360, 420), "dbcDock": (420, 420), "markersDock": (420, 360), "statisticsDock": (560, 460),
     "logInfoDock": (460, 280), "signalBrowserDock": (380, 620), "traceDock": (640, 560),
-    "dbcLookupDock": (900, 780),
 }
 # Narrower than this: the left column (260) + signal list (260) + a usable graph no longer fit.
 COLLAPSE_WIDTH = 1200
@@ -214,6 +214,8 @@ class LogViewerWindow(QMainWindow):
         self.dbc_panel.open_channels = lambda: {channel for entry in self.logs for channel in entry.channels()}
         self.dbc_lookup = DbcLookupPanel(self.dbcs, self._binder)
         self.dbc_lookup.plot_blocker = self._lookup_plot_blocker
+        # Not a dock: a window of its own that opens full screen, for searching big DBC files at a glance.
+        self.lookup_window = ToolWindow(self, self.dbc_lookup, self._binder, settings=self._settings, key="dbc_lookup")
         self.markers_panel = MarkersPanel(self._binder)
         self.pins: list[EventKey] = []
         self.reference: EventKey | None = None
@@ -492,10 +494,9 @@ class LogViewerWindow(QMainWindow):
         self.statistics_dock = self._dock("Statistics", self.statistics_tabs, right, "statisticsDock")
         self.info_dock = self._dock("Log Info", self.info, right, "logInfoDock")
         self.browser_dock = self._dock("Signal Browser", self.signal_browser, left, "signalBrowserDock")
-        self.lookup_dock = self._dock("DBC Lookup", self.dbc_lookup, left, "dbcLookupDock")
         # The panels a small window collapses (see _apply_compact) are all but the Trace.
         self.panel_docks = (self.logs_dock, self.dbc_dock, self.markers_dock, self.statistics_dock, self.info_dock,
-                            self.browser_dock, self.lookup_dock)
+                            self.browser_dock)
         self.side_docks = self.panel_docks
         for dock in self.panel_docks:
             dock.setFloating(True)
@@ -932,8 +933,7 @@ class LogViewerWindow(QMainWindow):
         self.dbc_lookup.plot_requested.connect(self.plot_signal)
         self.dbc_lookup.add_requested.connect(lambda: self._add_dbc_dialog(0))
         self.dbc_lookup.files_dropped.connect(self.add_dbcs)
-        # Shown by a restored layout or the View menu rather than Tools: still reads the files, but only on screen.
-        self.lookup_dock.visibilityChanged.connect(lambda shown: shown and self.isVisible() and self.dbc_lookup.activate())
+        self.lookup_window.visibility_changed.connect(lambda shown: shown and self.dbc_lookup.activate())
         self.signal_browser.add_selected.connect(self._plot_selected)
         # Ticking the panel also brings it to the front, as the search buttons do.
         self.signal_browser_action.triggered.connect(lambda shown: shown and self._open_signal_browser())
@@ -2324,8 +2324,10 @@ class LogViewerWindow(QMainWindow):
         self.dbc_panel.tree.setFocus()
 
     def show_dbc_lookup(self) -> None:
-        """Open DBC Lookup with the cursor in its find bar, the text of the last search selected."""
-        self.open_panel(self.lookup_dock)
+        """Open DBC Lookup full screen with the cursor in its find bar, the text of the last search selected."""
+        self.lookup_window.showMaximized()
+        self.lookup_window.raise_()
+        self.lookup_window.activateWindow()
         self.dbc_lookup.activate()
         self.dbc_lookup.field.setFocus()
         self.dbc_lookup.field.selectAll()

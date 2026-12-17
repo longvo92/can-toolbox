@@ -13,7 +13,7 @@ for the procedure.
 
 ### Added
 
-- **DBC Lookup.** **Tools → DBC Lookup…** searches every message and signal of the DBC files in **DBC Files**, with no
+- **DBC Lookup.** **Tools → DBC Lookup…** opens a full-screen window that searches every message and signal of the DBC files in **DBC Files**, with no
   log open, through a find bar like a code editor's: **Aa** (match case), **ab** (whole word) and **.\*** (regular
   expression). It looks in names, IDs (hex and decimal), comments, units, value tables, nodes and attributes, highlights
   what matched, and shows the details of the selected signal. Search all files or one; **Add to Graph** draws a signal
