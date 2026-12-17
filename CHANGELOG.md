@@ -2,10 +2,11 @@
 
 Everything worth knowing about a new version, written for the people who use the tool.
 
-The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the
-project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Entries land
-under `## [Unreleased]` as they are merged; cutting a release moves them under a version
-heading with its date. See [Build and Release](docs/architecture.md#build-and-release)
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Version numbers
+follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html) with one exception: a minor
+release may change a file format or remove an option, and its entry then says so; a new major
+version marks a redesign of the app. Entries land under `## [Unreleased]` as they are merged;
+cutting a release moves them under a version heading with its date. See [Build and Release](docs/architecture.md#build-and-release)
 for the procedure.
 
 ## [Unreleased]
