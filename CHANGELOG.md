@@ -11,6 +11,12 @@ for the procedure.
 
 ## [Unreleased]
 
+### Fixed
+
+- **DBC Lookup filters while you type with an input method.** A keyboard that composes letters before it commits them
+  (Vietnamese Telex, Japanese, ...) left the results unfiltered; the search now counts the letters being composed, **Enter**
+  searches at once, and a search that fails says so instead of keeping the old list.
+
 ## [2.15.0] - 2026-12-18
 
 ### Added

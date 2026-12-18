@@ -690,6 +690,7 @@ SHELL_VI = {
     "No DBC files. Add one with Add DBC… or drop it here.": "Chưa có file DBC. Thêm bằng Thêm DBC… hoặc thả file vào đây.",
     "Reading the DBC files…": "Đang đọc các file DBC…",
     "No results": "Không có kết quả",
+    "Search failed: {error}": "Tìm kiếm lỗi: {error}",
     "Results: {count}  ·  Messages: {messages}": "Kết quả: {count}  ·  Message: {messages}",
     "No log is open.": "Chưa mở log.",
     "This message is not in the open log.": "Message này không có trong log đang mở.",

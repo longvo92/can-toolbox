@@ -49,6 +49,7 @@ class FindField(QLineEdit):
             layout.addWidget(button, 0, Qt.AlignmentFlag.AlignVCenter)
         slots = len(buttons) + (1 if clearable else 0)
         self.setTextMargins(0, 0, slots * (BUTTON_SIZE + 2) + EDGE, 0)
+        self._preedit = ""  # letters an input method is still composing: shown in the field, not yet its text
         self.textChanged.connect(self.changed)
         for button in buttons:
             button.toggled.connect(self.changed)
@@ -79,11 +80,27 @@ class FindField(QLineEdit):
         super().setText(text)
         self._sync_clear()
 
+    def inputMethodEvent(self, event) -> None:
+        """A keyboard that composes (Vietnamese Telex, Japanese, ...) shows letters before it commits them: they
+        count as typed, so a search does not wait for the commit."""
+        super().inputMethodEvent(event)
+        preedit = event.preeditString()
+        if preedit != self._preedit:
+            self._preedit = preedit
+            self.changed.emit()
+
+    def search_text(self) -> str:
+        """The text as the user sees it: the committed text with the letters still being composed at the cursor."""
+        if not self._preedit:
+            return self.text()
+        text, at = self.text(), self.cursorPosition()
+        return text[:at] + self._preedit + text[at:]
+
     def query(self):
         """What the field asks for, as a :class:`can_toolbox.canlog.dbc_lookup.Query`."""
         from can_toolbox.canlog.dbc_lookup import Query
 
-        return Query(self.text(), self.match_case_button.isChecked(), self.whole_word_button.isChecked(),
+        return Query(self.search_text(), self.match_case_button.isChecked(), self.whole_word_button.isChecked(),
                      self.regex_button.isChecked())
 
     def set_error(self, message: str | None) -> None:
