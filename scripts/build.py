@@ -71,16 +71,54 @@ def find_python() -> str:
     return sys.executable
 
 
+# Run by the build's Python: the dependencies pyproject.toml declares that it does not have (or has too old).
+_DEPENDENCY_PROBE = """
+import importlib.metadata as metadata, sys, tomllib
+from packaging.requirements import Requirement
+
+with open(sys.argv[1], "rb") as handle:
+    declared = tomllib.load(handle)["project"]["dependencies"]
+for text in declared:
+    requirement = Requirement(text)
+    try:
+        version = metadata.version(requirement.name)
+    except metadata.PackageNotFoundError:
+        print(text)
+        continue
+    if not requirement.specifier.contains(version, prereleases=True):
+        print(f"{text} (installed {version})")
+"""
+
+
+def missing_dependencies(python: str, pyproject: Path | None = None) -> list[str]:
+    """The declared dependencies the environment of ``python`` lacks, as ``requirement`` or ``requirement (installed
+    x)``. Raises ``RuntimeError`` when the probe itself cannot run."""
+    probe = subprocess.run([python, "-c", _DEPENDENCY_PROBE, str(pyproject or REPO_ROOT / "pyproject.toml")],
+                           capture_output=True, text=True)
+    if probe.returncode != 0:
+        raise RuntimeError(probe.stderr.strip() or f"exit code {probe.returncode}")
+    return [line for line in probe.stdout.splitlines() if line.strip()]
+
+
 def check_build_env(python: str) -> None:
     probe = subprocess.run(
         [python, "-c", "import PySide6, PyInstaller"],
         capture_output=True,
         text=True,
     )
-    if probe.returncode != 0:
+    problem = probe.stderr.strip() if probe.returncode != 0 else ""
+    if not problem:
+        try:
+            missing = missing_dependencies(python)
+        except RuntimeError as error:
+            problem = f"The dependency check failed: {error}"
+        else:
+            if missing:
+                problem = "Missing or too old for pyproject.toml:\n    " + "\n    ".join(missing)
+    if problem:
         print(
             f"Build environment is missing dependencies ({python}):\n"
-            f"{probe.stderr.strip()}\n"
+            f"{problem}\n"
             "Fix: create the project venv and install deps:\n"
             "    python -m venv .venv\n"
             '    .venv\\Scripts\\pip install -e ".[dev]"',

@@ -13,9 +13,10 @@ for the procedure.
 
 ### Fixed
 
-- **DBC Lookup filters while you type with an input method.** A keyboard that composes letters before it commits them
-  (Vietnamese Telex, Japanese, ...) left the results unfiltered; the search now counts the letters being composed, **Enter**
-  searches at once, and a search that fails says so instead of keeping the old list.
+- **DBC Lookup search that did nothing.** A search that failed left the previous list on screen with no message; it now says
+  "Search failed" and why. **Enter** searches at once, and letters an input method is still composing count as typed.
+- **Building the exe in an outdated environment.** `scripts/build.py` now stops and lists every dependency of
+  `pyproject.toml` that is missing or too old (2.15.0 added `regex`; an exe built without it could not search DBC Lookup).
 
 ## [2.15.0] - 2026-12-18
 
