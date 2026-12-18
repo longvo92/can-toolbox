@@ -11,6 +11,8 @@ for the procedure.
 
 ## [Unreleased]
 
+## [2.15.0] - 2026-12-18
+
 ### Added
 
 - **A find bar for the trace.** The trace's search field has **Aa** (match case), **ab** (whole word) and **.\*** (regular
