@@ -78,6 +78,7 @@ class FindField(QLineEdit):
     def setText(self, text: str) -> None:
         """Set the text; the ✕ follows it even when the field's signals are blocked."""
         super().setText(text)
+        self._preedit = ""  # a text set from outside ends any composition
         self._sync_clear()
 
     def inputMethodEvent(self, event) -> None:
@@ -88,6 +89,10 @@ class FindField(QLineEdit):
         if preedit != self._preedit:
             self._preedit = preedit
             self.changed.emit()
+
+    def focusOutEvent(self, event) -> None:
+        self._preedit = ""  # the input method commits or drops what it was composing when the focus leaves
+        super().focusOutEvent(event)
 
     def search_text(self) -> str:
         """The text as the user sees it: the committed text with the letters still being composed at the cursor."""

@@ -111,10 +111,21 @@ def test_text_the_input_method_is_still_composing_is_searched(panel):
     QApplication.sendEvent(panel.field, commit)
     QTest.qWait(SEARCH_DELAY_MS * 3)
     assert panel.field.text() == "door" and _names(panel) == [("Body_Ext", "Door_Open")]
-    QApplication.sendEvent(panel.field, QInputMethodEvent("", []))  # a composition that was cancelled leaves no text
     panel.field.clear()
+    QApplication.sendEvent(panel.field, QInputMethodEvent("do", []))
+    QApplication.sendEvent(panel.field, QInputMethodEvent("", []))  # the composition was cancelled
     QTest.qWait(SEARCH_DELAY_MS * 3)
-    assert len(panel.model.hits) == 4
+    assert panel.field.search_text() == "" and len(panel.model.hits) == 4
+
+
+def test_composed_letters_go_at_the_cursor_and_a_new_text_ends_the_composition(panel):
+    panel.field.setFocus()
+    panel.field.setText("dr")
+    panel.field.setCursorPosition(1)
+    QApplication.sendEvent(panel.field, QInputMethodEvent("oo", []))
+    assert panel.field.search_text() == "door"
+    panel.field.setText("x")
+    assert panel.field.search_text() == "x"
 
 
 def test_a_search_that_fails_says_so_instead_of_keeping_the_old_list(panel, monkeypatch):
