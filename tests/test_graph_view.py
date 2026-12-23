@@ -951,31 +951,47 @@ def test_lane_separators_and_grid_are_quiet(window):
             assert plot.getAxis(name).tickPen().color().name() == theme.grid_line, name
 
 
-def test_a_low_lane_names_itself_beside_the_axis_and_never_over_the_plot(window, app):
+@pytest.mark.parametrize("table", [None, {0: "No charging", 1: "Scc_StateMachineStatus_Initialized"}])
+@pytest.mark.parametrize("height", [30, 60, 88, 600])
+def test_a_lane_name_runs_up_its_own_strip_at_any_height(window, app, height, table):
+    """Written level in a low lane, the name read as one sentence with the value text on the same row."""
     _plot(window, RPM)
     view = window.graph._order[0]
     axis = view.plot.getAxis("left")
-    assert axis.name_shown == "Rpm" and axis.horizontal_name == ""
-    axis.configure([("Engine_speed_demand_from_the_gateway", "#ff0000")], "#ff0000", "#ff0000", None, unit="rpm")
-    view.plot.setMinimumHeight(60)
-    view.plot.setMaximumHeight(60)
+    name = "Engine_speed_demand_from_the_gateway"
+    axis.configure([(name, "#ff0000")], "#ff0000", "#ff0000", (table, 1.0, 0.0) if table else None,
+                   extremes=(-0.25, 1.25))
+    axis.setWidth(axis.required_width())
+    view.plot.setYRange(-0.3, 1.3, padding=0)
+    view.plot.setMinimumHeight(height)
+    view.plot.setMaximumHeight(height)
     app.processEvents()
-    window.graph.canvas.grab()  # the numbers are laid out when the axis is painted
-    assert axis.name_shown == "" and axis.unit_shown == ""
-    assert axis.horizontal_name.startswith("Eng")
+    image = window.graph.canvas.grab().toImage()  # the numbers are laid out when the axis is painted
+    if height == 600:
+        assert axis.name_shown == name
+    else:  # the time axis shares the height: the lowest lanes have no room even for the ellipsis
+        assert axis.name_shown.endswith("\u2026") or (height < 88 and axis.name_shown == "")
     assert "Rpm" in axis.toolTip()  # the lane's tooltip keeps the whole names
-    name = axis.name_rect
-    strip = axis.mapRectFromParent(axis.geometry())
-    assert strip.left() <= name.left() and name.right() <= strip.right()  # beside the axis, not on the plot
-    assert not axis.mapRectToScene(name).intersects(view.plot.vb.sceneBoundingRect().adjusted(1, 0, 0, 0))
-    assert axis.number_rects, "this lane still shows numbers"
-    for number in axis.number_rects:
-        assert not name.intersects(number)
-    view.plot.setMaximumHeight(600)
-    view.plot.setMinimumHeight(600)
-    app.processEvents()
-    window.graph.canvas.grab()
-    assert axis.horizontal_name == "" and axis.name_rect is None
+    strip = axis.name_strip
+    for label in axis.number_rects:
+        assert label.left() >= strip.right()
+    if height < 88:
+        return
+    assert axis.number_rects
+    # Where no label is, the name's colour stays inside the strip: nothing is written level beside the labels.
+    ratio = image.devicePixelRatio()
+    scene = axis.mapRectToScene(axis.mapRectFromParent(axis.geometry()))
+    edge = axis.mapRectToScene(strip).right()
+    labels = min(axis.mapRectToScene(label).left() for label in axis.number_rects)
+
+    def red(left, right):
+        return any(color.red() > color.green() + 60 and color.red() > color.blue() + 60
+                   for x in range(int(left * ratio), int(right * ratio))
+                   for y in range(int((scene.top() + 1) * ratio), int((scene.bottom() - 1) * ratio))
+                   for color in [image.pixelColor(x, y)])
+
+    assert red(scene.left(), edge)
+    assert not red(edge + 1, labels - 1)
 
 
 def test_the_time_label_keeps_the_text_colour(window):

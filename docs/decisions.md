@@ -31,6 +31,7 @@ Choices the owner has settled, with the reason. Do not reopen them or ask again;
 | Several Graphics tabs; only the one on screen decodes and draws | Speed |
 | At most 20 signals drawn per tab; the signal list itself is not capped, and the user is told about the limit (2.13.1) | More lanes are unreadable, but every value must stay available |
 | Every signal in the list shows Value, Min and Max, drawn or not (2.14.1); a running measurement decodes only the drawn ones of a list past 20 | Blank values hide information; live must keep up |
+| A lane's name always runs up the left edge, cut with … in a low lane; never level beside the values (replaces 2.13) | Beside a value text it reads as one sentence |
 | One cursor or two, as exclusive buttons; the value label shows only near a cursor line | Fewer things moving on screen |
 | Panels other than Trace and Graphics float and can be docked | The graph keeps the space |
 | Trace search and DBC Lookup share one VS Code style find bar (2.15) | One way to search, familiar to engineers |

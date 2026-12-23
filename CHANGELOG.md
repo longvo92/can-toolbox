@@ -15,6 +15,8 @@ for the procedure.
 
 - **DBC Lookup search that did nothing.** A search that failed left the previous list on screen with no message; it now says
   "Search failed" and why. **Enter** searches at once, and letters an input method is still composing count as typed.
+- **Signal names mixed with value texts in low graph lanes.** The name always runs up the left edge of its lane, in its own
+  column, and is cut with … when the lane is low; hover the axis for the whole name.
 - **Building the exe in an outdated environment.** `scripts/build.py` now stops and lists every dependency of
   `pyproject.toml` that is missing or has the wrong version (2.15.0 added `regex`; an exe built without it could not
   search DBC Lookup).
