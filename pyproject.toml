@@ -36,7 +36,8 @@ dependencies = [
     "numba>=0.61,<1",
     "numpy>=1.26,<3",
     "scipy>=1.12,<2",
-    "python-can>=4.4,<5",
+    # 4.7 writes and reads MF4 channels one higher: an exported CAN 1 became CAN 2.
+    "python-can>=4.4,<4.7",
     "PyYAML>=6,<7",
     "regex>=2024.4",
 ]

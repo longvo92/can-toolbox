@@ -14,7 +14,8 @@
 
 Decode a log with your DBC files, read it as a CANoe-style trace, plot signals with measurement
 cursors and export the part you need to BLF, ASC, MF4, CSV, MATLAB data or a Simulink Dataset.
-It also reads PEAK TRC, candump and CSV logs, and compares DBC baselines into an Excel report.
+It reads BLF, ASC, MF4 (e.g. [CANedge](https://www.csselectronics.com/products/can-bus-data-logger-4g-lte-canedge3-gnss)),
+PEAK TRC, candump and CSV logs, and compares DBC baselines into an Excel report.
 One `.exe`, no Python needed.
 
 ![Log Viewer](docs/screenshot_logview.png)
