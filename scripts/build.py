@@ -71,7 +71,7 @@ def find_python() -> str:
     return sys.executable
 
 
-# Run by the build's Python: the dependencies pyproject.toml declares that it does not have (or has too old).
+# Run by the build's Python: the dependencies pyproject.toml declares that it does not have, or has in a version outside the declared range.
 _DEPENDENCY_PROBE = """
 import importlib.metadata as metadata, sys, tomllib
 from packaging.requirements import Requirement
@@ -114,7 +114,7 @@ def check_build_env(python: str) -> None:
             problem = f"The dependency check failed: {error}"
         else:
             if missing:
-                problem = "Missing or too old for pyproject.toml:\n    " + "\n    ".join(missing)
+                problem = "Missing, or not the version pyproject.toml asks for:\n    " + "\n    ".join(missing)
     if problem:
         print(
             f"Build environment is missing dependencies ({python}):\n"
