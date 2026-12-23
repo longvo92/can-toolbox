@@ -11,6 +11,8 @@ for the procedure.
 
 ## [Unreleased]
 
+## [2.15.1] - 2026-12-23
+
 ### Fixed
 
 - **DBC Lookup search that did nothing.** A search that failed left the previous list on screen with no message; it now says
