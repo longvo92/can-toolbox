@@ -9,11 +9,12 @@ import pytest
 
 pytest.importorskip("PySide6.QtCore")
 from PySide6.QtCore import QMimeData, QPointF, Qt, QUrl  # noqa: E402
-from PySide6.QtGui import QDropEvent  # noqa: E402
+from PySide6.QtGui import QDropEvent, QInputMethodEvent  # noqa: E402
+from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from can_toolbox.ui import theme as app_theme  # noqa: E402
-from can_toolbox.ui.logview.dbc_lookup_panel import DbcLookupPanel  # noqa: E402
+from can_toolbox.ui.logview.dbc_lookup_panel import SEARCH_DELAY_MS, DbcLookupPanel  # noqa: E402
 from can_toolbox.ui.logview.dbc_set import DbcSet  # noqa: E402
 from can_toolbox.ui.widgets import TextBinder  # noqa: E402
 from tests.test_dbc_lookup import VEHICLE  # noqa: E402
@@ -88,6 +89,55 @@ def test_typing_filters_after_a_short_pause_and_selects_the_first_result(panel):
     assert set(panel.detail._values) == {"length", "senders", "cycle", "position", "scaling", "range", "receivers",
                                          "multiplex", "attributes"}  # nothing the table already shows
     assert not panel.detail.values_box.isVisibleTo(panel)  # Door_Open has no value table
+
+
+def test_enter_searches_at_once(panel):
+    panel.field.setText("door")
+    assert panel._timer.isActive() and len(panel.model.hits) == 4  # the pause has not run out yet
+    QTest.keyClick(panel.field, Qt.Key.Key_Return)
+    assert _names(panel) == [("Body_Ext", "Door_Open")] and not panel._timer.isActive()
+
+
+def test_text_the_input_method_is_still_composing_is_searched(panel):
+    """A Windows keyboard that composes (Vietnamese Telex, Japanese, ...) leaves the typed letters as a preedit
+    string: ``text()`` stays empty until they are committed, and the table kept listing everything."""
+    panel.field.setFocus()
+    QApplication.sendEvent(panel.field, QInputMethodEvent("door", []))
+    assert panel.field.text() == "" and panel._timer.isActive()
+    QTest.qWait(SEARCH_DELAY_MS * 3)
+    assert _names(panel) == [("Body_Ext", "Door_Open")]
+    commit = QInputMethodEvent()
+    commit.setCommitString("door")
+    QApplication.sendEvent(panel.field, commit)
+    QTest.qWait(SEARCH_DELAY_MS * 3)
+    assert panel.field.text() == "door" and _names(panel) == [("Body_Ext", "Door_Open")]
+    panel.field.clear()
+    QApplication.sendEvent(panel.field, QInputMethodEvent("do", []))
+    QApplication.sendEvent(panel.field, QInputMethodEvent("", []))  # the composition was cancelled
+    QTest.qWait(SEARCH_DELAY_MS * 3)
+    assert panel.field.search_text() == "" and len(panel.model.hits) == 4
+
+
+def test_composed_letters_go_at_the_cursor_and_a_new_text_ends_the_composition(panel):
+    panel.field.setFocus()
+    panel.field.setText("dr")
+    panel.field.setCursorPosition(1)
+    QApplication.sendEvent(panel.field, QInputMethodEvent("oo", []))
+    assert panel.field.search_text() == "door"
+    panel.field.setText("x")
+    assert panel.field.search_text() == "x"
+
+
+def test_a_search_that_fails_says_so_instead_of_keeping_the_old_list(panel, monkeypatch):
+    import can_toolbox.canlog.dbc_lookup as engine
+
+    def broken(rows, query):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(engine, "search", broken)
+    panel.field.setText("door")
+    panel.search()
+    assert "boom" in panel.summary.text() and panel.model.hits == []
 
 
 def test_the_value_table_is_searched_and_shown_as_the_reason(panel):

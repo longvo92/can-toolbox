@@ -11,6 +11,16 @@ for the procedure.
 
 ## [Unreleased]
 
+### Fixed
+
+- **DBC Lookup search that did nothing.** A search that failed left the previous list on screen with no message; it now says
+  "Search failed" and why. **Enter** searches at once, and letters an input method is still composing count as typed.
+- **Building the exe in an outdated environment.** `scripts/build.py` now stops and lists every dependency of
+  `pyproject.toml` that is missing or has the wrong version (2.15.0 added `regex`; an exe built without it could not
+  search DBC Lookup).
+- **MF4 channel numbers in an exe built from source.** python-can 4.7 numbers MF4 channels one higher (CAN 1 became
+  CAN 2), so it is no longer accepted.
+
 ## [2.15.0] - 2026-12-18
 
 ### Added

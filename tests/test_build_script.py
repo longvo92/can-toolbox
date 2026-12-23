@@ -77,3 +77,26 @@ def test_build_exe_passes_the_version_file_and_leaves_the_plain_exe(tmp_path, mo
     assert command[command.index("--version-file") + 1] == str(version_file)
     assert command[command.index("--distpath") + 1] == str(dist)
     assert version_file.read_text(encoding="ascii") == build.version_info_text("2.7.0")
+
+
+def test_a_build_environment_missing_a_declared_dependency_is_found(tmp_path):
+    """An exe built in an environment that was not reinstalled after a release added a dependency starts, and
+    then fails the first time that dependency is used (DBC Lookup's ``regex``)."""
+    import sys
+
+    pyproject = tmp_path / "pyproject.toml"
+    pyproject.write_text('[project]\ndependencies = ["not-a-real-package-xyz>=1", "pytest>=999", "pytest>=1"]\n',
+                         encoding="utf-8")
+    missing = build.missing_dependencies(sys.executable, pyproject)
+    assert missing[0] == "not-a-real-package-xyz>=1" and missing[1].startswith("pytest>=999 (installed ")
+    assert len(missing) == 2
+
+
+def test_a_complete_environment_is_missing_nothing():
+    """Against the real pyproject.toml; the engine CI job has no PySide6 on purpose, so it cannot answer this."""
+    import sys
+
+    import pytest
+
+    pytest.importorskip("PySide6")
+    assert build.missing_dependencies(sys.executable) == []

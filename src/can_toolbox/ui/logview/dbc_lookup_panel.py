@@ -8,6 +8,7 @@ ID, the comments, the unit, the value table, the nodes and the attributes. The e
 
 from __future__ import annotations
 
+import logging
 import os
 from collections.abc import Callable
 from pathlib import Path
@@ -415,6 +416,7 @@ class DbcLookupPanel(QWidget):
         self._timer.setInterval(SEARCH_DELAY_MS)
         self._timer.timeout.connect(self.search)
         self.field.changed.connect(self._timer.start)
+        self.field.returnPressed.connect(self.search)  # Enter does not wait for the pause
         self.scope.currentIndexChanged.connect(lambda _index: self.search())
         self.table.selectionModel().selectionChanged.connect(lambda *_args: self._selection_changed())
         self.table.doubleClicked.connect(lambda _index: self.request_plot())
@@ -539,6 +541,13 @@ class DbcLookupPanel(QWidget):
         except QueryError as error:
             self.field.set_error(str(error))
             self._set_summary("error", str(error))
+            return
+        except Exception as error:  # a failed search must never leave the previous list standing as its answer
+            logging.getLogger(__name__).exception("DBC Lookup search failed")
+            self.field.set_error(None)
+            self.model.set_hits([])
+            self._set_summary("error", self._binder.tr("Search failed: {error}", error=str(error) or type(error).__name__))
+            self._selection_changed()
             return
         self.field.set_error(None)
         previous = self._selected_key()
