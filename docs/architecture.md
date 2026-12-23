@@ -151,7 +151,7 @@ The `classic-v067` pipeline matches same-relative-path files first, then conside
 
 ## Graph drawing order
 
-The grid is painted by the axes, which pyqtgraph puts above the view box; `GraphPanel` puts them behind it, so the grid (opaque in this look) never covers a curve, cursor or marker. The axes still get the mouse. A lane too low for the vertical name writes it level inside its axis, left of the numbers, never on the plot.
+The grid is painted by the axes, which pyqtgraph puts above the view box; `GraphPanel` puts them behind it, so the grid (opaque in this look) never covers a curve, cursor or marker. The axes still get the mouse. The name always runs up its own strip at the left edge of the axis and is cut with an ellipsis in a low lane; the lane's tooltip has it whole.
 
 ## Command palette
 
