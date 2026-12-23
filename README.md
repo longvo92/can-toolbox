@@ -18,7 +18,7 @@ It reads BLF, ASC, MF4 (e.g. [CANedge](https://www.csselectronics.com/products/c
 PEAK TRC, candump and CSV logs, and compares DBC baselines into an Excel report.
 One `.exe`, no Python needed.
 
-![Log Viewer](docs/screenshot_logview.png)
+![Signals of a CAN log plotted in Graphics, with two cursors and a marker](docs/screenshot_logview.png)
 
 ## Features
 
