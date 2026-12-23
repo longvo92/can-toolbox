@@ -25,7 +25,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-IMAGE = (2160, 1640)  # pixels of the pictures in docs/
+IMAGE = (2160, 1350)  # pixels of the pictures in docs/
 GUIDE_WIDTH = 880  # the widest picture of the user guide, in pixels: the help window's text column
 GUIDE_WINDOW = (1000, 640)  # the main window of the guide pictures, logical pixels
 GUIDE_KB = 250
@@ -243,7 +243,7 @@ def main() -> int:
         return 0
     size = tuple(int(part) for part in args.size.lower().split("x")) if args.size else None
     # Docs pictures: sharp text, the window sized to IMAGE in pixels. --size: exactly that many pixels.
-    os.environ.setdefault("QT_SCALE_FACTOR", "1" if size else "1.5")  # a 1440x1093 window: room for the docked Trace
+    os.environ.setdefault("QT_SCALE_FACTOR", "1" if size else "1.5")  # a 1440x900 window
     suffix = f"_{args.size.lower()}" if size else ""
     if args.empty:
         suffix = "_empty" + suffix
@@ -282,6 +282,7 @@ def main() -> int:
             window.resize(width, height)
             viewer = window
             if not args.empty:
+                viewer.trace_dock.hide()  # the picture is about the plots, so they get the whole window
                 viewer.dbc_assignments = [(str(dbc_path), 0)]
                 viewer.open_log(str(log_path))
             settle(app, viewer)
@@ -291,8 +292,13 @@ def main() -> int:
                     break
                 viewer.plot_signal(SignalRef(1, key, message, signal), quiet=True)
                 settle(app, viewer)
+            if not args.empty:
+                viewer.graph.show_initial(40.0)
+                viewer.graph.restore_cursors(33.0, 41.0, True)
+                viewer.marker_control.add_at(44.2, "Brake")
+                settle(app, viewer)
             splitter = viewer.pages.current.splitter
-            panel_width = round(splitter.width() * 0.4)  # wide enough for names and values with units
+            panel_width = round(splitter.width() * 0.34)  # wide enough for names and values with units
             splitter.setSizes([panel_width, splitter.width() - panel_width])
             settle(app, viewer)
             picture = window.grab()
