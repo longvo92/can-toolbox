@@ -11,6 +11,18 @@ for the procedure.
 
 ## [Unreleased]
 
+### Fixed
+
+- **MAT signals and Simulink Dataset mixing CAN channels.** With a DBC on **All channels**, a message logged on two
+  channels was written as one series with the values of both. It is now exported from the channel the graph draws (the
+  lowest one), and the export says so. Export again any file made from such a log.
+- **MAT signals and Simulink Dataset with one DBC on several channels.** Only the last channel was decoded; signals found
+  only on another one were written as 0. A DBC on a channel now also wins over one on **All channels**, as in the viewer.
+- **A live recording lost when it could not be finished.** If the last write or the rename failed (disk full, file in
+  use), the whole recording was deleted. It now stays as `<name>.blf.tmp` with everything written so far; rename it to
+  `.blf` to open it. This also holds when writing fails during the measurement.
+- The status bar tells how many warnings an export has.
+
 ## [2.15.1] - 2026-12-23
 
 ### Fixed

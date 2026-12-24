@@ -225,6 +225,19 @@ def test_a_write_failure_stops_the_capture_explicitly(tmp_path, monkeypatch):
     assert result.path.name + ".tmp" in result.error
 
 
+def test_a_capture_that_cannot_be_finished_keeps_the_recording(tmp_path, monkeypatch):
+    config = HardwareConfig((HardwareChannel(1, "virtual", "c0"),))
+    script = [_msg(1000.0 + i / 1000, i) for i in range(1, 51)]
+    capture = Capture.start(config, tmp_path, bus_factory=lambda channel: FakeBus(script), clock=lambda: 1000.0)
+    time.sleep(0.3)
+    monkeypatch.setattr(type(tmp_path), "replace", lambda self, target: (_ for _ in ()).throw(OSError("in use")))
+    result = capture.stop()
+    monkeypatch.undo()
+    kept = tmp_path / (result.path.name + ".tmp")
+    assert "in use" in result.error and kept.name in result.error and not result.path.exists()
+    assert len(open_log(kept.rename(result.path)).frames) == result.frames == 50
+
+
 def test_stop_is_idempotent_and_names_never_collide(tmp_path):
     config = HardwareConfig((HardwareChannel(1, "virtual", "c0"),))
     first = Capture.start(config, tmp_path, bus_factory=lambda channel: FakeBus([]))

@@ -12,13 +12,16 @@ from collections.abc import Callable, Iterable
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
 from can_toolbox.blf_mat.definition_dbc import dbc_files
 from can_toolbox.blf_mat.definitions import Definitions, norm
 from can_toolbox.blf_mat.formula import apply_signal_formula
+
+if TYPE_CHECKING:
+    from can_toolbox.canlog.database import LogDatabase
 
 NO_DBC_MESSAGE = ("MAT signals and Simulink Dataset decode CAN signals: assign a DBC file. "
                   "Export MAT frames for raw frames.")
@@ -114,10 +117,13 @@ class SignalExport:
     base_name: str
     output_format: str = "mat"  # "mat" (plain structs) or "dataset" (needs MATLAB)
     dbc_sources: list[Path] = field(default_factory=list)
-    # DBC file -> CAN channel it was assigned to (0 or missing: every channel).
-    dbc_channels: dict[str, int] = field(default_factory=dict)
+    # (DBC file, CAN channel it is assigned to; 0: every channel), in assignment order. One file may be on several
+    # channels. Empty: every file of ``dbc_sources`` decodes every channel.
+    dbc_assignments: tuple[tuple[Path, int], ...] = ()
     definitions: Definitions | None = None  # None: every DBC message and signal under its DBC name
     matlab_exe: Path | None = None
+    # Filled by ``convert``: what the user has to know about the written values.
+    warnings: list[str] = field(default_factory=list)
 
 
 # -----------------------------------------------------------------------------
@@ -273,17 +279,72 @@ def build_decode_requests(
     return requests
 
 
+class ChannelResolver:
+    """Which channel of one cut a DBC signal is decoded on, by the rule of the viewer (``matching_channels``): the
+    lowest channel that carries its message, with the DBC that decodes that channel."""
+
+    def __init__(self, table: Any, database: LogDatabase) -> None:
+        from can_toolbox.canlog.decode import rows_by_message
+
+        self.database = database
+        self.rows = rows_by_message(table)
+        self._present = {key: np.unique(table.channel[rows]).tolist() for key, rows in self.rows.items()}
+
+    def channels(self, candidate: DbcCandidate) -> tuple[int, ...]:
+        """The channels that carry ``candidate``, lowest first (the one to decode); empty when its message is not
+        in the cut or another DBC decodes that channel."""
+        from can_toolbox.canlog.decode import message_key
+        from can_toolbox.canlog.refs import AUTO_CHANNEL, SignalRef
+        from can_toolbox.canlog.signals import matching_channels
+
+        key = message_key(candidate.frame_id, candidate.is_extended)
+        ref = SignalRef(AUTO_CHANNEL, key, candidate.message_name, candidate.signal_name)
+        channels = matching_channels(self.database, ref, self._present.get(key, ()))
+        if channels and str(self.database.source(key, channels[0])) == candidate.dbc_file:
+            return channels
+        return ()
+
+    def overruled(self, candidate: DbcCandidate) -> bool:
+        """Whether the ID of ``candidate`` is in the cut on a channel its DBC is assigned to, but another DBC
+        decodes it there."""
+        from can_toolbox.canlog.decode import message_key
+
+        present = self._present.get(message_key(candidate.frame_id, candidate.is_extended), ())
+        scopes = {assignment.channel for assignment in self.database.assignments
+                  if str(assignment.path) == candidate.dbc_file}
+        return bool(scopes & {0, *present}) and bool(present) and not self.channels(candidate)
+
+
+def drop_overruled(
+    signal_candidates: dict[str, list[DbcCandidate]], resolver: ChannelResolver,
+) -> tuple[dict[str, list[DbcCandidate]], list[str]]:
+    """The candidates without those another DBC overrules, and one warning per message left out. Under DBC names
+    each would be a group of its own that holds only 0."""
+    kept: dict[str, list[DbcCandidate]] = {}
+    dropped: dict[str, None] = {}
+    for name, candidates in signal_candidates.items():
+        kept[name] = []
+        for candidate in candidates:
+            if resolver.overruled(candidate):
+                dropped[f"Not exported: {candidate.message_name} of {Path(candidate.dbc_file).name}, another DBC "
+                        "decodes its frames"] = None
+            else:
+                kept[name].append(candidate)
+    return kept, list(dropped)
+
+
 def decode_table(
     table: Any,
     requests: dict[str, list[DbcCandidate]],
-    dbc_channels: dict[str, int] | None = None,
+    resolver: ChannelResolver | None = None,
 ) -> tuple[dict[str, dict[str, Any]], float]:
     """Decode the requested signals from frames already in memory.
 
-    ``dbc_channels`` maps a DBC file to the CAN channel it was assigned to, so a
-    database scoped to one bus never decodes the same ID on another one.
+    ``resolver`` picks the channel of each signal (``None``: every DBC of ``requests`` is on all channels), so the
+    frames of two buses never end up in one series.
     """
-    from can_toolbox.canlog.decode import MessageCodec, rows_by_message
+    from can_toolbox.canlog.database import DbcAssignment, LogDatabase
+    from can_toolbox.canlog.decode import MessageCodec
 
     if not len(table):
         raise RuntimeError("The log does not contain a CAN frame with a valid timestamp.")
@@ -291,27 +352,28 @@ def decode_table(
     first_ts = float(timestamps.min())
     duration = max(MIN_FALLBACK_DURATION_S, float(timestamps.max()) - first_ts)
 
-    # One codec per DBC message; it decodes every requested signal of that message at once.
-    tasks: dict[tuple[str, str, int, bool], tuple[Any, set[str]]] = {}
+    if resolver is None:
+        files = dict.fromkeys(c.dbc_file for candidates in requests.values() for c in candidates)
+        resolver = ChannelResolver(table, LogDatabase.load([DbcAssignment(Path(file)) for file in files]))
+
+    channels_of: dict[tuple[str, str, int, bool, str], tuple[int, ...]] = {}
+    # One codec per DBC message and channel; it decodes every requested signal of that message at once.
+    tasks: dict[tuple[str, str, int, bool, int], tuple[Any, set[str]]] = {}
     for candidates in requests.values():
         for c in candidates:
-            msg_key = (c.dbc_file, c.message_name, c.frame_id, c.is_extended)
-            tasks.setdefault(msg_key, (c.message_obj, set()))[1].add(c.signal_name)
+            channels = channels_of[c.key] = resolver.channels(c)
+            if channels:
+                task = (c.dbc_file, c.message_name, c.frame_id, c.is_extended, channels[0])
+                tasks.setdefault(task, (c.message_obj, set()))[1].add(c.signal_name)
 
-    groups = rows_by_message(table)
-    decoded_rows: dict[tuple[str, str, int, bool], dict[str, tuple[Any, Any]]] = {}
+    decoded_rows: dict[tuple[str, str, int, bool, int], dict[str, tuple[Any, Any]]] = {}
     hit_rows = 0
-    for msg_key, (message, names) in tasks.items():
+    for task, (message, names) in tasks.items():
         codec = MessageCodec(message)
-        rows = groups.get(codec.key)
-        channel = (dbc_channels or {}).get(msg_key[0], 0)
-        if rows is not None and channel:
-            rows = rows[table.channel[rows] == channel]
-        if rows is None or not len(rows):
-            decoded_rows[msg_key] = {}
-            continue
+        rows = resolver.rows[codec.key]
+        rows = rows[table.channel[rows] == task[-1]]
         signals = codec.decode(table, rows, names)
-        decoded_rows[msg_key] = signals
+        decoded_rows[task] = signals
         if signals:
             hit_rows += len(np.unique(np.concatenate([found for found, _ in signals.values()])))
 
@@ -319,8 +381,9 @@ def decode_table(
     for request_key, candidates in requests.items():
         ranked = []
         for c in candidates:
-            msg_key = (c.dbc_file, c.message_name, c.frame_id, c.is_extended)
-            found = decoded_rows.get(msg_key, {}).get(c.signal_name)
+            channels = channels_of[c.key]
+            task = (c.dbc_file, c.message_name, c.frame_id, c.is_extended, channels[0] if channels else 0)
+            found = decoded_rows.get(task, {}).get(c.signal_name) if channels else None
             ranked.append((0 if found is None else len(found[0]), c, found))
         ranked.sort(key=lambda x: x[0], reverse=True)
 
@@ -332,6 +395,7 @@ def decode_table(
                 "time": np.array([], dtype=np.float64),
                 "data": np.array([], dtype=np.float64),
                 "candidate": None,
+                "channels": (),
             }
             continue
 
@@ -350,6 +414,7 @@ def decode_table(
             "time": t,
             "data": y,
             "candidate": candidate,
+            "channels": channels_of[candidate.key],
         }
 
         if len(candidates) > 1:
@@ -364,6 +429,18 @@ def decode_table(
         f"duration={duration:.3f}s, requested={len(requests)} signal(s)"
     )
     return selected, duration
+
+
+def several_channels_warnings(decoded: dict[str, dict[str, Any]]) -> list[str]:
+    """One line per decoded message that the cut holds on more than one channel."""
+    found: dict[str, None] = {}
+    for info in decoded.values():
+        channels = info["channels"]
+        if len(channels) > 1:
+            others = ", ".join(f"CAN {channel}" for channel in channels[1:])
+            found[f"{info['candidate'].message_name} is on several channels: exported from CAN {channels[0]}, "
+                  f"not from {others}"] = None
+    return list(found)
 
 
 # -----------------------------------------------------------------------------
@@ -667,6 +744,8 @@ def print_side_summary(label: str, stats: SideStats) -> None:
 
 
 def _convert(job: SignalExport) -> list[Path]:
+    from can_toolbox.canlog.database import DbcAssignment, LogDatabase
+
     from .mapping import resolve_definitions
 
     if not job.dbc_sources:
@@ -688,9 +767,21 @@ def _convert(job: SignalExport) -> list[Path]:
     finish_step(started, f"{len(dbc_signal_names)} unique CAN signal(s)")
 
     started = start_step(2, 3, "Decode the cut and prepare scenarios")
+    assignments = job.dbc_assignments or tuple((path, 0) for path in dbc_files(job.dbc_sources))
+    resolver = ChannelResolver(
+        job.table, LogDatabase.load([DbcAssignment(path, channel) for path, channel in assignments]))
+    if job.definitions is None:
+        signal_candidates, dropped = drop_overruled(signal_candidates, resolver)
+        job.warnings.extend(dropped)
     plan = resolve_definitions(job.definitions, signal_candidates)
     requests = build_decode_requests(plan.requests, signal_candidates)
-    decoded, duration = decode_table(job.table, requests, job.dbc_channels)
+    decoded, duration = decode_table(job.table, requests, resolver)
+    for key, info in decoded.items():
+        if info["status"] == "NO_BLF_SAMPLES":  # an element of the definitions that only an overruled DBC describes
+            job.warnings.extend(dict.fromkeys(
+                f"Holds 0: {c.signal_name} of {c.message_name} ({Path(c.dbc_file).name}), another DBC decodes its frames"
+                for c in requests[key] if resolver.overruled(c)))
+    job.warnings.extend(several_channels_warnings(decoded))
     # A model needs a value from t = 0; with DBC names only the samples stay as logged.
     input_scenario, input_stats = build_mat_scenario(
         plan.inputs, decoded, duration, prepend_zero=job.definitions is not None)

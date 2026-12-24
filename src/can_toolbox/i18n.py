@@ -491,6 +491,9 @@ SHELL_VI = {
     "Export failed: {error}": "Export thất bại: {error}",
     "Exporting {name}…": "Đang export {name}…",
     "Exported {count} frames to {name}.": "Đã export {count} frame vào {name}.",
+    "Exported {count} frames to {count_files} file(s).": "Đã export {count} frame vào {count_files} file.",
+    "Exported {count} frames to {count_files} file(s), {count_warnings} warning(s): see Log Info.":
+        "Đã export {count} frame vào {count_files} file, {count_warnings} cảnh báo: xem Thông tin log.",
     "Browse…": "Chọn…",
     "Workspace": "Workspace",
     "Open Workspace…": "Mở workspace…",

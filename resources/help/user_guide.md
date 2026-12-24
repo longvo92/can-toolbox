@@ -334,7 +334,8 @@ selected frames.
 
 A BLF cut keeps CAN and CAN FD frames, error frames, channels, direction and nanosecond times; markers, comments
 and non-CAN objects are not copied, and **Log Info** names them. ASC keeps its start time to the millisecond and
-stores no ID or data for error frames. Signals keep their CAN timestamps; nothing is resampled. A Simulink
+stores no ID or data for error frames. Signals keep their CAN timestamps; nothing is resampled. A message on several
+channels is exported from the one the graph draws, the lowest; **Log Info** names it. A Simulink
 Dataset needs MATLAB; everything else does not. What it contains and how to feed it to a model is in the
 [Simulink Dataset guide](https://github.com/longvo92/can-toolbox/blob/main/docs/simulink-dataset.md).
 

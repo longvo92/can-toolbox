@@ -159,6 +159,13 @@ class LogDatabase:
                 return MessageCodec(by_key[key])
         return None
 
+    def source(self, key: int, channel: int) -> Path | None:
+        """The DBC file whose message :meth:`codec` returns."""
+        for scope, by_key, path in self._scoped:
+            if scope in (ALL_CHANNELS, channel) and key in by_key:
+                return path
+        return None
+
     def message_name(self, key: int, channel: int) -> str:
         codec = self.codec(key, channel)
         return codec.name if codec is not None else ""

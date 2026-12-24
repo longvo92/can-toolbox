@@ -2514,8 +2514,13 @@ class LogViewerWindow(QMainWindow):
         if result.files:
             self.export_folder = result.files[0].parent
             self.open_folder_button.show()
-        self._set_status("Exported {count} frames to {count_files} file(s).",
-                         count=f"{result.frames:,}", count_files=len(result.files))
+        if result.warnings:
+            self._set_status("Exported {count} frames to {count_files} file(s), {count_warnings} warning(s): see Log Info.",
+                             count=f"{result.frames:,}", count_files=len(result.files),
+                             count_warnings=len(result.warnings))
+        else:
+            self._set_status("Exported {count} frames to {count_files} file(s).",
+                             count=f"{result.frames:,}", count_files=len(result.files))
         lines = [*self._engine_log, *(f"[!] {warning}" for warning in result.warnings)]
         if lines:
             self.info.appendPlainText("\n".join(str(line) for line in lines))
