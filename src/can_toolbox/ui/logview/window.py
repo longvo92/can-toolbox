@@ -246,7 +246,8 @@ class LogViewerWindow(QMainWindow):
         filter_row = QHBoxLayout()
         filter_row.setContentsMargins(0, 0, 4, 0)
         filter_row.setSpacing(0)
-        filter_row.addWidget(wrap_filter_bar(self.filters), 1)
+        self.filter_area = wrap_filter_bar(self.filters)
+        filter_row.addWidget(self.filter_area, 1)
         self.detail_button = QToolButton()
         self.detail_button.setObjectName("detailButton")
         self.detail_button.setDefaultAction(self.detail_action)
@@ -299,6 +300,8 @@ class LogViewerWindow(QMainWindow):
         self.fit_x_action = self._action("Fit X", "Ctrl+Shift+X", icon="fit-x")
         self.fit_y_action = self._action("Fit Y", "Ctrl+Shift+Y", icon="fit-y")
         self.zoom_in_action = self._action("Zoom In", "Ctrl++", icon="zoom-in")
+        # Ctrl+= is the same key without Shift; the first one is what menus show.
+        self.zoom_in_action.setShortcuts([QKeySequence("Ctrl++"), QKeySequence("Ctrl+=")])
         self.zoom_out_action = self._action("Zoom Out", "Ctrl+-", icon="zoom-out")
         # Cursor (t1) and 2 Cursors (t1, t2, Δt) exclude each other; switching the one on shows the other's
         # state off, and switching the one that is on off leaves no cursor. Ctrl+. and Ctrl+, are the same buttons.
@@ -490,7 +493,7 @@ class LogViewerWindow(QMainWindow):
         self.statistics_tabs = QTabWidget()
         self.statistics_tabs.addTab(self.statistics, "")
         self.statistics_tabs.addTab(self.channel_panel, "")
-        self._binder.bind(lambda text: self.statistics_tabs.setTabText(0, text), "Messages")
+        self._binder.bind(lambda _text: self._label_statistics_tab(), "Messages")
         self._binder.bind(lambda text: self.statistics_tabs.setTabText(1, text), "Channels")
         self.statistics_dock = self._dock("Statistics", self.statistics_tabs, right, "statisticsDock")
         self.info_dock = self._dock("Log Info", self.info, right, "logInfoDock")
@@ -618,6 +621,14 @@ class LogViewerWindow(QMainWindow):
         self.missing_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.missing_button.hide()
         self.missing_button.clicked.connect(self.resolve_missing_files)
+        # DBC files that are there but cannot be read; a click shows them in DBC Files.
+        self._dbc_errors: dict[str, str] = {}
+        self.dbc_errors_button = QPushButton()
+        self.dbc_errors_button.setObjectName("missingButton")
+        self.dbc_errors_button.setFlat(True)
+        self.dbc_errors_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.dbc_errors_button.hide()
+        self.dbc_errors_button.clicked.connect(self.show_dbc_panel)
         # After an export: the folder it wrote to.
         self.export_folder: Path | None = None
         self.open_folder_button = self._binder.widget(QPushButton, "Open folder")
@@ -637,6 +648,7 @@ class LogViewerWindow(QMainWindow):
         bar.addWidget(self.status_label, 1)
         bar.addPermanentWidget(self.undescribed_button)
         bar.addPermanentWidget(self.missing_button)
+        bar.addPermanentWidget(self.dbc_errors_button)
         bar.addPermanentWidget(self.merge_label)
         bar.addPermanentWidget(self.open_folder_button)
         bar.addPermanentWidget(self.file_label)
@@ -1299,6 +1311,20 @@ class LogViewerWindow(QMainWindow):
         self.file_label.setText(self._tr("{log}  ·  {count} DBC file(s)", log=name, count=dbcs))
         self.file_label.setToolTip(self.log_path)
         self._refresh_missing_button()
+        self._refresh_dbc_errors()
+
+    def _refresh_dbc_errors(self) -> None:
+        """Say which assigned DBC files could not be read: their messages show undecoded like unknown IDs."""
+        failed = self.view.database.failed if self.view is not None else {}
+        # The view may still have the set from before a change; a file that is gone is reported as missing.
+        errors = {path: failed[Path(path)] for path, _channel in self.dbc_assignments
+                  if Path(path) in failed and Path(path).is_file()}
+        if errors != self._dbc_errors:
+            self._dbc_errors = errors
+            self.dbc_panel.set_errors(errors)
+        self.dbc_errors_button.setVisible(bool(errors))
+        self.dbc_errors_button.setText(self._tr("DBC files not read: {count}", count=len(errors)))
+        self.dbc_errors_button.setToolTip("\n".join(f"{Path(path).name}: {message}" for path, message in errors.items()))
 
     def _missing_files(self):
         """The files this window names that are not there (from its own state, not the workspace file)."""
@@ -1810,6 +1836,8 @@ class LogViewerWindow(QMainWindow):
         # The selection stays on its row; the rows around it moved, so bring it back into view.
         current = self.trace.currentIndex()
         if current.isValid():
+            # The view lays itself out later: until then the scroll bar has the range of the old rows.
+            self.trace.updateGeometries()
             self.trace.scrollTo(current, QAbstractItemView.ScrollHint.PositionAtCenter)
 
     def _plot_trace_signal(self, index) -> None:
@@ -2112,7 +2140,8 @@ class LogViewerWindow(QMainWindow):
         if entry.graph_state is not None:
             x_range, first, second, measure = entry.graph_state
             self.graph.set_x_range(*x_range)
-            self.graph.restore_cursors(first, second, measure)
+            # The state may come from a longer view (a log that has been unticked): no cursor beyond the end.
+            self.graph.restore_cursors(min(first, duration), min(second, duration), measure)
             return
         self.graph.show_initial(initial_window_s(self._settings))
         self.graph.set_cursor(duration)
@@ -2399,6 +2428,7 @@ class LogViewerWindow(QMainWindow):
         self._apply_filter()
         self._show_info()
         self._reset_signals()
+        self._refresh_dbc_errors()
 
     def _on_dbc_loaded(self, worker, generation: int, database) -> None:
         if self._closing or worker is not self.dbc_worker or generation != self._dbc_generation:
@@ -2459,8 +2489,8 @@ class LogViewerWindow(QMainWindow):
         active = entry is self.logs.current
         folder = self._settings.value(SETTINGS_PREFIX + "export_folder", "", type=str)
         duration = entry.duration
-        cursors = tuple(self.graph.cursor_time) if active and self.graph.measuring and self.graph.series \
-            else None
+        # Every Graphics tab shows the same cursors, also a tab without signals.
+        cursors = tuple(self.graph.cursor_time) if active and self.graph.measuring else None
         dialog = ExportDialog(
             self, self._binder, settings=self._settings, duration=duration,
             cursors=cursors,
@@ -2619,6 +2649,7 @@ class LogViewerWindow(QMainWindow):
         if self.view is None:
             return
         self._cancel_expand()
+        frame = self._selected_frame()
         self.sort_control.invalidate()
         self.view.apply(self.current_filter())
         if self.is_online():
@@ -2638,7 +2669,7 @@ class LogViewerWindow(QMainWindow):
             sort_rows, sort_present = self.view.rows, None
             natural = self.sort_control.sort.natural
             self.model.set_rows(self.view, sort_rows, markers=self.markers.visible() if natural else ())
-            self._select_trace_at_cursor()
+            self._select_trace_at_cursor(frame=frame)
         self._stats_dirty = True
         self._refresh_statistics()
         self._show_filter_status()
@@ -2675,8 +2706,9 @@ class LogViewerWindow(QMainWindow):
             rows, present = self._fixed.rows_at(self._cursor_ns())
             self.model.set_rows(self.view, *self.sort_control.arrange(rows, present))
         else:
+            frame = self._selected_frame()
             self.model.set_rows(self.view, *self.sort_control.arrange(self.view.rows))
-            self._select_trace_at_cursor()
+            self._select_trace_at_cursor(frame=frame)
         self._show_filter_status()
 
     def _apply_time_mode(self, *_args) -> None:
@@ -2686,6 +2718,7 @@ class LogViewerWindow(QMainWindow):
 
     def _focus_search(self) -> None:
         self.show_trace()
+        self.filter_area.horizontalScrollBar().setValue(0)  # a narrow trace scrolls the row: show the field whole
         self.filters.search_input.setFocus()
         self.filters.search_input.selectAll()
 
@@ -2791,7 +2824,18 @@ class LogViewerWindow(QMainWindow):
         if worker is self.channel_worker:
             fill_channel_statistics(self.channel_statistics, rows, self._tr)
 
+    def _label_statistics_tab(self) -> None:
+        """The Messages tab counts the frames the trace filter keeps: say so while it leaves some out."""
+        view = self.view
+        shown, total = (0, 0) if view is None else (len(view.rows), len(view.frames))
+        filtered = shown != total
+        self.statistics_tabs.setTabText(0, self._tr("Messages (filtered)" if filtered else "Messages"))
+        self.statistics_tabs.setTabToolTip(0, self._tr(
+            "Counts and cycle times of the {shown} of {total} frames the trace filter keeps.",
+            shown=f"{shown:,}", total=f"{total:,}") if filtered else "")
+
     def _refresh_statistics(self) -> None:
+        self._label_statistics_tab()
         self._refresh_channel_statistics()
         if self.view is None or not self._stats_dirty or not self.statistics_dock.isVisible():
             return
@@ -3077,13 +3121,40 @@ class LogViewerWindow(QMainWindow):
             return
         self._select_trace_at_cursor(seconds)
 
-    def _select_trace_at_cursor(self, seconds: float | None = None) -> None:
-        """Chronological: select the last frame at or before cursor 1 and scroll it to the middle."""
+    def _selected_frame(self) -> int | None:
+        """Chronological: the frame-table row of the selected frame of the view on screen, else ``None``."""
+        current = self.trace.currentIndex()
+        if self._fixed is not None or self.model.view is not self.view or not current.isValid():
+            return None
+        position = self.model.frame_position(current)
+        return None if position is None else self.model.frame_row(position)
+
+    def _base_position(self, frame: int | None, seconds: float | None) -> int:
+        """Where to select in ``view.rows``: ``frame`` while it is listed and cursor 1 is on it (others may share
+        its time stamp), otherwise the last frame at or before the cursor."""
+        import numpy as np
+
+        view = self.view
+        at = self.graph.cursor_time[0] if seconds is None else seconds
+        if frame is not None:
+            time_ns = int(view.frames.time_ns[frame])
+            if (time_ns - view.origin_ns) / 1e9 == at:
+                first, end = np.searchsorted(view.row_times, [time_ns, time_ns + 1])
+                found = np.flatnonzero(view.rows[first:end] == frame)
+                if len(found):
+                    return int(first + found[0])
+        return view.position_at_time(self._cursor_ns(seconds))
+
+    def _select_trace_at_cursor(self, seconds: float | None = None, *, frame: int | None = None) -> None:
+        """Chronological: select the last frame at or before cursor 1 and scroll it to the middle.
+
+        ``frame`` is the frame that was selected before the trace was listed again; it stays selected.
+        """
         if self.is_online():
             return
         if self.view is None or not self.model.top_count():
             return
-        position = self.sort_control.trace_position(self.view.position_at_time(self._cursor_ns(seconds)))
+        position = self.sort_control.trace_position(self._base_position(frame, seconds))
         current = self.trace.currentIndex()
         # A signal row of that frame stays selected: it already stands for the frame.
         keep = current.isValid() and self.model.frame_position(current) == position

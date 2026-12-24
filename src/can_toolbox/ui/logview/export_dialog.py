@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import dataclasses
+import math
 from pathlib import Path
 
 from PySide6.QtCore import QSettings, Qt
@@ -25,7 +26,7 @@ from PySide6.QtWidgets import (
 )
 
 from can_toolbox.ui.logview.dialogs import DEFINITIONS_FILTER, SETTINGS_PREFIX
-from can_toolbox.ui.widgets import NoWheelComboBox, TextBinder, section
+from can_toolbox.ui.widgets import NoWheelComboBox, TextBinder, ask_question, section
 
 # The kinds "Export example…" offers: the save-dialog filter and the suffix it stands for.
 EXAMPLE_KINDS = (
@@ -286,6 +287,8 @@ class ExportDialog(QDialog):
         elif self.custom.isChecked():
             try:
                 start, end = float(self.start_input.text()), float(self.end_input.text())
+                if not (math.isfinite(start) and math.isfinite(end)):  # float() reads "nan" and "inf"
+                    raise ValueError
             except ValueError:
                 raise ValueError(self._tr("Enter the range in seconds, for example 1.5 and 12.")) from None
             if end < start:
@@ -320,8 +323,8 @@ class ExportDialog(QDialog):
 
     def _confirm_replace(self, paths) -> bool:
         files = "\n".join(str(path) for path in paths)
-        answer = QMessageBox.question(
-            self, self.windowTitle(),
+        answer = ask_question(
+            self, self._tr, self.windowTitle(),
             self._tr("These files exist and will be replaced:\n{files}\nReplace them?", files=files),
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.No)
         return answer == QMessageBox.StandardButton.Yes

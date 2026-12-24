@@ -116,6 +116,8 @@ class LogDatabase:
 
     assignments: tuple[DbcAssignment, ...] = ()
     errors: tuple[str, ...] = ()
+    # The files behind ``errors``: path -> the parser's message.
+    failed: dict[Path, str] = field(default_factory=dict)
     # The bus bitrates the DBCs declare (database attributes Baudrate and BaudrateCANFD), in assignment order.
     bitrates: tuple[DbcBitrate, ...] = ()
     # (channel scope, {message key: cantools message}, path) in lookup order.
@@ -126,12 +128,14 @@ class LogDatabase:
     def load(cls, assignments: Sequence[DbcAssignment]) -> LogDatabase:
         scoped: list[tuple[int, dict[int, Any], Path]] = []
         errors: list[str] = []
+        failed: dict[Path, str] = {}
         bitrates: list[DbcBitrate] = []
         for assignment in assignments:
             try:
                 database = parse_dbc(assignment.path)
             except Exception as exc:  # cantools raises many parser-specific types
                 errors.append(f"{assignment.path.name}: {exc}")
+                failed[assignment.path] = str(exc) or type(exc).__name__
                 continue
             by_key: dict[int, Any] = {}
             for message in database.messages:
@@ -142,7 +146,7 @@ class LogDatabase:
                 bitrates.append(declared)
         # Channel-specific databases are searched first.
         scoped.sort(key=lambda item: item[0] == ALL_CHANNELS)
-        return cls(assignments=tuple(assignments), errors=tuple(errors), bitrates=tuple(bitrates), _scoped=scoped)
+        return cls(assignments=tuple(assignments), errors=tuple(errors), failed=failed, bitrates=tuple(bitrates), _scoped=scoped)
 
     def __bool__(self) -> bool:
         return bool(self._scoped)

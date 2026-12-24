@@ -27,7 +27,7 @@ from can_toolbox.ui.settings_dialog import (
 )
 from can_toolbox.ui.theme import configure_appearance, current_theme
 from can_toolbox.ui.tool_windows import ToolWindow
-from can_toolbox.ui.widgets import dialog_buttons
+from can_toolbox.ui.widgets import ask_question, dialog_buttons
 
 
 def _read_resource_text(filename: str) -> str:
@@ -209,8 +209,9 @@ class MainWindow(LogViewerWindow):
     def closeEvent(self, event) -> None:
         running = self.busy_widgets()
         if running:
-            reply = QMessageBox.question(
+            reply = ask_question(
                 self,
+                self._tr,
                 self._tr("Task Running"),
                 self._tr("A task is still running. Quit anyway?"),
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,

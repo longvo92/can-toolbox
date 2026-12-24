@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (
     QGroupBox,
     QLabel,
     QLineEdit,
+    QMessageBox,
     QPushButton,
     QScrollArea,
     QTableView,
@@ -128,6 +129,22 @@ def dialog_buttons(language: str, *buttons: QDialogButtonBox.StandardButton) -> 
     for button in buttons:
         box.addButton(button).setText(translate(language, labels[button]))
     return box
+
+
+def ask_question(parent, tr, title: str, text: str, buttons: QMessageBox.StandardButton,
+                 default: QMessageBox.StandardButton) -> QMessageBox.StandardButton:
+    """``QMessageBox.question`` with its buttons in the GUI language (Qt's own stay English); ``tr`` translates."""
+    box = QMessageBox(QMessageBox.Icon.Question, title, text, buttons, parent)
+    box.setDefaultButton(default)
+    for button, label in ((QMessageBox.StandardButton.Save, "Save"), (QMessageBox.StandardButton.Discard, "Discard"),
+                          (QMessageBox.StandardButton.Cancel, "Cancel"), (QMessageBox.StandardButton.Yes, "Yes"),
+                          (QMessageBox.StandardButton.No, "No")):
+        if box.button(button) is not None:
+            box.button(button).setText(tr(label))
+    try:
+        return QMessageBox.StandardButton(box.exec())
+    finally:
+        box.deleteLater()
 
 
 def add_menu_heading(menu, text: str = ""):

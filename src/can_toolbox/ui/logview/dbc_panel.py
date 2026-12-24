@@ -110,6 +110,7 @@ class DbcPanel(QWidget):
         # Collapsed nodes: (ROOT, 0), (BUS, 0) or (CHANNEL, number).
         self._collapsed: set[tuple[str, int]] = set()
         self._refreshing = False
+        self._errors: dict[str, str] = {}  # path -> why the file cannot be read
 
         self.tree = _DbcTree()
         self.tree.setColumnCount(1)
@@ -154,6 +155,11 @@ class DbcPanel(QWidget):
     def _theme_changed(self, _theme=None) -> None:
         self.refresh()  # the icons are tinted for the theme
 
+    def set_errors(self, errors: dict[str, str]) -> None:
+        """Mark the files that are there but could not be read, with the reason as their tooltip."""
+        self._errors = dict(errors)
+        self.refresh()
+
     def set_editable(self, editable: bool) -> None:
         """The tree follows the window: nothing changes the DBC set while a log is being read."""
         self._editable = editable
@@ -178,12 +184,13 @@ class DbcPanel(QWidget):
         return item
 
     def refresh(self) -> None:
-        """Rebuild the tree: Channels > CAN > a node per channel in use > its DBC files, missing ones in grey."""
+        """Rebuild the tree: Channels > CAN > a node per channel in use > its DBC files (missing: grey, unreadable: red)."""
         self._refreshing = True
         selected = set(self.tree.selected_dbcs())
         try:
             self.tree.clear()
             grey = QBrush(QColor(app_theme.manager.theme.disabled_text))
+            red = QBrush(QColor(app_theme.manager.theme.error))
             tr = self._binder.tr
             plain = Qt.ItemFlag.ItemIsEnabled
             root = self._node(None, tr("Channels"), ROOT, 0, "bus")
@@ -195,13 +202,14 @@ class DbcPanel(QWidget):
                 node.setFlags(plain | Qt.ItemFlag.ItemIsSelectable | Qt.ItemFlag.ItemIsDropEnabled)
                 for path, assigned in self.dbcs.of_channel(channel):
                     missing = not Path(path).is_file()
+                    error = None if missing else self._errors.get(path)
+                    note = tr("Not found") if missing else tr("Cannot be read") if error else ""
                     name = Path(path).name
-                    child = self._node(node, f"{name}  ({tr('Not found')})" if missing else name, DBC,
-                                       (path, assigned), "dbc")
+                    child = self._node(node, f"{name}  ({note})" if note else name, DBC, (path, assigned), "dbc")
                     child.setFlags(plain | Qt.ItemFlag.ItemIsSelectable | Qt.ItemFlag.ItemIsDragEnabled)
-                    child.setToolTip(0, path)
-                    if missing:
-                        child.setForeground(0, grey)
+                    child.setToolTip(0, f"{path}\n{error}" if error else path)
+                    if missing or error:
+                        child.setForeground(0, grey if missing else red)
                     child.setSelected((path, assigned) in selected)
                 node.setExpanded((CHANNEL, channel) not in self._collapsed)
             bus.setExpanded((BUS, 0) not in self._collapsed)

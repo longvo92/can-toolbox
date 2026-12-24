@@ -32,6 +32,7 @@ from PySide6.QtWidgets import (
     QPlainTextEdit,
     QPushButton,
     QScrollArea,
+    QSizePolicy,
     QTableView,
     QTableWidget,
     QTableWidgetItem,
@@ -761,14 +762,17 @@ class FilterBar(QWidget):
         self.filters_button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         self.filters_menu = QMenu(self.filters_button)
         self.filters_button.setMenu(self.filters_menu)
+        self._focus_later: QWidget | None = None  # the control that had the focus when the bar was disabled
         self.mode_input = NoWheelComboBox()
-        self.mode_input.setMinimumWidth(130)
+        self.mode_input.setSizeAdjustPolicy(NoWheelComboBox.SizeAdjustPolicy.AdjustToContents)
+        self.mode_input.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)  # its longest text, never cut
         self.mode_input.addItem("Chronological", "chronological")
         self.mode_input.addItem("Fixed position", "fixed")
         # Fixed position is the CANoe default: one row per message, however long the log.
         self.mode_input.setCurrentIndex(1)
         self.time_input = NoWheelComboBox()
-        self.time_input.setMinimumWidth(110)
+        self.time_input.setSizeAdjustPolicy(NoWheelComboBox.SizeAdjustPolicy.AdjustToContents)
+        self.time_input.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)  # its longest text, never cut
         self.time_input.addItem("Relative", "relative")
         self.time_input.addItem("Absolute", "absolute")
         self.time_input.addItem("Δt to reference", "reference")
@@ -1114,9 +1118,19 @@ class FilterBar(QWidget):
         return str(self.time_input.currentData())
 
     def set_controls_enabled(self, enabled: bool) -> None:
-        for widget in (self.search_input, self.regex_button, self.filter_button, self.find_button,
-                       self.filters_button, self.mode_input, self.time_input):
+        widgets = (self.search_input, self.regex_button, self.filter_button, self.find_button,
+                   self.filters_button, self.mode_input, self.time_input)
+        focused = self.window().focusWidget()
+        if not enabled and focused in widgets:
+            # Disabling the focused control would pass the focus along the row and scroll it out of place.
+            self._focus_later = focused
+            focused.clearFocus()
+        for widget in widgets:
             widget.setEnabled(enabled)
+        if enabled and self._focus_later is not None:
+            if focused is None:  # nothing else was chosen meanwhile
+                self._focus_later.setFocus()
+            self._focus_later = None
         self._enabled = enabled
         self._enable_steps()
 
