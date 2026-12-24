@@ -64,6 +64,7 @@ the open logs, and the databases under the channel each one decodes.
 | Move | Drag a file onto another channel, or right-click → **Assign to Channel** |
 | Remove | **Remove** (or Delete) |
 | Find a missing file | It is grey: double-click it or **Locate…** |
+| See why a file cannot be read | It is red: rest the mouse on it. The status bar counts them under **DBC files not read** |
 
 A database on a channel wins over one on **All channels**. Dropping `.dbc` files on the window adds them for all
 channels.
@@ -234,7 +235,8 @@ one at t1. Drag a flag to move it; right-click it to edit, lock, hide or delete 
 
 ## Statistics, Log Info and bitrates
 
-**View → Statistics** has two tabs. **Messages** lists counts and cycle times per message. **Channels** lists
+**View → Statistics** has two tabs. **Messages** lists counts and cycle times per message, of
+the frames the trace filter keeps (the tab then says **filtered**). **Channels** lists
 frames, frames per second (average and busiest second), error, remote, CAN FD and BRS frames, and the estimated bus
 load of every channel.
 

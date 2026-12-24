@@ -14,6 +14,7 @@ from can_toolbox.canlog.workspace import PlottedSignal, SignalGroup, TraceDispla
 from can_toolbox.ui.logview.dialogs import SETTINGS_PREFIX, WORKSPACE_FILTER
 from can_toolbox.ui.logview.graph_pages import GraphPage
 from can_toolbox.ui.logview.log_entries import MissingSource
+from can_toolbox.ui.widgets import ask_question
 
 # "0" turns off the Save / Discard / Cancel question before the workspace is replaced (tests set it).
 SAVE_PROMPT_ENV = "CAN_TOOLBOX_SAVE_PROMPT"
@@ -173,8 +174,9 @@ class WorkspaceController:
     def ask_save_changes(self):
         """The Save / Discard / Cancel question; the tests replace this."""
         buttons = QMessageBox.StandardButton
-        return QMessageBox.question(
+        return ask_question(
             self.window,
+            self.window._tr,
             self.window._tr("Unsaved Workspace"),
             self.window._tr("The workspace has unsaved changes. Save them first?"),
             buttons.Save | buttons.Discard | buttons.Cancel,

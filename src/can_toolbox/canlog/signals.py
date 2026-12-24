@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from can_toolbox.canlog.decode import MessageCodec, keys_of, rows_by_message
+from can_toolbox.canlog.decode import MessageCodec, keys_of
 from can_toolbox.canlog.refs import BUS_KEY, BUS_LOAD_SIGNAL, BUS_MESSAGE, SignalRef
 from can_toolbox.canlog.text import clean_comment
 from can_toolbox.canlog.view import LogView
@@ -210,29 +210,21 @@ class SignalSource:
         self.bitrates: dict = dict(bitrates or {})
         # Counts the changes of ``bitrates``: a batch decoded under an older count holds stale bus loads.
         self.bitrate_generation = 0
-        self._groups: dict[int, np.ndarray] | None = None
         self._key_channels: dict[int, tuple[int, ...]] | None = None
         self._decoded: dict[tuple[int, int], dict[str, tuple[np.ndarray, np.ndarray]]] = {}
-
-    def _rows(self) -> dict[int, np.ndarray]:
-        if self._groups is None:
-            self._groups = rows_by_message(self.view.frames)
-        return self._groups
 
     def catalog(self) -> list[CatalogEntry]:
         """Messages present in the log that a DBC describes, by channel and ID."""
         frames = self.view.frames
         entries = []
-        for key, rows in sorted(self._rows().items()):
-            channels, counts = np.unique(frames.channel[rows], return_counts=True)
-            for channel, count in zip(channels.tolist(), counts.tolist()):
-                codec = self.view.database.codec(key, channel)
-                if codec is None:
-                    continue
-                names = tuple(signal.name for signal in codec.message.signals)
-                descriptions = tuple(clean_comment(signal.comment) for signal in codec.message.signals)
-                entries.append(CatalogEntry(channel, key, codec.name, count, names,
-                                            clean_comment(codec.message.comment), descriptions))
+        for (channel, key), count in self.view.message_counts().items():
+            codec = self.view.database.codec(key, channel)
+            if codec is None:
+                continue
+            names = tuple(signal.name for signal in codec.message.signals)
+            descriptions = tuple(clean_comment(signal.comment) for signal in codec.message.signals)
+            entries.append(CatalogEntry(channel, key, codec.name, count, names,
+                                        clean_comment(codec.message.comment), descriptions))
         for channel in self._bus_channels():
             frames_on_bus = int(np.count_nonzero(frames.channel == channel))
             entries.append(CatalogEntry(channel, BUS_KEY, BUS_MESSAGE, frames_on_bus, (BUS_LOAD_SIGNAL,)))
@@ -241,14 +233,18 @@ class SignalSource:
 
     def _bus_channels(self) -> list[int]:
         """Channels with frames and a bitrate: their bus load can be drawn."""
+        if not self.bitrates:
+            return []
         present = set(np.unique(self.view.frames.channel).tolist())
         return sorted(channel for channel in self.bitrates if channel and channel in present)
 
     def _channels_by_key(self) -> dict[int, tuple[int, ...]]:
         """The channels each message key is logged on, sorted."""
         if self._key_channels is None:
-            channel = self.view.frames.channel
-            self._key_channels = {key: tuple(np.unique(channel[rows]).tolist()) for key, rows in self._rows().items()}
+            channels: dict[int, list[int]] = {}
+            for channel, key in self.view.message_counts():  # by channel, so each list is sorted
+                channels.setdefault(key, []).append(channel)
+            self._key_channels = {key: tuple(found) for key, found in channels.items()}
         return self._key_channels
 
     def channels_of(self, ref: SignalRef) -> tuple[int, ...]:
@@ -316,7 +312,7 @@ class SignalSource:
     def _decode(self, codec: MessageCodec, channel: int) -> dict[str, tuple[np.ndarray, np.ndarray]]:
         cache_key = (codec.key, channel)
         if cache_key not in self._decoded:
-            rows = self._rows().get(codec.key, np.zeros(0, np.int64))
+            rows = self.view.message_rows().get(codec.key, np.zeros(0, np.int64))
             rows = rows[self.view.frames.channel[rows] == channel]
             self._decoded[cache_key] = codec.decode(self.view.frames, rows)
         return self._decoded[cache_key]

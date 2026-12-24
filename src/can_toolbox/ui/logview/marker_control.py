@@ -8,6 +8,7 @@ from PySide6.QtWidgets import QDialog, QMenu, QMessageBox
 
 from can_toolbox.canlog.markers import MAX_MARKERS, MarkerError, MarkerOrigin, MarkerSet
 from can_toolbox.ui.logview.markers_panel import MarkerDialog
+from can_toolbox.ui.widgets import ask_question
 
 
 class MarkerController:
@@ -208,9 +209,11 @@ class MarkerController:
         window = self.window
         if confirm:
             tr = window._tr
-            answer = QMessageBox.question(
-                window, tr("Delete All Markers"),
+            answer = ask_question(
+                window, tr, tr("Delete All Markers"),
                 tr("Delete {count} markers? Markers from the log stay.", count=count),
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.NoButton,
             )
             if answer != QMessageBox.StandardButton.Yes:
                 return False

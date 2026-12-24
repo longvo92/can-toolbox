@@ -129,7 +129,7 @@ def test_closing_the_window_while_measuring_finishes_the_file(online, monkeypatc
     from PySide6.QtWidgets import QMessageBox
 
     asked = []
-    monkeypatch.setattr(QMessageBox, "question", lambda *args, **kwargs: asked.append(args[2]) or QMessageBox.StandardButton.Yes)
+    monkeypatch.setattr(QMessageBox, "exec", lambda box: asked.append(box.text()) or QMessageBox.StandardButton.Yes.value)
     window, sender, tmp_path = online
     window.start_measurement()
     _send(sender, 20)

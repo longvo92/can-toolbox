@@ -22,6 +22,20 @@ for the procedure.
   use), the whole recording was deleted. It now stays as `<name>.blf.tmp` with everything written so far; rename it to
   `.blf` to open it. This also holds when writing fails during the measurement.
 - The status bar tells how many warnings an export has.
+- **A DBC file that cannot be read looked loaded.** The status bar now says "DBC files not read" and DBC Files shows the
+  file in red with the reason. When it was the only DBC, not even Log Info named the error after opening a log.
+- **Expand All jumped to another time** when the selected frame was far down a long trace.
+- **Sorting or filtering the trace selected another message** when several frames share a time stamp.
+- **Cursors beyond the end of the log.** Unticking a long log left t1 and t2 at times the remaining log does not have.
+- **Export between the cursors** is offered on a Graphics tab without signals too, and a range of `nan` or `inf` is refused
+  in the dialog instead of failing the export.
+- **Reload (F5)** no longer takes the focus from the search field and scrolls the filter row.
+- Opening or reloading a long log no longer sorts its frames by message on the window's thread (2 million frames: the
+  window stood still for 0.4 s on every reload, now under 0.1 s).
+- Statistics marks its tab "Messages (filtered)" while the trace filter leaves frames out of the counts and cycle times.
+- Ctrl+= zooms in like Ctrl++, the mode and time lists of the trace show their whole text, and the buttons of questions
+  are translated.
+- `run_gui.bat` stops and names what to install when `.venv` is older than `pyproject.toml`.
 
 ## [2.15.1] - 2026-12-23
 

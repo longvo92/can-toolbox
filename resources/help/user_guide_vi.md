@@ -62,6 +62,7 @@ của các log đang mở, cùng database dưới channel mà mỗi file decode.
 | Chuyển | Kéo file sang channel khác, hoặc chuột phải → **Gán vào channel** |
 | Bỏ | **Xóa** (hoặc Delete) |
 | File không tìm thấy | Hiện màu xám: nhấp đúp hoặc **Chỉ đến file…** |
+| File không đọc được | Hiện màu đỏ: rê chuột vào để xem lý do. Thanh trạng thái đếm ở **File DBC không đọc được** |
 
 Database gán cho một channel được ưu tiên hơn database ở **Mọi channel**. Kéo thả file `.dbc` vào cửa sổ sẽ thêm
 cho mọi channel.
@@ -229,7 +230,8 @@ marker tại t1. Kéo cờ để di chuyển; chuột phải để sửa, khóa,
 
 ## Thống kê, thông tin log và bitrate
 
-**Hiển thị → Thống kê** có hai tab. **Messages** liệt kê số lượng và chu kỳ theo message. **Channels** liệt kê số
+**Hiển thị → Thống kê** có hai tab. **Số message** liệt kê số lượng và chu kỳ theo message,
+tính trên các frame mà bộ lọc trace giữ lại (khi đó tab ghi **đã lọc**). **Channels** liệt kê số
 frame, frame mỗi giây (trung bình và giây bận nhất), error, remote, CAN FD, BRS và bus load ước tính của từng
 channel.
 

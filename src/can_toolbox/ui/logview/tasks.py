@@ -118,7 +118,9 @@ def build_merged_view(measurement, assignments, task: Task | None = None):
     from can_toolbox.canlog.view import LogView
 
     built = measurement.build(cancel=task.cancelled.is_set if task else None)
-    return LogView(built, LogDatabase.load(assignments))
+    view = LogView(built, LogDatabase.load(assignments))
+    view.prepare_signals()
+    return view
 
 
 def rebuild_view(log, assignments, task: Task | None = None, *, offset_ns: int = 0) -> LoadedLog:
@@ -129,4 +131,6 @@ def rebuild_view(log, assignments, task: Task | None = None, *, offset_ns: int =
 
     cancel = task.cancelled.is_set if task else None
     built = Measurement((Source(log, True, offset_ns),)).build(cancel=cancel)
-    return LoadedLog(log, LogView(built, LogDatabase.load(assignments)))
+    view = LogView(built, LogDatabase.load(assignments))
+    view.prepare_signals()
+    return LoadedLog(log, view)
