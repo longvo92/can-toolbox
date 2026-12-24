@@ -2769,6 +2769,7 @@ class LogViewerWindow(QMainWindow):
                 old.finished.connect(lambda old=old: self._retired.remove(old) if old in self._retired else None)
         self.statistics.setRowCount(0)
         self.channel_statistics.setRowCount(0)
+        self._label_statistics_tab()
 
     def _refresh_channel_statistics(self) -> None:
         """Count the channels on a worker when their tab is on screen and what it shows is out of date."""

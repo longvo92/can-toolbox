@@ -121,6 +121,12 @@ def test_the_statistics_tab_says_when_the_trace_filter_leaves_frames_out(window,
     _settled(window)
     assert tabs.tabText(0) == "Messages"
 
+    window.filters.set_search("100")
+    _settled(window)
+    window.close_logs(list(window.logs.entries))
+    _settled(window)
+    assert window.view is None and tabs.tabText(0) == "Messages" and tabs.tabToolTip(0) == ""
+
 
 def test_the_mode_and_time_lists_are_wide_enough_for_their_texts(window):
     window.show()
