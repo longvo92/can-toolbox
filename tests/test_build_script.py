@@ -100,3 +100,25 @@ def test_a_complete_environment_is_missing_nothing():
 
     pytest.importorskip("PySide6")
     assert build.missing_dependencies(sys.executable) == []
+
+
+def test_the_launcher_stops_and_names_a_missing_dependency(monkeypatch, capsys):
+    """``run_gui.bat`` in a virtual environment older than ``pyproject.toml``."""
+    import sys
+
+    monkeypatch.syspath_prepend(str(_SCRIPT.parent))
+    monkeypatch.delitem(sys.modules, "build", raising=False)
+    monkeypatch.delitem(sys.modules, "check_env", raising=False)
+    import check_env
+
+    monkeypatch.setattr(check_env, "missing_dependencies", lambda _python: ["regex>=2024.4"])
+    assert check_env.main() == 1
+    assert "regex>=2024.4" in capsys.readouterr().err
+    monkeypatch.setattr(check_env, "missing_dependencies", lambda _python: [])
+    assert check_env.main() == 0
+
+    def broken(_python):
+        raise RuntimeError("no packaging")
+
+    monkeypatch.setattr(check_env, "missing_dependencies", broken)
+    assert check_env.main() == 0 and "no packaging" in capsys.readouterr().err
