@@ -288,20 +288,23 @@ def run_export(
         if progress is not None:
             progress(index + 1, steps)
     if job.signal_formats:
-        written.extend(_export_signals(table, job, definitions, log_callback, cancel))
+        files, notes = _export_signals(table, job, definitions, log_callback, cancel)
+        written.extend(files)
+        warnings.extend(notes)
         if progress is not None:
             progress(steps, steps)
     return JobResult(len(table), tuple(written), tuple(warnings))
 
 
 def _export_signals(table: FrameTable, job: ExportJob, definitions, log_callback,
-                    cancel: CancelCallback | None = None) -> list[Path]:
-    """Decode the cut through the signal converter, once per signal format."""
+                    cancel: CancelCallback | None = None) -> tuple[list[Path], list[str]]:
+    """Decode the cut through the signal converter, once per signal format: the files and the warnings."""
     from can_toolbox.blf_mat.converter import PackagingCancelled, SignalExport, convert
     from can_toolbox.blf_mat.options import find_matlab_executable
 
-    dbcs = [(path.resolve(), channel) for path, channel in job.dbc_paths]
+    dbcs = tuple((path.resolve(), channel) for path, channel in job.dbc_paths)
     written: list[Path] = []
+    warnings: list[str] = []
     for fmt in job.signal_formats:
         export = SignalExport(
             table=table,
@@ -309,7 +312,7 @@ def _export_signals(table: FrameTable, job: ExportJob, definitions, log_callback
             base_name=job.stem(fmt),
             output_format="mat" if fmt == "signals" else "dataset",
             dbc_sources=[path for path, _channel in dbcs],
-            dbc_channels={str(path): channel for path, channel in dbcs if channel},
+            dbc_assignments=dbcs,
             definitions=definitions,
             matlab_exe=find_matlab_executable(job.matlab or None) if fmt == "dataset" else None,
         )
@@ -317,7 +320,8 @@ def _export_signals(table: FrameTable, job: ExportJob, definitions, log_callback
             written.extend(convert(export, log_callback=log_callback, cancel=cancel))
         except PackagingCancelled as exc:
             raise ReadCancelled(str(exc)) from exc
-    return written
+        warnings.extend(export.warnings)
+    return written, list(dict.fromkeys(warnings))
 
 
 def frame_fields(table: FrameTable) -> dict[str, np.ndarray]:

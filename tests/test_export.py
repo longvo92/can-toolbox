@@ -165,7 +165,13 @@ BO_ 256 Shared: 2 ECU
 
 def test_a_channel_scoped_dbc_only_decodes_its_own_channel(tmp_path):
     """A DBC assigned to CAN 1 must not decode the same ID seen on CAN 2."""
-    from can_toolbox.blf_mat.converter import build_decode_requests, decode_table, load_dbc_sources
+    from can_toolbox.blf_mat.converter import (
+        ChannelResolver,
+        build_decode_requests,
+        decode_table,
+        load_dbc_sources,
+    )
+    from can_toolbox.canlog.database import DbcAssignment, LogDatabase
 
     first = tmp_path / "bus1.dbc"
     second = tmp_path / "bus2.dbc"
@@ -183,11 +189,11 @@ def test_a_channel_scoped_dbc_only_decodes_its_own_channel(tmp_path):
     candidates, _names = load_dbc_sources([first, second])
     requests = build_decode_requests([("Value", "")], candidates)
 
-    # Without scopes a database decodes every bus that carries the ID.
+    # Without scopes the lowest channel that carries the ID is decoded, never both buses in one series.
     unscoped, _duration = decode_table(table, requests)
-    assert unscoped["value"]["samples"] == 2
+    assert unscoped["value"]["samples"] == 1 and unscoped["value"]["channels"] == (1, 2)
 
-    scopes = {str(first.resolve()): 1, str(second.resolve()): 2}
+    scopes = ChannelResolver(table, LogDatabase.load([DbcAssignment(first, 1), DbcAssignment(second, 2)]))
     decoded, _duration = decode_table(table, requests, scopes)
     chosen = decoded["value"]["candidate"]
     assert chosen is not None
@@ -195,6 +201,93 @@ def test_a_channel_scoped_dbc_only_decodes_its_own_channel(tmp_path):
     assert decoded["value"]["samples"] == 1
     scale = 1 if chosen.dbc_file == str(first.resolve()) else 10
     assert decoded["value"]["data"].tolist() == [7 * scale]
+
+
+_TWO_MESSAGE_DBC = _CHANNEL_DBC + """
+BO_ 512 Other: 2 ECU
+ SG_ Extra : 0|16@1+ ({scale},0) [0|65535] "" ECU
+"""
+
+
+def _export_and_view(tmp_path, frames, assignments, refs):
+    """MAT signals of ``frames`` (``(channel, ID, value)``) next to what the viewer draws for ``refs``."""
+    from can_toolbox.canlog.database import DbcAssignment, LogDatabase
+    from can_toolbox.canlog.export import ExportJob, run_export
+    from can_toolbox.canlog.refs import AUTO_CHANNEL, SignalRef
+    from can_toolbox.canlog.signals import SignalSource
+
+    path = tmp_path / "buses.blf"
+    with can.BLFWriter(path) as writer:
+        for index, (channel, can_id, value) in enumerate(frames):
+            writer.on_message_received(can.Message(
+                timestamp=100.0 + index, arbitration_id=can_id, is_extended_id=False,
+                data=[value, 0], channel=channel - 1,
+            ))
+    view = LogView(open_log(path), LogDatabase.load([DbcAssignment(dbc, channel) for dbc, channel in assignments]))
+    job = ExportJob(request=ExportRequest(), formats=("signals",), folder=tmp_path / "out", base_name="cut",
+                    dbc_paths=tuple(assignments))
+    result = run_export(view, job, log_callback=lambda _line: None)
+    scenario = loadmat(tmp_path / "out" / "cut.mat", simplify_cells=True)["Scenario"]
+    source = SignalSource(view)
+    exported, drawn = {}, {}
+    for key, message, signal in refs:
+        exported[signal] = np.atleast_1d(scenario[message][signal]["Data"]).tolist()
+        drawn[signal] = source.series(SignalRef(AUTO_CHANNEL, key, message, signal)).values.tolist()
+    return exported, drawn, result.warnings
+
+
+def test_a_message_on_two_channels_is_exported_from_the_channel_the_viewer_draws(tmp_path):
+    dbc = tmp_path / "all.dbc"
+    dbc.write_text(_CHANNEL_DBC.format(scale=1), encoding="ascii")
+    exported, drawn, warnings = _export_and_view(
+        tmp_path, [(1, 0x100, 10), (2, 0x100, 200), (1, 0x100, 11), (2, 0x100, 201)], [(dbc, 0)],
+        [(0x100, "Shared", "Value")])
+    assert exported == drawn == {"Value": [10, 11]}
+    assert warnings == ("Shared is on several channels: exported from CAN 1, not from CAN 2",)
+
+
+def test_one_dbc_on_two_channels_decodes_both(tmp_path):
+    """Each message is on one of the two channels: neither may be written as 0."""
+    dbc = tmp_path / "both.dbc"
+    dbc.write_text(_TWO_MESSAGE_DBC.format(scale=1), encoding="ascii")
+    exported, drawn, warnings = _export_and_view(
+        tmp_path, [(1, 0x100, 5), (2, 0x200, 6)], [(dbc, 1), (dbc, 2)],
+        [(0x100, "Shared", "Value"), (0x200, "Other", "Extra")])
+    assert exported == drawn == {"Value": [5], "Extra": [6]}
+    assert warnings == ()
+
+
+@pytest.mark.parametrize("channel_first", [True, False])
+def test_a_dbc_on_the_channel_wins_over_one_on_all_channels_in_export(tmp_path, channel_first):
+    everywhere, own = tmp_path / "all.dbc", tmp_path / "own.dbc"
+    everywhere.write_text(_CHANNEL_DBC.format(scale=1), encoding="ascii")
+    own.write_text(_CHANNEL_DBC.format(scale=10), encoding="ascii")
+    assignments = [(own, 1), (everywhere, 0)] if channel_first else [(everywhere, 0), (own, 1)]
+    exported, drawn, warnings = _export_and_view(
+        tmp_path, [(1, 0x100, 10), (2, 0x100, 20), (2, 0x100, 21)], assignments, [(0x100, "Shared", "Value")])
+    assert exported == drawn == {"Value": [100]}
+    assert "Not exported: Shared of all.dbc, another DBC decodes its frames" in warnings
+    # The overruled message is left out, not written as a second group of zeros.
+    assert set(loadmat(tmp_path / "out" / "cut.mat", simplify_cells=True)["Scenario"]) == {"Shared"}
+
+
+def test_an_element_only_an_overruled_dbc_describes_is_named(tmp_path):
+    from can_toolbox.canlog.database import DbcAssignment, LogDatabase
+    from can_toolbox.canlog.export import ExportJob, run_export
+
+    first, second = tmp_path / "first.dbc", tmp_path / "second.dbc"
+    first.write_text(_CHANNEL_DBC.format(scale=1), encoding="ascii")
+    second.write_text(_CHANNEL_DBC.format(scale=1).replace("Shared", "Old").replace("Value", "Speed"), encoding="ascii")
+    path = tmp_path / "one.blf"
+    with can.BLFWriter(path) as writer:
+        writer.on_message_received(can.Message(timestamp=100.0, arbitration_id=0x100, is_extended_id=False,
+                                               data=[7, 0], channel=0))
+    paths = ((first, 0), (second, 0))
+    view = LogView(open_log(path), LogDatabase.load([DbcAssignment(dbc, channel) for dbc, channel in paths]))
+    job = ExportJob(request=ExportRequest(), formats=("signals",), folder=tmp_path / "out", base_name="cut",
+                    dbc_paths=paths, definitions=_definitions(tmp_path, "      - {element: V, can_signal: Speed}\n"))
+    result = run_export(view, job, log_callback=lambda _line: None)
+    assert result.warnings == ("Holds 0: Speed of Old (second.dbc), another DBC decodes its frames",)
 
 
 def test_signal_formats_keep_the_name_the_user_typed(scoped_log, tmp_path):

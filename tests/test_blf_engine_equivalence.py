@@ -60,8 +60,8 @@ def _messages(count: int, seed: int) -> list[can.Message]:
     return out
 
 
-def _reference_decode(blf_path: Path, requests):
-    """The pre-canlog decode loop, kept verbatim in behaviour as the oracle."""
+def _reference_decode(blf_path: Path, requests, channel: int):
+    """The pre-canlog decode loop as the oracle, on one (0-based) channel: a message is exported from one bus."""
     stores = {}
     tasks: dict = {}
     for request_key, candidates in requests.items():
@@ -76,7 +76,7 @@ def _reference_decode(blf_path: Path, requests):
             ts = float(frame.timestamp)
             first = ts if first is None else min(first, ts)
             last = ts if last is None else max(last, ts)
-            if frame.is_error_frame or frame.is_remote_frame:
+            if frame.is_error_frame or frame.is_remote_frame or frame.channel != channel:
                 continue
             for task in tasks.get((frame.arbitration_id, frame.is_extended_id), {}).values():
                 try:
@@ -116,7 +116,7 @@ def test_decode_matches_former_per_frame_decoder(tmp_path):
         [(name, "") for name in ("VehSpd", "Gear", "Torque", "Temp", "Volt", "Missing")], candidates)
 
     decoded, duration = core.decode_table(read_blf(blf)[0], requests)
-    expected, expected_duration = _reference_decode(blf, requests)
+    expected, expected_duration = _reference_decode(blf, requests, channel=0)
 
     assert duration == expected_duration
     for key, (candidate_key, times, values) in expected.items():
@@ -124,7 +124,8 @@ def test_decode_matches_former_per_frame_decoder(tmp_path):
         assert (info["candidate"].key if info["candidate"] else None) == candidate_key, key
         assert info["time"].tolist() == times, key
         assert info["data"].tolist() == values, key
-    assert decoded["vehspd"]["status"] == "DECODED_AMBIGUOUS_DBC"
+    assert decoded["vehspd"]["status"] == "DECODED"  # a.dbc and b.dbc both describe ID 256: the first one wins
+    assert decoded["gear"]["status"] == "DECODED_AMBIGUOUS_DBC"  # two different messages
     assert decoded["missing"]["status"] == "NOT_IN_DBC"
 
 
