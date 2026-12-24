@@ -670,7 +670,7 @@ class Capture:
             except Exception as exc:
                 failed = True
                 self._fail("write_failed", f"Cannot write {self.path}: {exc}. What was written is kept in "
-                           f"{self.path.name}.tmp.")
+                           f"{self.path.name}.tmp; rename it to .blf to open it.")
 
     # -- the public surface
 
@@ -718,10 +718,10 @@ class Capture:
             self._writer.detach()  # the containers written so far stay in the .tmp file
         else:
             try:
-                self._writer.close()
+                self._writer.close(keep_file_on_error=True)
             except Exception as exc:
-                error = CaptureError("write_failed", f"Cannot finish {self.path}: {exc}")
-                self._writer.abort()
+                error = CaptureError("write_failed", f"Cannot finish {self.path}: {exc}. What was written is kept "
+                                                     f"in {self.path.name}.tmp; rename it to .blf to open it.")
         self._error = error
         self._result = CaptureResult(self.path, self._frames, self._late, self._stale,
                                      tuple(self._current_warnings()), str(error) if error else "")

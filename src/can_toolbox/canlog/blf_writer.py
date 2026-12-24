@@ -87,6 +87,8 @@ class BlfWriter:
         self._uncompressed = _FILE_HEADER_SIZE
         self._last_ns = 0
         self.count = 0
+        # The end of the last container that reached the file, and the totals up to it: what detach() keeps.
+        self._kept = (_FILE_HEADER_SIZE, _FILE_HEADER_SIZE, 0, 0)
         self._temporary = self.path.with_name(self.path.name + ".tmp")
         self._stream = open(self._temporary, "wb")
         self._closed = False
@@ -116,8 +118,18 @@ class BlfWriter:
                 _OBJ_BASE.pack(b"LOBJ", _OBJ_BASE.size, 1, size, 10) + _CONTAINER.pack(2, len(chunk)))
             self._stream.write(body + b"\0" * (size % 4))
             self._uncompressed += _OBJ_BASE.size + _CONTAINER.size + len(chunk)
+            self._stream.flush()
+            self._kept = (self._stream.tell(), self._uncompressed, self.count, self._last_ns)
         self._pending = [buffer] if buffer else []
         self._pending_size = len(buffer)
+
+    def _header(self, file_size: int, uncompressed: int, count: int, last_ns: int) -> bytes:
+        stop_ms = self._header_ms + last_ns // 1_000_000 if self._header_ms else 0
+        header = _FILE_HEADER.pack(
+            b"LOGG", _FILE_HEADER_SIZE, _APPLICATION_ID, 0, 0, 0, 2, 6, 8, 1,
+            file_size, uncompressed, count, 0, *_systemtime(self._header_ms), *_systemtime(stop_ms),
+        )
+        return header.ljust(_FILE_HEADER_SIZE, b"\0")
 
     def write(
         self,
@@ -161,18 +173,27 @@ class BlfWriter:
             raise
 
     def detach(self) -> Path:
-        """Close the stream and leave the temporary file as it is; the writer is finished (``close`` raises).
-        Returns the temporary file's path."""
+        """Close the stream and keep the temporary file; the writer is finished (``close`` raises).
+        The file is cut after the last whole container and gets a header, so it opens as a BLF once it is
+        renamed (best effort: on a disk that fails completely the containers stay without one). Returns the
+        temporary file's path."""
         self._aborted = not self._closed or self._aborted
         self._closed = True
         try:
             self._stream.close()
         except OSError:
             pass
+        try:
+            with open(self._temporary, "r+b") as stream:  # a new handle: the old one may hold unwritten bytes
+                stream.truncate(self._kept[0])
+                stream.write(self._header(*self._kept))
+        except OSError:
+            pass
         return self._temporary
 
-    def close(self) -> int:
-        """Finish the file and return the number of objects written."""
+    def close(self, *, keep_file_on_error: bool = False) -> int:
+        """Finish the file and return the number of objects written. When that fails the temporary file is
+        removed, unless ``keep_file_on_error`` (see :meth:`detach`)."""
         if self._aborted:
             raise ValueError("The BLF writer was aborted; no file was written.")
         if self._closed:
@@ -180,18 +201,16 @@ class BlfWriter:
         try:
             self._flush(final=True)
             file_size = self._stream.tell()
-            stop_ms = self._header_ms + self._last_ns // 1_000_000 if self._header_ms else 0
-            header = _FILE_HEADER.pack(
-                b"LOGG", _FILE_HEADER_SIZE, _APPLICATION_ID, 0, 0, 0, 2, 6, 8, 1,
-                file_size, self._uncompressed, self.count, 0, *_systemtime(self._header_ms), *_systemtime(stop_ms),
-            )
             self._stream.seek(0)
-            self._stream.write(header.ljust(_FILE_HEADER_SIZE, b"\0"))
+            self._stream.write(self._header(file_size, self._uncompressed, self.count, self._last_ns))
             self._stream.close()
             self._temporary.replace(self.path)
             self._closed = True
         except BaseException:
-            self.abort()
+            if keep_file_on_error:
+                self.detach()
+            else:
+                self.abort()
             raise
         return self.count
 

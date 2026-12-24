@@ -122,6 +122,49 @@ def test_close_after_an_abort_or_a_cancel_raises_instead_of_reporting_success(ta
     assert list(tmp_path.iterdir()) == []
 
 
+def _reopened(tmp_path):
+    kept = tmp_path / "live.blf.tmp"
+    opened = kept.rename(tmp_path / "kept.blf")
+    return read_blf(opened)[0]
+
+
+def test_a_failed_rename_can_keep_the_whole_recording(table, tmp_path, monkeypatch):
+    writer = BlfWriter(tmp_path / "live.blf", table.start_time)
+    writer.write(table)
+    monkeypatch.setattr(type(writer._temporary), "replace", lambda self, target: (_ for _ in ()).throw(OSError("locked")))
+    with pytest.raises(OSError):
+        writer.close(keep_file_on_error=True)
+    monkeypatch.undo()
+    copy = _reopened(tmp_path)
+    assert np.array_equal(copy.time_ns, table.time_ns) and np.array_equal(copy.payload, table.payload)
+
+
+def test_a_full_disk_keeps_the_containers_written_before_it(table, tmp_path):
+    """The failing container is half written: it is cut off and the file still opens."""
+    rows = np.resize(np.arange(len(table)), 12_000)
+    big = table.take(rows)
+    writer = BlfWriter(tmp_path / "live.blf", table.start_time)
+    writer.write(big)
+    whole = writer._kept[2]
+    assert 0 < whole < len(big)
+    stream = writer._stream
+
+    class FullDisk:
+        def write(self, data):
+            stream.write(data[:10])
+            raise OSError("disk full")
+
+        def __getattr__(self, name):
+            return getattr(stream, name)
+
+    writer._stream = FullDisk()
+    with pytest.raises(OSError, match="disk full"):
+        writer.close(keep_file_on_error=True)
+    copy = _reopened(tmp_path)
+    assert whole - 1 <= len(copy) <= whole
+    assert np.array_equal(copy.arbitration_id, big.arbitration_id[:len(copy)])
+
+
 def test_a_failed_rename_leaves_the_writer_unfinished_and_a_second_close_raises(table, tmp_path, monkeypatch):
     path = tmp_path / "r.blf"
     writer = BlfWriter(path, table.start_time)
