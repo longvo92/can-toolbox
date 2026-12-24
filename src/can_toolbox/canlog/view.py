@@ -10,7 +10,7 @@ from typing import Protocol
 import numpy as np
 
 from can_toolbox.canlog.database import LogDatabase
-from can_toolbox.canlog.decode import frame_keys
+from can_toolbox.canlog.decode import frame_keys, rows_by_message
 from can_toolbox.canlog.jit import njit
 from can_toolbox.canlog.table import (
     FLAG_BRS,
@@ -398,7 +398,7 @@ class LogView:
         # Without a source column every frame comes from the one member of the build (not always source 0).
         members = getattr(log, "members", ())
         self._sole_source = int(members[0]) if members else 0
-        self.database = database or LogDatabase()
+        self.database = LogDatabase() if database is None else database  # one with only errors is falsy, not absent
         times = self.frames.time_ns
         if len(times) < 2 or bool(np.all(times[1:] >= times[:-1])):
             self.order = np.arange(len(times), dtype=np.int64)
@@ -416,6 +416,29 @@ class LogView:
         self.set_database(self.database)
         self.filter = FrameFilter()
         self.rows = self.order
+        # (frames, what was worked out from them); see message_rows and message_counts.
+        self._message_rows: tuple | None = None
+        self._message_counts: tuple | None = None
+
+    def message_rows(self) -> dict[int, np.ndarray]:
+        """The data-frame rows of each message key, in file order; sorted once per frame table, whatever the DBCs."""
+        if self._message_rows is None or self._message_rows[0] is not self.frames:
+            self._message_rows = (self.frames, rows_by_message(self.frames))
+        return self._message_rows[1]
+
+    def message_counts(self) -> dict[tuple[int, int], int]:
+        """``{(channel, message key): data frames}``, by channel then key; counted once per frame table."""
+        if self._message_counts is None or self._message_counts[0] is not self.frames:
+            data = (self.frames.flags & (FLAG_ERROR | FLAG_REMOTE)) == 0
+            counts = np.bincount(self.pair_codes[data], minlength=len(self.pair_values))
+            self._message_counts = (self.frames, {
+                _split_pair(pair): count for pair, count in zip(self.pair_values.tolist(), counts.tolist()) if count})
+        return self._message_counts[1]
+
+    def prepare_signals(self) -> None:
+        """Work out what plotting needs of every frame, so a worker does it and not the first use on screen."""
+        self.message_rows()
+        self.message_counts()
 
     @property
     def origin_ns(self) -> int:
@@ -437,13 +460,7 @@ class LogView:
 
         Error and remote frames have no message key and are not counted.
         """
-        data = (self.frames.flags & (FLAG_ERROR | FLAG_REMOTE)) == 0
-        found = set()
-        for pair in np.unique(self._pairs[data]).tolist():
-            channel, key = _split_pair(pair)
-            if (channel, key) not in self._names:
-                found.add(key)
-        return sorted(found)
+        return sorted({key for channel, key in self.message_counts() if (channel, key) not in self._names})
 
     def message_name(self, row: int) -> str:
         channel, key = _split_pair(int(self._pairs[row]))
