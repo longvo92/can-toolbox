@@ -11,6 +11,8 @@ for the procedure.
 
 ## [Unreleased]
 
+## [2.15.2] - 2026-12-25
+
 ### Fixed
 
 - **MAT signals and Simulink Dataset mixing CAN channels.** With a DBC on **All channels**, a message logged on two
