@@ -414,8 +414,46 @@ SHELL_VI = {
     "Add DBC…": "Thêm DBC…",
     "Recent Workspaces": "Workspace gần đây",
     "Plot this signal": "Vẽ signal này",
-    "Open a BLF, ASC or MF4 log to begin.": "Mở một log BLF, ASC hoặc MF4 để bắt đầu.",
-    "Add a DBC file to decode signals.": "Thêm file DBC để decode signal.",
+    # The empty graph's next step (ui/logview/guidance.py) and the status bar summary.
+    "Try Again": "Thử lại",
+    "Show Logs": "Hiện danh sách log",
+    "Open a log to begin, or drop one on the window (BLF, ASC, MF4, TRC, candump or CSV).":
+        "Mở một log để bắt đầu, hoặc thả file vào cửa sổ (BLF, ASC, MF4, TRC, candump hoặc CSV).",
+    "The assigned DBC files are kept.": "Các file DBC đã gán vẫn được giữ.",
+    "No log is active.": "Không có log nào đang bật.",
+    "Reading {name} ({position} of {total})…": "Đang đọc {name} ({position}/{total})…",
+    "Reading {name} was cancelled.": "Đã hủy đọc {name}.",
+    "The Trace still shows {name}.": "Trace vẫn đang hiện {name}.",
+    "The Trace still shows the {count} logs merged before.": "Trace vẫn đang hiện {count} log đã gộp trước đó.",
+    "{name} has no supported CAN frames.": "{name} không có CAN frame nào đọc được.",
+    "The {count} logs have no supported CAN frames.": "{count} log không có CAN frame nào đọc được.",
+    "The Trace can be used meanwhile.": "Trong lúc đó vẫn dùng được Trace.",
+    "DBC files not read: {names}": "Không đọc được file DBC: {names}",
+    "The other DBC files still decode.": "Các file DBC còn lại vẫn decode.",
+    "The Trace already works. Add a DBC file to decode signals.":
+        "Trace đã dùng được. Thêm file DBC để decode signal.",
+    "The log has only error or remote frames: nothing to decode.":
+        "Log chỉ có error frame hoặc remote frame: không có gì để decode.",
+    "No message in the log is described by the assigned DBC files on its channel.":
+        "Không message nào trong log được các file DBC đã gán mô tả trên channel của nó.",
+    "Log channels: {channels}. Check the channel of each DBC file, and standard or extended IDs.":
+        "Channel của log: {channels}. Kiểm tra channel của từng file DBC, và ID standard hay extended.",
+    "{name}: {frames} frames, {duration} s, {channels}": "{name}: {frames} frame, {duration} s, {channels}",
+    "{count} logs: {frames} frames, {duration} s, {channels}": "{count} log: {frames} frame, {duration} s, {channels}",
+    "Select a signal in the list to plot it.": "Chọn một signal trong danh sách để vẽ.",
+    "All listed signals are hidden. Tick one in the signal list to plot it.":
+        "Mọi signal trong danh sách đang bị ẩn. Tick một signal để vẽ.",
+    "Decoding the signals…": "Đang decode các signal…",
+    "Waiting for samples of the listed signals…": "Đang chờ mẫu của các signal trong danh sách…",
+    "The shown signals have no samples in this log.": "Các signal đang hiện không có mẫu nào trong log này.",
+    "To see the signals of one message, expand its Trace row (double-click it or press →).":
+        "Để xem signal của một message, mở rộng dòng của nó trong Trace (nhấp đúp hoặc nhấn →).",
+    "Warnings: {count}": "Cảnh báo: {count}",
+    "Not in this log: {names}": "Không có trong log này: {names}",
+    "0 logs active": "0 log đang bật",
+    "{count} logs · merging…": "{count} log · đang gộp…",
+    "1 log · {channels} · {frames} frames": "1 log · {channels} · {frames} frame",
+    "{count} logs · {channels} · {frames} frames": "{count} log · {channels} · {frames} frame",
     "These files exist and will be replaced:\n{files}\nReplace them?":
         "Các file sau đã có và sẽ bị ghi đè:\n{files}\nGhi đè?",
     "Nothing was exported.": "Chưa export gì.",

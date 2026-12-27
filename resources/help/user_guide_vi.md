@@ -21,7 +21,10 @@ CAN Toolbox mở ra với **Log Viewer**: **Trace** của log ở bên trái, **
    **Hiển thị → Danh sách signal**.
 4. **Công cụ → Export…** (Ctrl+E) ghi phần log cần dùng ra file.
 
-Khi đồ thị còn trống, nút ở giữa đồ thị dẫn bạn tới bước tiếp theo.
+Khi đồ thị còn trống, giữa đồ thị cho biết còn thiếu gì, và nút ở đó dẫn bạn tới bước tiếp theo.
+
+Thanh trạng thái hiện số log đang bật, các channel và số frame; bấm vào để mở **Danh sách log**. **Cảnh báo: N**
+xuất hiện ở đó khi có phần bị bỏ qua hoặc bị lỗi; bấm để đọc cảnh báo trong **Thông tin log**.
 
 ### Tìm mọi lệnh
 
@@ -38,8 +41,6 @@ Cửa sổ chính chỉ hiện Trace và Graphics. **Hiển thị** mở các pa
 - Kéo tiêu đề panel vào cửa sổ chính để gắn nó vào cạnh trái hoặc phải; kéo ra ngoài để cho nó nổi lại.
   **Trace** lúc đầu được gắn vào cửa sổ chính: kéo ra để có cửa sổ riêng, và đưa về bằng **Hiển thị → Trace**.
 - Cửa sổ hẹp tự thu các panel đã gắn (trừ Trace) và mở lại khi rộng ra.
-- **Thông tin log** tự hiện ở giữa cửa sổ sau mỗi lần nạp log mà không chiếm focus. Đóng bằng nút **×**; mở lại từ
-  **Hiển thị → Thông tin log**.
 
 ## Mở log và file DBC
 

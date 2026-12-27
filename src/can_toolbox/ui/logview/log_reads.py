@@ -52,6 +52,11 @@ class LogReads:
         # Missing logs being pointed at a file: ``{path_key of the new file: MissingSource}`` until it is read.
         self.locating: dict[str, MissingSource] = {}
         self.running: SourceRead | None = None
+        self.done = 0  # reads of the current queue that are over
+
+    def position(self) -> tuple[int, int]:
+        """``(which file is being read, how many the queue holds in all)``, counted from 1."""
+        return self.done + 1, self.done + 1 + len(self.queue)
 
     # -- what is asked for a file ------------------------------------------------------------
 
@@ -101,6 +106,7 @@ class LogReads:
     def end(self, read: SourceRead | None = None) -> None:
         """The worker of ``read`` (or of whichever read is running) is over."""
         if read is None or read is self.running:
+            self.done = self.done + (self.running is not None) if self.queue else 0
             self.running = None
 
     def withdraw(self, paths) -> None:
@@ -135,3 +141,4 @@ class LogReads:
         self.add_also.clear()
         self.locating.clear()
         self.running = None
+        self.done = 0

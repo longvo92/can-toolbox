@@ -11,6 +11,13 @@ for the procedure.
 
 ## [Unreleased]
 
+### Changed
+
+- **Log Info no longer pops up after a load.** The status bar shows the active logs, channels and frame count (click it
+  to open Logs), and **Warnings: N** opens Log Info when something was skipped or failed.
+- The empty graph says what to do next for what is actually there (reading, DBC loading, DBC problem, no matching
+  message, hidden signals), with a button for it. It no longer offers signals before a DBC is known to decode the log.
+
 ## [2.15.2] - 2026-12-25
 
 ### Fixed

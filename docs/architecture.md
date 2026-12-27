@@ -79,7 +79,7 @@ The `classic-v067` pipeline matches same-relative-path files first, then conside
 - Every other panel — Logs, DBC Files, Markers, Statistics, Log Info and the Signal Browser — is a `QDockWidget` too, but floats and starts hidden: `open_panel` shows it as a window of its own, cascaded from the main window the first time (`_place_panel`), and the user can drag it into the left or right column.
 - Every dock is allowed only left or right (or floating), so nothing takes the graph's height, and the menus' shortcuts are added to every dock so they work from a floating panel (`STATE_VERSION` 7 resets a layout saved by an older version once).
 - A window narrower than `COLLAPSE_WIDTH` hides the docked panels (never the Trace) and brings back the ones it hid.
-- `show_log_info` brings Log Info up after every load without taking the focus.
+- A load opens no panel. What to do next is one value: `_guidance_facts` collects what the measurement and the delivered worker results already say (nothing is read or decoded for a hint), `logview/guidance.py` (no Qt) turns it into a state with its text, buttons and busy bar, and the empty graph draws it. Success ("matches") needs an applied database that describes a data frame of the log on its channel; an assignment alone proves nothing. `_update_next_step` refreshes it, the status bar summary (active logs, channels, frames of the measurement, not of the filtered trace) and the **Warnings** button, which stands in for Log Info while it is closed.
 - Toolbar icons come from `resources/icons` through `theme.icon`, re-tinted on every theme change.
 
 ### Open logs and reading

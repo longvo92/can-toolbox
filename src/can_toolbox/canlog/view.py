@@ -455,6 +455,10 @@ class LogView:
                 self._names[(channel, key)] = name
                 self._signal_names[(channel, key)] = database.signal_names(key, channel)
 
+    def has_described_messages(self) -> bool:
+        """Whether an assigned database describes at least one data frame on the channel it was seen on."""
+        return any(pair in self._names for pair in self.message_counts())
+
     def undescribed_keys(self) -> list[int]:
         """Message keys seen on a channel where no assigned database describes them, sorted.
 

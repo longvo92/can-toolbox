@@ -22,7 +22,10 @@ list on the right.
    **View → Signal Browser**.
 4. **Tools → Export…** (Ctrl+E) writes the part of the log you need.
 
-While the graph is empty, the button in the middle of it takes you to the next step.
+While the graph is empty, the middle of it says what is missing, and its button takes you to the next step.
+
+The status bar shows the active logs, their channels and frame count; click it to open **Logs**. **Warnings: N**
+appears there when something was skipped or failed; click it to read the warnings in **Log Info**.
 
 ### Find any command
 
@@ -39,8 +42,6 @@ The main window shows only the Trace and Graphics. **View** opens the others, ea
 - Drag a panel's title into the main window to dock it on the left or right; drag it out to float it again.
   The **Trace** is docked at the start: drag it out for a window of its own, and bring it back with **View → Trace**.
 - A narrow window folds away the docked panels (not the Trace) and brings them back when widened.
-- **Log Info** pops up in the middle of the window after every load without taking the focus. Close it with its **×**; open it again from
-  **View → Log Info**.
 
 ## Opening logs and DBC files
 

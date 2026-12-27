@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
     QGridLayout,
     QLabel,
     QMenu,
+    QProgressBar,
     QPushButton,
     QScrollBar,
     QSizePolicy,
@@ -38,6 +39,7 @@ from can_toolbox.ui.graph_markers import (
     MarkerLines,
     MarkerMark,
 )
+from can_toolbox.ui.logview.guidance import ACTIONS, Facts, Guidance, guidance
 from can_toolbox.ui.logview.signal_set import MAX_SIGNALS
 from can_toolbox.ui.widgets import TextBinder
 
@@ -55,12 +57,6 @@ DRAG_START_PX = 3
 # Every lane's axis is as wide as the widest one needs (so the time axes line up), between these.
 AXIS_MIN_WIDTH = 90
 AXIS_MAX_WIDTH = 220
-# The empty graph's hint and button for each next step.
-NEXT_STEPS = {
-    "open_log": ("Open a BLF, ASC or MF4 log to begin.", "Open Log…"),
-    "add_dbc": ("Add a DBC file to decode signals.", "Add DBC…"),
-    "add_signals": ("Double-click or drag signals from the list to plot them.", "Add Signals…"),
-}
 LINE_WIDTHS = (1, 2, 3, 4)
 DEFAULT_LINE_WIDTH = 2
 DEFAULT_TIME_DIGITS = 3  # decimals of the cursor times; the window passes the View menu's choice
@@ -434,7 +430,7 @@ class GraphPanel(QWidget):
     # The marker strip: a double-click asks for a marker at a time, a drag ends on a time, a right-click
     # asks for a menu (marker id or None, global position, time under the mouse), a locked marker was grabbed.
     marker_add_requested = Signal(float)
-    next_step_requested = Signal(str)  # "open_log", "add_dbc" or "add_signals"
+    next_step_requested = Signal(str)  # a key of guidance.ACTIONS
     notice = Signal(str)    # a short hint shown in the toolbar for a few seconds
     marker_moved = Signal(int, float)
     marker_menu_requested = Signal(object, object, float)
@@ -516,6 +512,7 @@ class GraphPanel(QWidget):
         self.placeholder = QLabel()
         self.placeholder.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.placeholder.setObjectName("hintLabel")
+        self.placeholder.setWordWrap(True)
 
         self.delta_label = QLabel()
         self.delta_label.setObjectName("hintLabel")
@@ -523,10 +520,21 @@ class GraphPanel(QWidget):
         self._notice_timer.setSingleShot(True)
         self._notice_timer.setInterval(NOTICE_MS)
         self._notice_timer.timeout.connect(self._refresh_delta_text)
+        # The empty graph's next step: what guidance() says, drawn by _update_guidance_text.
+        self.guidance: Guidance = guidance(Facts())
         self.next_button = QPushButton()
         self.next_button.setObjectName("primaryButton")
-        self.next_button.clicked.connect(lambda: self.next_step_requested.emit(self._next_step))
-        self._next_step = "add_signals"
+        self.next_button.clicked.connect(lambda: self.next_step_requested.emit(self.guidance.action))
+        self.other_button = QPushButton()
+        self.other_button.setObjectName("linkButton")
+        self.other_button.setFlat(True)
+        self.other_button.clicked.connect(lambda: self.next_step_requested.emit(self.guidance.secondary))
+        for button in (self.next_button, self.other_button):
+            button.setAutoDefault(True)  # Enter works as well as Space
+        self.busy_bar = QProgressBar()
+        self.busy_bar.setRange(0, 0)
+        self.busy_bar.setTextVisible(False)
+        self.busy_bar.setFixedWidth(180)
         self.toolbar = self._build_toolbar(actions)
 
         # The view shows a window of a long log; the bar moves it along the log.
@@ -544,7 +552,8 @@ class GraphPanel(QWidget):
         empty_layout = QVBoxLayout(self.empty_area)
         empty_layout.addStretch(1)
         empty_layout.addWidget(self.placeholder)
-        empty_layout.addWidget(self.next_button, 0, Qt.AlignmentFlag.AlignHCenter)
+        for widget in (self.busy_bar, self.next_button, self.other_button):
+            empty_layout.addWidget(widget, 0, Qt.AlignmentFlag.AlignHCenter)
         empty_layout.addStretch(1)
         layout.addWidget(self.empty_area, 1)
         layout.addWidget(self.canvas, 1)
@@ -1162,18 +1171,26 @@ class GraphPanel(QWidget):
 
     # -- internals -----------------------------------------------------------------
 
-    def set_next_step(self, step: str) -> None:
-        """What the empty graph asks for: ``open_log``, ``add_dbc`` or ``add_signals``."""
-        self._next_step = step
-        self._update_next_step_text()
+    def set_guidance(self, state: Guidance) -> None:
+        """What the empty graph says and offers (:func:`~can_toolbox.ui.logview.guidance.guidance`)."""
+        if state != self.guidance:
+            self.guidance = state
+            self._update_guidance_text()
 
-    def _update_next_step_text(self) -> None:
-        hint, button = NEXT_STEPS[self._next_step]
-        self.placeholder.setText(self._binder.tr(hint))
-        self.next_button.setText(self._binder.tr(button))
+    def _update_guidance_text(self) -> None:
+        state = self.guidance
+        text = "\n".join(self._binder.tr(key, **parameters) for key, parameters in state.lines)
+        # A path or a long log name has no space to wrap at: allow a break after its separators.
+        for separator in ("\\", "/", "_"):
+            text = text.replace(separator, separator + "\u200b")
+        self.placeholder.setText(text)
+        for button, action in ((self.next_button, state.action), (self.other_button, state.secondary)):
+            button.setText(self._binder.tr(ACTIONS[action]) if action else "")
+            button.setVisible(bool(action))
+        self.busy_bar.setVisible(state.busy)
 
     def _update_language(self) -> None:
-        self._update_next_step_text()
+        self._update_guidance_text()
         self._update_delta()
 
     def _show_canvas(self) -> None:

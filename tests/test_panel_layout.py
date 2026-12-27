@@ -167,25 +167,6 @@ def test_a_dock_closed_by_hand_while_narrow_stays_closed(tmp_path):
     window.close()
 
 
-def test_log_info_comes_up_after_every_load_without_taking_the_focus(tmp_path):
-    window = _open(tmp_path / "s.ini")
-    window.activateWindow()
-    dock = window.info_dock
-    assert dock.isHidden()
-    window.show_log_info()
-    _pump()
-    assert dock.isVisible() and dock.isFloating()
-    assert dock.testAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
-    window.show_log_info()  # already open: nothing changes
-    dock.close()  # its x
-    _pump()
-    assert dock.isHidden()
-    window.show_log_info()  # the next load brings it back
-    _pump()
-    assert dock.isVisible()
-    window.close()
-
-
 def test_a_saved_layout_brings_back_what_the_user_docked_and_floated(tmp_path):
     window = _open(tmp_path / "s.ini")
     _dock(window, window.statistics_dock, Qt.DockWidgetArea.RightDockWidgetArea)
@@ -203,22 +184,12 @@ def test_a_saved_layout_brings_back_what_the_user_docked_and_floated(tmp_path):
     window.close()
 
 
-def test_log_info_comes_after_a_load_and_not_after_a_rebuild_of_open_logs():
-    import inspect
-
-    from can_toolbox.ui.logview.source_control import SourceController
-
-    # Ticking a source or changing a DBC rebuilds the merged view: that is no load, and Log Info stays closed.
-    assert "show_log_info" not in inspect.getsource(SourceController.on_built)
-    assert "show_log_info" in inspect.getsource(SourceController.on_loaded)
-
-
-def test_log_info_comes_up_in_the_middle_of_the_main_window(tmp_path):
+def test_log_info_opens_in_the_middle_of_the_main_window(tmp_path):
     window = _open(tmp_path / "s.ini")
     window.resize(700, 500)  # inside the offscreen screen, which clamps a panel that would leave it
     window.move(40, 40)
     _pump()
-    window.show_log_info()
+    window.open_panel(window.info_dock)
     _pump()
     dock = window.info_dock
     assert dock.isFloating() and not dock.isHidden()

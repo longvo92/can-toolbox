@@ -246,6 +246,8 @@ class WorkspaceController:
         self.window.reference = None
         self.window.log_path = ""
         self.window._session_notes = []
+        self.window._export_warnings = []
+        self.window._dbc_load_error = ""
         self.window.info.clear()
         self.window._update_file_label()
         self.window._show_current_view()
