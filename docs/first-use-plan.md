@@ -2,6 +2,15 @@
 
 Help a first-time user open a log, verify raw traffic, decode a signal, plot it and export a time range without coaching. Keep the existing shortcuts and workspace flow fast for returning users. This is a plan, not a record of shipped behavior. Complete and verify each step before moving to the next.
 
+## Status (2026-12-28)
+
+Steps 2 to 9 are implemented and covered by automated tests (step 2a as written; native checks as listed below). The boxes stay unchecked where only a person or a device can confirm them:
+
+- Steps 1 and 10 need first-time and experienced users. Not run.
+- Native mouse drag, double-click redocking, a second monitor and drag from Explorer are not verified.
+- At 1366×768 with 125% or 150% scaling, eight data bytes do not fit without sideways scrolling in the trace.
+- Dataset export is verified only with a mocked MATLAB.
+
 ## Milestone A — First successful plot
 
 ### 1. Establish a baseline
