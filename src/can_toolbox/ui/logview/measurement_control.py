@@ -117,6 +117,8 @@ class OnlineMeasurement(QObject):
         if problems:
             QMessageBox.warning(window, tr("Start Measurement"), "\n".join(problems))
             return False
+        if window.sample_control.active() and not window.sample_control.leave():
+            return False  # the sample DBC must not decode a live bus
         from can_toolbox.canlog.database import LogDatabase
         from can_toolbox.canlog.live import Capture, CaptureError
         from can_toolbox.canlog.live_view import LiveView

@@ -76,7 +76,8 @@ class SourceController:
 
     def open_logs(self, paths) -> None:
         """Open several logs: one worker at a time, in the order they were given."""
-        if self.window._blocked_online():
+        paths = list(paths)
+        if self.window._blocked_online() or not self.window.sample_control.leave_for(paths):
             return
         queued: list[str] = []
         for path in paths:
@@ -95,7 +96,7 @@ class SourceController:
 
     def open_log(self, path: str) -> None:
         """Read a log, or rebuild its view from what is in memory when only its offset changed."""
-        if not path:
+        if not path or not self.window.sample_control.leave_for([path]):
             return
         if self.window.is_busy():
             self.reads.queue.append(str(Path(path)))
@@ -106,8 +107,9 @@ class SourceController:
         key = known.path if known is not None else str(Path(path))
         self.window.open_folder_button.hide()
         self.window.log_path = key  # what the window shows or opens; a result never reads it back
-        self.window._settings.setValue(SETTINGS_PREFIX + "last_log", key)
-        self.window._remember_log(key)
+        if not self.window.sample_control.is_sample(key):  # the sample is no log of the user's
+            self.window._settings.setValue(SETTINGS_PREFIX + "last_log", key)
+            self.window._remember_log(key)
         self.window._update_file_label()
         assignments = self.window._assignments()
         offset_ns = self.source_offset(key)
@@ -374,7 +376,8 @@ class SourceController:
     def choose_added_logs(self) -> None:
         from PySide6.QtWidgets import QFileDialog
 
-        start = str(Path(self.window.log_path).parent) if self.window.log_path else ""
+        log_path = self.window.sample_control.real_log_path()
+        start = str(Path(log_path).parent) if log_path else ""
         paths, _ = QFileDialog.getOpenFileNames(self.window, self.window._tr("Add Logs…"), start, LOG_FILTER)
         if paths:
             self.add_logs(paths)
@@ -383,7 +386,8 @@ class SourceController:
         """Ask for a folder of logs (pre-filled when one was dropped) and add what it holds."""
         from can_toolbox.ui.logview.dialogs import AddFolderDialog
 
-        start = str(Path(self.window.log_path).parent) if self.window.log_path else ""
+        log_path = self.window.sample_control.real_log_path()
+        start = str(Path(log_path).parent) if log_path else ""
         dialog = AddFolderDialog(self.window, self.window._binder, start, folder if isinstance(folder, str) else "")
         try:
             if dialog.exec() != QDialog.DialogCode.Accepted:
@@ -399,7 +403,8 @@ class SourceController:
         A ``batch`` (a folder) is reported as a whole when it is done: logs that could not be read are
         listed in Log Info, and the new logs are ordered by when they start.
         """
-        if self.window._blocked_online():
+        paths = list(paths)
+        if self.window._blocked_online() or not self.window.sample_control.leave_for(paths):
             return
         fresh = []
         for path in paths:
@@ -465,6 +470,7 @@ class SourceController:
             self.queue_build()
         if not self.reads.queue:
             self.window.workspace_control.finish_pending()
+        self.window.sample_control.loaded(read.path)
 
     def relocated(self, missing: MissingSource, path: str) -> None:
         """A missing log was read from ``path``: it is no longer missing, and pins and the reference follow it."""

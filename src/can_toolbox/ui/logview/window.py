@@ -75,6 +75,7 @@ from can_toolbox.ui.logview.panels import (
 )
 from can_toolbox.ui.logview.pins import PinnedPanel
 from can_toolbox.ui.logview.recent import RecentFiles
+from can_toolbox.ui.logview.sample_control import SampleController
 from can_toolbox.ui.logview.signal_panel import SignalPanel, build_y_range_menu
 from can_toolbox.ui.logview.signal_set import SignalSet
 from can_toolbox.ui.logview.sort_control import TraceSortController
@@ -82,6 +83,8 @@ from can_toolbox.ui.logview.source_control import SourceController
 from can_toolbox.ui.logview.tasks import Task, decode_series
 from can_toolbox.ui.logview.trace import COLUMNS, TraceModel
 from can_toolbox.ui.logview.trace_layout import MARKER_ROW
+from can_toolbox.ui.logview.trace_strip import TraceStrip
+from can_toolbox.ui.logview.trace_summary import TraceFacts, summarize
 from can_toolbox.ui.logview.workspace_control import WorkspaceController
 from can_toolbox.ui.theme import icon as themed_icon
 from can_toolbox.ui.theme import manager as theme_manager
@@ -169,6 +172,7 @@ class LogViewerWindow(QMainWindow):
         self._closing = False
         self.workspace_control = WorkspaceController(self)
         self.source_control = SourceController(self)
+        self.sample_control = SampleController(self)
         # The bus bitrate the user typed per channel; a DBC's own are read from the DBC (effective_bitrates).
         self.bitrates: dict[int, Bitrate] = {}
         self._engine_log: list[str] = []
@@ -259,6 +263,10 @@ class LogViewerWindow(QMainWindow):
         self.detail_button.setFixedSize(28, 28)
         filter_row.addWidget(self.detail_button)
         trace_layout.addLayout(filter_row)
+        # What a row is and what restricts the Trace, under the search that restricts it.
+        self.trace_strip = TraceStrip(self._binder)
+        self.trace_strip.requested.connect(self._trace_request)
+        trace_layout.addWidget(self.trace_strip)
         # The pinned events sit above the trace and show only while something is pinned.
         self.trace_splitter = QSplitter(Qt.Orientation.Vertical)
         self.trace_splitter.setObjectName("traceSplitter")
@@ -657,8 +665,16 @@ class LogViewerWindow(QMainWindow):
             button.setAutoDefault(True)  # Enter works as well as Space
             button.setCursor(Qt.CursorShape.PointingHandCursor)
             button.hide()
+        # Says that what is on screen is the shipped sample, and closes it.
+        self.sample_button = QPushButton()
+        self.sample_button.setObjectName("missingButton")
+        self.sample_button.setFlat(True)
+        self.sample_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.sample_button.hide()
+        self.sample_button.clicked.connect(lambda: self.sample_control.close())
         bar = self.statusBar()
         bar.addWidget(self.status_label, 1)
+        bar.addPermanentWidget(self.sample_button)
         bar.addPermanentWidget(self.summary_button)
         bar.addPermanentWidget(self.warnings_button)
         bar.addPermanentWidget(self.undescribed_button)
@@ -733,6 +749,9 @@ class LogViewerWindow(QMainWindow):
         if not hasattr(self, "warnings_button"):
             return  # still being built
         self.graph.set_guidance(guidance(self._guidance_facts()))
+        self.sample_button.setText(self._tr("Sample data — Close"))
+        self.sample_button.setVisible(self.sample_control.active())
+        self._update_trace_strip()
         self._update_summary()
         lines = self._warning_lines()
         self.warnings_button.setVisible(bool(lines))
@@ -768,7 +787,8 @@ class LogViewerWindow(QMainWindow):
             dbc_error=self._dbc_load_error,
             dbc_failed=tuple(dict.fromkeys(Path(path).name for path, _channel in self.dbc_assignments
                                            if Path(path) in failed)),
-            data_frames=data_frames, matches=matches, signals=self._signal_facts())
+            data_frames=data_frames, matches=matches, signals=self._signal_facts(),
+            fresh=self.sample_control.fresh())
 
     def _signal_facts(self) -> Signals:
         state = self.logs.current
@@ -847,6 +867,8 @@ class LogViewerWindow(QMainWindow):
             self._choose_log()
         elif step == "retry":
             self.source_control.retry()
+        elif step == "explore_sample":
+            self.sample_control.explore()
         elif step == "show_logs":
             self.open_panel(self.logs_dock)
         elif step == "add_dbc":
@@ -1019,6 +1041,7 @@ class LogViewerWindow(QMainWindow):
         self.hardware_action.triggered.connect(self.edit_hardware)
         self.cancel_button.clicked.connect(self.source_control.cancel_load)
         self.filters.filter_changed.connect(self._apply_filter)
+        self.filters.error_changed.connect(self._update_trace_strip)
         self.filters.mode_changed.connect(self._apply_filter)
         self.filters.time_mode_changed.connect(self._apply_time_mode)
         self.filters.find_requested.connect(self._find)
@@ -1537,6 +1560,7 @@ class LogViewerWindow(QMainWindow):
         self.save_workspace_action.setEnabled(not busy)
         # While a measurement runs the search, the signal list and the graph stay usable: they act on the capture.
         self.filters.set_controls_enabled(loaded and not working)
+        self.trace_strip.setEnabled(not working)
         self.signal_browser.set_controls_enabled(loaded and not working)
         for action in self.graph_actions:
             action.setEnabled(loaded and not working)
@@ -1660,7 +1684,8 @@ class LogViewerWindow(QMainWindow):
             return []
 
     def _save_assignments(self) -> None:
-        self._settings.setValue(SETTINGS_PREFIX + "dbc_assignments", json.dumps(self.dbc_assignments))
+        stored = [item for item in self.dbc_assignments if not self.sample_control.is_sample(item[0])]
+        self._settings.setValue(SETTINGS_PREFIX + "dbc_assignments", json.dumps(stored))
 
     def _restore_window_state(self) -> None:
         geometry = self._settings.value("window/geometry")
@@ -2028,7 +2053,8 @@ class LogViewerWindow(QMainWindow):
     def _choose_log(self) -> None:
         from PySide6.QtWidgets import QFileDialog
 
-        start = str(Path(self.log_path).parent) if self.log_path else ""
+        log_path = self.sample_control.real_log_path()
+        start = str(Path(log_path).parent) if log_path else ""
         paths, _ = QFileDialog.getOpenFileNames(self, self._tr("Open CAN log"), start, LOG_FILTER)
         if paths:
             self.open_logs(paths)
@@ -2622,7 +2648,9 @@ class LogViewerWindow(QMainWindow):
             self, self._binder, settings=self._settings, duration=duration,
             cursors=cursors,
             filtered_count=len(view.rows), total_count=len(view.order),
-            folder=folder or str(log_path.parent), base_name="merged_cut" if merged else f"{log_path.stem}_cut",
+            # The sample's own folder is the app's, not a place to leave exports in.
+            folder=folder or str(Path.home() if self.sample_control.is_sample(log_path) else log_path.parent),
+            base_name="merged_cut" if merged else f"{log_path.stem}_cut",
             dbc_paths=tuple((Path(path), int(channel)) for path, channel in self.dbc_assignments),
             definitions=self.export_definitions, use_definitions=self.export_use_definitions,
             selection=selection,
@@ -2783,6 +2811,7 @@ class LogViewerWindow(QMainWindow):
         self.view.apply(self.current_filter())
         if self.is_online():
             self._show_online_trace()
+            self._update_trace_strip()
             return
         if self.filters.mode() == "fixed":
             # One row per channel and ID, showing its newest frame at cursor 1, as CANoe's
@@ -2802,7 +2831,52 @@ class LogViewerWindow(QMainWindow):
         self._stats_dirty = True
         self._refresh_statistics()
         self._show_filter_status()
+        self._update_trace_strip()
         self.sort_control.request(self.view, sort_rows, sort_present)
+
+    def _update_trace_strip(self) -> None:
+        if hasattr(self, "trace_strip"):
+            self.trace_strip.show_summary(summarize(self._trace_facts()))
+
+    def _trace_facts(self) -> TraceFacts:
+        online = self.is_online()
+        failure = self.source_control.failure
+        failed = (failure.name, failure.error) if failure is not None and failure.error and not online else None
+        logs_off = 0 if online else len(self.logs) - len(self.logs.enabled_entries())
+        view = self.view
+        if view is None:
+            return TraceFacts(logs_off=logs_off, failure=failed)
+        filters, condition = self.filters, self.condition
+        names, source = self.model.source_names, filters.source()
+        pending = bool(condition.text) and condition.mask is None
+        return TraceFacts(
+            shown=True, fixed=filters.mode() == "fixed", online=online, rows=self.model.top_count(),
+            matched=len(view.rows), total=len(view.frames), query=filters.frame_text(), condition=condition.text,
+            channel=filters.channel(), source=names[source] if source is not None and source < len(names) else "",
+            direction=filters.direction(), errors=filters.errors(), field_error=filters.field_error(),
+            condition_busy=pending and condition.worker is not None,
+            condition_error=condition.error if pending and condition.worker is None else "",
+            logs_off=logs_off, failure=failed)
+
+    def _trace_request(self, request: str) -> None:
+        """A link of the Trace strip: switch the mode, open Logs, or take one restriction (or all) off."""
+        filters = self.filters
+        if request == "chronological":
+            filters.mode_input.setCurrentIndex(filters.mode_input.findData("chronological"))
+        elif request == "show_logs":
+            self.open_panel(self.logs_dock)
+        elif request == "clear_all":
+            filters.clear_filters()
+        elif request in ("query", "condition"):
+            filters.clear_search()
+        elif request == "channel":
+            filters.set_channel(0)
+        elif request == "source":
+            filters.set_source(None)
+        elif request == "direction":
+            filters.set_direction("all")
+        elif request == "errors":
+            filters.set_errors(True)
 
     def _show_online_trace(self) -> None:
         """The capture's trace: every frame so far, or the newest frame of each message (no sort, no markers)."""

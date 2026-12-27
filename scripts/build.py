@@ -17,9 +17,12 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT / "src"))
+from can_toolbox.app_paths import SAMPLE_FILES  # noqa: E402
 from can_toolbox.release_notes import published_release_notes  # noqa: E402
 
 SRC_PKG = REPO_ROOT / "src" / "can_toolbox"
+# "Explore sample data" opens these two files from the exe; nothing else of examples/ is bundled.
+SAMPLE_DIR = REPO_ROOT / "examples" / "sample"
 RESOURCES = REPO_ROOT / "resources"
 # Keep development notes in the repository and bundle only the release history.
 CHANGELOG = REPO_ROOT / "CHANGELOG.md"
@@ -194,7 +197,17 @@ def version_info_text(version: str) -> str:
 """
 
 
+def sample_files(folder: Path | None = None) -> list[Path]:
+    """The sample files the exe carries; the build stops when one is missing."""
+    paths = [(folder or SAMPLE_DIR) / name for name in SAMPLE_FILES]
+    missing = [str(path) for path in paths if not path.is_file()]
+    if missing:
+        raise SystemExit(f"Sample data missing, the exe is not built: {', '.join(missing)}")
+    return paths
+
+
 def build_exe(version: str, *, dist: Path = DIST, work: Path = REPO_ROOT / "build" / "pyinstaller") -> Path:
+    samples = sample_files()
     python = find_python()
     check_build_env(python)
     build_dir = work
@@ -223,6 +236,7 @@ def build_exe(version: str, *, dist: Path = DIST, work: Path = REPO_ROOT / "buil
         f"{RESOURCES}{_ADD_DATA_SEP}resources",
         "--add-data",
         f"{release_history}{_ADD_DATA_SEP}resources",
+        *(argument for path in samples for argument in ("--add-data", f"{path}{_ADD_DATA_SEP}sample")),
         "--distpath",
         str(dist),
         "--workpath",

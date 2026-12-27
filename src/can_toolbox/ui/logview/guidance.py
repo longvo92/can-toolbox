@@ -20,6 +20,7 @@ ACTIONS = {
     "add_dbc": "Add DBC…",
     "dbc_files": "DBC Files…",
     "add_signals": "Add Signals…",
+    "explore_sample": "Explore sample data",
 }
 
 
@@ -80,6 +81,7 @@ class Facts:
     data_frames: bool = True  # the log has frames that carry a message ID and data
     matches: bool = False  # the applied database describes a data frame of the log on its channel
     signals: Signals = Signals()
+    fresh: bool = False  # nothing is open, assigned or built yet: the sample may be offered
 
 
 @dataclass(frozen=True)
@@ -142,7 +144,7 @@ def _data_state(facts: Facts) -> Guidance:
             lines = [_line("Open a log to begin, or drop one on the window (BLF, ASC, MF4, TRC, candump or CSV).")]
             if facts.dbc_files:
                 lines.append(_line("The assigned DBC files are kept."))
-            return Guidance("no_log", tuple(lines), "open_log")
+            return Guidance("no_log", tuple(lines), "open_log", "explore_sample" if facts.fresh else "")
         if not measured.frames:
             first = (_line("{name} has no supported CAN frames.", name=measured.name) if measured.logs == 1
                      else _line("The {count} logs have no supported CAN frames.", count=measured.logs))

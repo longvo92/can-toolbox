@@ -11,6 +11,13 @@ for the procedure.
 
 ## [Unreleased]
 
+### Added
+
+- **Explore sample data** on the empty screen opens a built-in log and DBC with VehSpeed and EngSpeed plotted, offline.
+  **Sample data — Close** in the status bar returns to an empty session; opening your own log closes the sample.
+- The trace says what a row is and lists the filters in force, each with a **✕**, and **Clear all filters**. A filter
+  that matches nothing, an expression that cannot be used, switched-off logs and a failed read are said above the trace.
+
 ### Changed
 
 - **Log Info no longer pops up after a load.** The status bar shows the active logs, channels and frame count (click it

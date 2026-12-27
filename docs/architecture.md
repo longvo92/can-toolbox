@@ -81,6 +81,12 @@ The `classic-v067` pipeline matches same-relative-path files first, then conside
 - A window narrower than `COLLAPSE_WIDTH` hides the docked panels (never the Trace) and brings back the ones it hid.
 - A load opens no panel. What to do next is one value: `_guidance_facts` collects what the measurement and the delivered worker results already say (nothing is read or decoded for a hint), `logview/guidance.py` (no Qt) turns it into a state with its text, buttons and busy bar, and the empty graph draws it. Success ("matches") needs an applied database that describes a data frame of the log on its channel; an assignment alone proves nothing. `_update_next_step` refreshes it, the status bar summary (active logs, channels, frames of the measurement, not of the filtered trace) and the **Warnings** button, which stands in for Log Info while it is closed.
 - Toolbar icons come from `resources/icons` through `theme.icon`, re-tinted on every theme change.
+- The strip between the filter row and the Trace follows the same pattern: `_trace_facts` collects, `logview/trace_summary.py` (no Qt) words it (what a row is, the restrictions in force, matched against total frames, why something asked for is not shown) and `TraceStrip` draws it. A restriction's link calls the `FilterBar` method that owns that state; the strip keeps no filter state of its own. A condition that is being evaluated or has failed claims no match count.
+
+### Sample data
+
+- **Explore sample data** (`logview/sample_control.py`) is offered only on an empty session (nothing assigned, open, pending or plotted). The exe bundles the two files of `app_paths.SAMPLE_FILES` from `examples/sample` (`scripts/build.py` stops when one is missing); `materialize_sample` copies them to `%LOCALAPPDATA%\CAN Toolbox\sample` first, so that no path into the exe's temporary `_MEIPASS` folder is ever stored, and a saved sample workspace restores them again before it looks for missing files.
+- A path inside that folder is a sample path: it stays out of the last log, Recent Logs, the remembered DBC assignments and export folders, and opening or adding any other log, or starting a measurement, leaves the sample first (DBCs the user added are kept).
 
 ### Open logs and reading
 

@@ -24,6 +24,9 @@ list on the right.
 
 While the graph is empty, the middle of it says what is missing, and its button takes you to the next step.
 
+No log at hand? **Explore sample data** on a new, empty window opens a built-in log and DBC with VehSpeed and EngSpeed
+plotted. **Sample data — Close** in the status bar empties the window again, and so does opening your own log.
+
 The status bar shows the active logs, their channels and frame count; click it to open **Logs**. **Warnings: N**
 appears there when something was skipped or failed; click it to read the warnings in **Log Info**.
 
@@ -89,7 +92,8 @@ and data. Error frames are red. **View → Trace** shows or hides it.
 
 - **Mode:** **Fixed position** (default) shows one row per channel and ID with its newest frame at or before the
   cursor, like CANoe's fixed-position trace; a message that has not appeared yet is greyed. **Chronological** lists
-  every frame in time order, and the cursor follows the selected frame.
+  every frame in time order, and the cursor follows the selected frame. The line above the rows names the mode;
+  **Show every frame** there switches to Chronological.
 - **Time:** relative, **Absolute** (when the log records its start) or **Δt to reference**.
 - **Expand a frame** (the arrow, double-click or →) to read its decoded signals. **View → Expand All** and
   **Collapse All** do it for every frame.
@@ -108,6 +112,10 @@ One field above the trace does both jobs. Type IDs, ranges and name fragments, f
 `100, 200-2FF, 18FF00x, Engine`, or a **signal condition**; the label at its left shows which one
 it took (**ID** or **ƒ**). Press Enter to apply. **Show** narrows the trace by **Channel**,
 **Direction** and **Show error frames**.
+
+The filters in force are listed above the rows: click one (**✕**) to remove it, or **Clear all filters**. The same
+place says when no frame passes, when the text cannot be used (the last valid filter stays) and when a log is switched
+off or could not be read.
 
 A name fragment matches the name of a message **or of one of its signals**: `EngSpeed` finds the frames of the
 message that carries it. The three buttons inside the field work like a code editor's find bar: **Aa** matches

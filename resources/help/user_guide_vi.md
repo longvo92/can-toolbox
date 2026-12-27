@@ -23,6 +23,9 @@ CAN Toolbox mở ra với **Log Viewer**: **Trace** của log ở bên trái, **
 
 Khi đồ thị còn trống, giữa đồ thị cho biết còn thiếu gì, và nút ở đó dẫn bạn tới bước tiếp theo.
 
+Chưa có log? **Xem thử dữ liệu mẫu** trên cửa sổ mới, còn trống, mở một log và DBC có sẵn với VehSpeed và EngSpeed đã
+được vẽ. **Dữ liệu mẫu — Đóng** trên thanh trạng thái làm trống lại cửa sổ; mở log của bạn cũng vậy.
+
 Thanh trạng thái hiện số log đang bật, các channel và số frame; bấm vào để mở **Danh sách log**. **Cảnh báo: N**
 xuất hiện ở đó khi có phần bị bỏ qua hoặc bị lỗi; bấm để đọc cảnh báo trong **Thông tin log**.
 
@@ -86,7 +89,8 @@ loại, DLC và dữ liệu. Error frame màu đỏ. **Hiển thị → Trace** 
 
 - **Chế độ:** **Vị trí cố định** (mặc định) có một dòng cho mỗi channel và ID, hiện frame mới nhất tại hoặc trước
   cursor, giống trace vị trí cố định của CANoe; message chưa xuất hiện hiện màu xám. **Theo thời gian** liệt kê
-  mọi frame theo thứ tự thời gian, và cursor đi theo frame đang chọn.
+  mọi frame theo thứ tự thời gian, và cursor đi theo frame đang chọn. Dòng chữ phía trên các dòng trace cho biết
+  đang ở chế độ nào; **Xem từng frame** ở đó chuyển sang Theo thời gian.
 - **Thời gian:** tương đối, **Tuyệt đối** (khi log ghi mốc bắt đầu) hoặc **Δt so với tham chiếu**.
 - **Mở rộng một frame** (mũi tên, nhấp đúp hoặc →) để xem signal đã decode. **Hiển thị → Mở hết** và **Thu hết**
   áp dụng cho mọi frame.
@@ -105,6 +109,10 @@ Một ô phía trên trace làm cả hai việc. Gõ ID, khoảng ID và một p
 `100, 200-2FF, 18FF00x, Engine`, hoặc một **điều kiện signal**; nhãn bên trái ô cho biết nó hiểu là
 loại nào (**ID** hay **ƒ**). Nhấn Enter để áp dụng. **Hiện** thu hẹp thêm theo **Channel**,
 **Hướng** và **Hiện error frame**.
+
+Các bộ lọc đang áp dụng được liệt kê phía trên các dòng trace: bấm một mục (**✕**) để bỏ nó, hoặc **Bỏ mọi bộ lọc**.
+Chỗ đó cũng báo khi không frame nào qua lọc, khi nội dung ô không dùng được (bộ lọc hợp lệ gần nhất vẫn giữ) và khi
+một log bị tắt hoặc không đọc được.
 
 Một phần tên khớp với tên message **hoặc tên một signal của nó**: `EngSpeed` tìm các frame của message chứa signal
 đó. Ba nút trong ô hoạt động như thanh tìm của trình soạn thảo code: **Aa** phân biệt hoa thường, **ab** chỉ khớp cả

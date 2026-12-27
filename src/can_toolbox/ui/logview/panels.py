@@ -700,6 +700,7 @@ class FilterBar(QWidget):
     time_mode_changed = Signal()
     find_requested = Signal(bool)
     follow_toggled = Signal(bool)
+    error_changed = Signal()  # the field was marked invalid, or the mark was taken off
 
     def __init__(self, binder: TextBinder, parent: QWidget | None = None, *,
                  settings: QSettings | None = None) -> None:
@@ -708,6 +709,7 @@ class FilterBar(QWidget):
         self._settings = settings
         self._last_query = None  # the last frame query that parsed, kept while a new regex is invalid
         self._condition_error: str | None = None
+        self._field_error = ""  # what the search field is marked with
         self._enabled = True
         self._applied = ""  # the text last submitted: what filters the trace, whatever is typed since
         self._channels: list[int] = []
@@ -989,8 +991,37 @@ class FilterBar(QWidget):
 
     def _show_errors(self) -> str | None:
         error = self._regex_error()
-        mark_invalid(self.search_input, error or self._condition_error)
+        shown = error or self._condition_error or ""
+        mark_invalid(self.search_input, shown or None)
+        if shown != self._field_error:
+            self._field_error = shown
+            self.error_changed.emit()
         return error
+
+    def field_error(self) -> str:
+        """Why the text in the search field cannot be used (``""`` when it can)."""
+        return self._field_error
+
+    def clear_search(self) -> None:
+        """Take the search, a query or a condition, off the Trace."""
+        self.search_input.setText("")  # an emptied field applies itself while Filter is on
+        if self._applied:
+            self._emit_filters()
+
+    def clear_filters(self) -> None:
+        """Every restriction off in one pass: the search (in Find mode it restricts nothing and stays) and the
+        Show menu."""
+        self._channel, self._source, self._direction, self._errors = 0, None, "all", True
+        self._rebuild_menu()
+        if self.filters_on():
+            self.search_input.blockSignals(True)
+            self.search_input.setText("")
+            self.search_input.blockSignals(False)
+            self._update_kind()
+            self._show_errors()
+            self._emit_filters()
+        else:
+            self.filter_changed.emit()
 
     def set_condition_error(self, message: str | None) -> None:
         """The signal condition controller reports why the condition cannot be used; ``None`` clears it."""

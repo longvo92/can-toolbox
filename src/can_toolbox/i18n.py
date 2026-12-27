@@ -454,6 +454,37 @@ SHELL_VI = {
     "{count} logs · merging…": "{count} log · đang gộp…",
     "1 log · {channels} · {frames} frames": "1 log · {channels} · {frames} frame",
     "{count} logs · {channels} · {frames} frames": "{count} log · {channels} · {frames} frame",
+    # Explore sample data (ui/logview/sample_control.py).
+    "Explore sample data": "Xem thử dữ liệu mẫu",
+    "Sample data — Close": "Dữ liệu mẫu — Đóng",
+    "Sample data closed.": "Đã đóng dữ liệu mẫu.",
+    "Sample data opened: VehSpeed and EngSpeed are plotted.": "Đã mở dữ liệu mẫu: VehSpeed và EngSpeed đã được vẽ.",
+    "Sample data opened, but its signals could not be plotted.": "Đã mở dữ liệu mẫu, nhưng không vẽ được signal.",
+    "Cannot open the sample data: {error}": "Không mở được dữ liệu mẫu: {error}",
+    # The strip above the Trace (ui/logview/trace_summary.py).
+    "Fixed position: one row per channel and ID, its newest frame at cursor 1 · rows: {rows}":
+        "Vị trí cố định: mỗi channel và ID một dòng, frame mới nhất tại cursor 1 · số dòng: {rows}",
+    "Chronological: one row per frame · rows: {rows}": "Theo thời gian: mỗi frame một dòng · số dòng: {rows}",
+    "Fixed position: one row per channel and ID, its newest frame":
+        "Vị trí cố định: mỗi channel và ID một dòng, frame mới nhất",
+    "Chronological: one row per frame": "Theo thời gian: mỗi frame một dòng",
+    "Show every frame": "Xem từng frame",
+    "{matched} of {total} frames pass the filters": "{matched}/{total} frame qua bộ lọc",
+    "Open logs switched off in Logs, not shown here: {count}":
+        "Log đang mở nhưng bị tắt trong Logs, không hiện ở đây: {count}",
+    "Search not applied: {error}. The Trace keeps the last valid filter.":
+        "Chưa áp tìm kiếm: {error}. Trace giữ bộ lọc hợp lệ gần nhất.",
+    "No frame passes the filters. Remove one to see frames again.":
+        "Không frame nào qua bộ lọc. Bỏ bớt một bộ lọc để thấy lại frame.",
+    "Filter: {text}": "Lọc: {text}",
+    "Condition: {text}": "Điều kiện: {text}",
+    "CAN {channel} only": "Chỉ CAN {channel}",
+    "Log {name} only": "Chỉ log {name}",
+    "Rx only": "Chỉ Rx",
+    "Tx only": "Chỉ Tx",
+    "Error frames hidden": "Đang ẩn error frame",
+    "Remove this filter: {filter}": "Bỏ bộ lọc này: {filter}",
+    "Clear all filters": "Bỏ mọi bộ lọc",
     "These files exist and will be replaced:\n{files}\nReplace them?":
         "Các file sau đã có và sẽ bị ghi đè:\n{files}\nGhi đè?",
     "Nothing was exported.": "Chưa export gì.",
