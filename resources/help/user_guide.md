@@ -55,7 +55,7 @@ The main window shows only the Trace and Graphics. **View** opens the others, ea
 ## Opening logs and DBC files
 
 - Several files can be opened or dropped at once. They are read one after another in the
-  background; **Cancel** stops the queue. **File → Recent Logs** reopens the last eight, and
+  background; **Cancel** stops the current file and the queue, and keeps the logs already read. **File → Recent Logs** reopens the last eight, and
   **Reload** (F5) reads the log on screen again.
 - A newly opened or dropped log becomes the only active one; the earlier ones stay in **Logs** (see *Several logs
   at once*). A log loads every channel it holds; narrow down with the trace's **Channel** filter.
@@ -353,7 +353,9 @@ selected frames.
    formats decode the cut, so they need a DBC file assigned in the viewer.
 4. **Output:** a folder and one file name. Each format adds its own extension; two or more of MAT frames, MAT
    signals and Simulink Dataset add `_frames`, `_signals` or `_dataset`. Export asks before it replaces a file.
-5. **Open folder** in the status bar shows the files afterwards.
+5. **Open folder** in the status bar shows the files afterwards. **Cancel**, or an error, keeps only the files that
+   are complete; the status bar and Log Info name them. Some steps, such as saving a MAT file, end before the export
+   stops.
 
 | Signal definitions | Files of **MAT signals** / **Simulink Dataset** |
 |---|---|

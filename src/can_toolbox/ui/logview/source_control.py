@@ -22,6 +22,8 @@ from can_toolbox.ui.logview.log_entries import LogEntry, MissingSource
 from can_toolbox.ui.logview.log_reads import LogReads, SourceRead
 from can_toolbox.ui.logview.tasks import Task, build_merged_view, load_view, rebuild_view
 
+_CANCELLING = "Cancelling…"  # until the cancelled worker is over
+
 
 class SourceController:
     """Owns the queue of logs to read, the merged-view build and the notes about a batch of added logs."""
@@ -46,6 +48,7 @@ class SourceController:
         self.batch_status: tuple[str, dict] | None = None
         # True while the worker builds a merged view.
         self.building = False
+        self._cancel_note: tuple[str, dict] = ("Cancelled.", {})  # said once the cancelled worker is over
         # The last read, when it failed or was cancelled and nothing has happened since (what the empty graph says),
         # and whether it was to be added beside the others; ``read_failures`` keeps every unreadable file for the
         # warnings until it is read after all: ``{path_key: (path, error)}``.
@@ -129,6 +132,7 @@ class SourceController:
         self.window.worker.progress.connect(self.window.progress.setValue)
         self.window.worker.succeeded.connect(partial(self.on_loaded, read))
         self.window.worker.failed.connect(partial(self.on_failed, read))
+        self.window.worker.stage.connect(partial(self.on_stage, read))
         self.window.worker.finished.connect(partial(self.on_worker_finished, self.window.worker))
         self.window.start_progress(known=not read.rebuild)
         self.window.cancel_button.show()
@@ -555,15 +559,29 @@ class SourceController:
         self.window._set_status("Could not open the log: {error}", error=message)
         self.window._update_next_step()
 
+    def on_stage(self, read: SourceRead, _stage) -> None:
+        """The file is in memory; what is left cannot say how far it is."""
+        worker = self.window.worker
+        if self.reads.running is not read or worker is None or worker.cancelled.is_set():
+            return
+        self.window.start_progress(known=False)
+        self.window._set_status("Preparing {name}…", name=Path(read.path).name)
+
     def on_worker_finished(self, worker=None) -> None:
         if worker is not None:
             worker.mark_delivered()
         if worker is not None and worker is not self.window.worker:
             return  # a worker that another one has already replaced; the newer one carries on
+        if self.window._closing:
+            return
+        if self.window._status[0] == _CANCELLING:
+            key, parameters = self._cancel_note
+            self.window._set_status(key, **parameters)
         self.reads.end()
         self.building = False
         self.window.progress.hide()
         self.window.cancel_button.hide()
+        self.window.cancel_button.setEnabled(True)
         self.window.busy_changed.emit(False)
         self.window._set_controls_enabled()
         if self.reads.queue:
@@ -605,7 +623,21 @@ class SourceController:
         if self.window.view is not None:
             self.window._show_info()
 
+    def drop_waiting(self) -> None:
+        """The window is closing: nothing waiting may start or be completed."""
+        self.reads.clear()
+        self.batch_paths.clear()
+        self.build_pending = False
+        self.window.workspace_control.pending = None
+        self.window.workspace_control.pending_path = None
+
     def cancel_load(self) -> None:
+        """Stop the running work. A load takes the files queued behind it along; an export does not."""
+        export = self.window.export_run
+        if export is not None and export.task is self.window.worker and export.task.active:
+            export.cancel()
+            return
+        waiting = len(self.reads.queue)
         was_building = self.building and bool(self.window.worker is not None and self.window.worker.active)
         read = self.reads.running
         if read is not None and not read.withdrawn:
@@ -626,7 +658,14 @@ class SourceController:
         cancelled = self.window._tr("cancelled")
         if self.window.worker is not None and self.window.worker.active:
             self.window.worker.cancelled.set()
-            self.window._set_status("Cancelled.")
+            self._cancel_note = (("Cancelled. Queued files not opened: {count}", {"count": waiting}) if waiting
+                                 else ("Cancelled.", {}))
+            if self.window.worker.isRunning():
+                # The step under way (sorting, one DBC file) runs to its end; said until it has.
+                self.window.cancel_button.setEnabled(False)
+                self.window._set_status(_CANCELLING)
+            else:
+                self.window._set_status(self._cancel_note[0], **self._cancel_note[1])
             if was_building:
                 self.abandon_merge(cancelled)
         # A workspace still waiting for a merged view that is not being built (its status says so, after "Cancelled.").

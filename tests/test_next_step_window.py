@@ -59,7 +59,7 @@ def _gate_dbc_loads(monkeypatch):
     gates = []
     load = LogDatabase.load
 
-    def slow(cls, assignments):
+    def slow(cls, assignments, **_options):
         if threading.current_thread() is not threading.main_thread():
             gate = threading.Event()
             gates.append(gate)

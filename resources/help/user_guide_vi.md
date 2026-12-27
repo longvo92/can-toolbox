@@ -53,7 +53,7 @@ Cửa sổ chính chỉ hiện Trace và Graphics. **Hiển thị** mở các pa
 ## Mở log và file DBC
 
 - Có thể mở hoặc kéo thả nhiều file một lần. Các file được đọc lần lượt ở luồng nền; **Hủy** dừng
-  cả hàng đợi. **File → Log gần đây** mở lại tám log gần nhất, **Tải lại** (F5) đọc lại log đang hiện.
+  file đang đọc và cả hàng đợi, giữ lại các log đã đọc xong. **File → Log gần đây** mở lại tám log gần nhất, **Tải lại** (F5) đọc lại log đang hiện.
 - Log mới mở hoặc mới thả vào trở thành log duy nhất đang bật; các log trước vẫn nằm trong **Danh sách log**
   (xem *Nhiều log cùng lúc*). Log nạp mọi channel nó có; muốn thu hẹp, dùng bộ lọc **Channel** của trace.
 - Khi đang kéo file, signal hoặc message, chỗ dưới con trỏ ghi rõ thả ra sẽ làm gì và phần nào bị bỏ qua. Nhấn
@@ -346,7 +346,9 @@ các frame đang chọn.
 4. **Đầu ra:** một thư mục và một tên file. Mỗi định dạng thêm đuôi riêng; khi tick từ hai trong số MAT frames, MAT
    signals và Simulink Dataset, mỗi loại thêm `_frames`, `_signals` hoặc `_dataset` vào tên. Export hỏi trước khi
    ghi đè file.
-5. Export xong, **Mở thư mục** ở thanh trạng thái mở nơi chứa các file.
+5. Export xong, **Mở thư mục** ở thanh trạng thái mở nơi chứa các file. Khi **Hủy** hoặc gặp lỗi, chỉ các file đã
+   ghi đầy đủ được giữ lại; thanh trạng thái và Log Info ghi tên chúng. Vài bước, như ghi file MAT, phải xong rồi
+   export mới dừng.
 
 | Định nghĩa signal | File của **MAT signals** / **Simulink Dataset** |
 |---|---|

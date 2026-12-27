@@ -125,12 +125,18 @@ class LogDatabase:
     _codecs: dict[tuple[int, int], MessageCodec | None] = field(default_factory=dict, repr=False)
 
     @classmethod
-    def load(cls, assignments: Sequence[DbcAssignment]) -> LogDatabase:
+    def load(cls, assignments: Sequence[DbcAssignment], *,
+             cancel: Callable[[], bool] | None = None) -> LogDatabase:
+        """``cancel`` is asked before each file (parsing one cannot be interrupted) and raises ``ReadCancelled``."""
         scoped: list[tuple[int, dict[int, Any], Path]] = []
         errors: list[str] = []
         failed: dict[Path, str] = {}
         bitrates: list[DbcBitrate] = []
         for assignment in assignments:
+            if cancel is not None and cancel():
+                from can_toolbox.canlog.blf import ReadCancelled
+
+                raise ReadCancelled("Loading the DBC files was cancelled")
             try:
                 database = parse_dbc(assignment.path)
             except Exception as exc:  # cantools raises many parser-specific types

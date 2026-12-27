@@ -339,6 +339,9 @@ SHELL_VI = {
     "Open CAN log": "Mở log CAN",
     "Reading {name}…": "Đang đọc {name}…",
     "Cancelled.": "Đã hủy.",
+    "Cancelling…": "Đang hủy…",
+    "Cancelled. Queued files not opened: {count}": "Đã hủy. Số file đang chờ không được mở: {count}",
+    "Preparing {name}…": "Đang chuẩn bị {name}…",
     "Could not open the log: {error}": "Không mở được log: {error}",
     "{count} frames, {duration} s": "{count} frame, {duration} s",
     "{count} frames, {duration} s  ·  {shown} shown": "{count} frame, {duration} s  ·  hiển thị {shown}",
@@ -590,6 +593,14 @@ SHELL_VI = {
     "Choose an output file ending in .blf, .asc, .mf4, .csv or .mat.": "Chọn file output có đuôi .blf, .asc, .mf4, .csv hoặc .mat.",
     "Export failed: {error}": "Export thất bại: {error}",
     "Exporting {name}…": "Đang export {name}…",
+    "Exporting {name}: {format} ({index} of {count})…": "Đang export {name}: {format} ({index}/{count})…",
+    "Cancelling the export: waiting for the current step to end…": "Đang hủy export: chờ bước hiện tại kết thúc…",
+    "The export finished before it could be cancelled: {count} file(s) written.":
+        "Export đã xong trước khi kịp hủy: đã ghi {count} file.",
+    "Export cancelled. Complete files written: {files}": "Đã hủy export. Các file đã ghi đầy đủ: {files}",
+    "Export cancelled. No file was written.": "Đã hủy export. Chưa ghi file nào.",
+    "Export failed: {error} · Complete files written: {files}":
+        "Export thất bại: {error} · Các file đã ghi đầy đủ: {files}",
     "Exported {count} frames to {name}.": "Đã export {count} frame vào {name}.",
     "Exported {count} frames to {count_files} file(s).": "Đã export {count} frame vào {count_files} file.",
     "Exported {count} frames to {count_files} file(s), {count_warnings} warning(s): see Log Info.":

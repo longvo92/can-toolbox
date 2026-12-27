@@ -99,6 +99,10 @@ The `classic-v067` pipeline matches same-relative-path files first, then conside
 - Each read is a `SourceRead` fixed when it starts (`log_reads.py`: path, offset, DBC snapshot, and the Add or Locate intents of its path); its result is applied only while it is the running read, and closing the log withdraws it, so a result cannot land on another log's entry or bring a closed log back.
 - Whether two paths are one log is decided in one place, `canlog/paths.py` (`path_key`: absolute, normalized and case-folded where the file system ignores case); the open logs, the read queue and its intents, the workspace restore and pinned events all compare through it, while displayed and saved paths keep their spelling and an open log keeps its own spelling when it is read again.
 - The window stays busy (`Task.active`) until a worker's `finished` has been delivered, not just until its thread ends.
+- Cancel is cooperative: it is asked between read batches, merge steps and DBC files. Sorting and one DBC file run to
+  their end, shown as **Cancelling…**; after the read the bar turns to activity (`Task.stage`). Closing the window drops
+  everything queued (`SourceController.drop_waiting`) and waits for the main worker without a time limit, because
+  destroying a running thread aborts the process.
 - Opening a workspace first asks about the DBC files and logs it names that are no longer there (`canlog.missing.find_missing`, `MissingFilesDialog`; `apply_replacements` returns the workspace with the chosen files, a replaced workspace stays unsaved), then sets the DBCs, loads every log it names and restores filters, groups, plots and cursors once the views exist.
 - Tests that wait on these threads must release the GIL (`time.sleep`), because `QTest.qWait` holds it and starves imports and JIT compilation on the worker.
 
@@ -172,7 +176,13 @@ The grid is painted by the axes, which pyqtgraph puts above the view box; `Graph
 
 ## Export
 
-- Export runs on the same `Task` as loading, on any open log.
+- Export runs on the same `Task` as loading, on any open log. `ui/logview/export_run.py` reports one run: the format
+  being written (`run_export(stage=...)`, with a frame count for the frame-by-frame formats only) and, when it is
+  cancelled or fails, the files already complete (`file_callback`).
+- A file is complete or absent: every writer saves beside its target and moves it into place; the MAT files of one signal
+  format are moved together, and a Dataset is copied from the MATLAB scratch folder, which may be on another drive.
+  Cancel is asked while frames are written, between decoded messages, before a move and while MATLAB runs; a
+  `savemat` call cannot be interrupted.
 - `write_blf` mirrors the reader's object layouts (CAN_MESSAGE, CAN_FD_MESSAGE_64, CAN_ERROR_EXT) in 128 KiB zlib containers, floors the header start to the millisecond and carries the remainder in each object's nanosecond offset, and writes through a temporary file.
 - Non-CAN objects counted by the reader are not copied; the export result reports them.
 - ASC and MF4 go through python-can (MF4 needs asammdf); BLF uses the Numba reader.

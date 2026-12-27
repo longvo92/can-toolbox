@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import contextlib
 import os
+import shutil
 import signal
 import subprocess
 import tempfile
@@ -11,6 +13,7 @@ from collections import defaultdict
 from collections.abc import Callable, Iterable
 from contextvars import ContextVar
 from dataclasses import dataclass, field
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -43,6 +46,20 @@ _log_callback: ContextVar[Callable[[str], None] | None] = ContextVar("log_callba
 # The export job's cancel check while ``convert`` runs: the MATLAB packaging step polls it. A context variable, not
 # a parameter, so the call chain and the functions tests replace keep their signatures.
 _cancel_check: ContextVar[Callable[[], bool] | None] = ContextVar("cancel_check", default=None)
+
+
+class ConversionCancelled(RuntimeError):
+    """The caller cancelled the export (``run_export`` reports it as a cancel)."""
+
+
+class PackagingCancelled(ConversionCancelled):
+    """The export was cancelled while MATLAB was packaging."""
+
+
+def _stop_if_cancelled() -> None:
+    cancelled = _cancel_check.get()
+    if cancelled is not None and cancelled():
+        raise ConversionCancelled("The export was cancelled.")
 
 
 def log(msg: str = "") -> None:
@@ -124,6 +141,7 @@ class SignalExport:
     matlab_exe: Path | None = None
     # Filled by ``convert``: what the user has to know about the written values.
     warnings: list[str] = field(default_factory=list)
+    on_file: Callable[[Path], None] | None = None  # told each file once it is complete
 
 
 # -----------------------------------------------------------------------------
@@ -369,6 +387,7 @@ def decode_table(
     decoded_rows: dict[tuple[str, str, int, bool, int], dict[str, tuple[Any, Any]]] = {}
     hit_rows = 0
     for task, (message, names) in tasks.items():
+        _stop_if_cancelled()
         codec = MessageCodec(message)
         rows = resolver.rows[codec.key]
         rows = rows[table.channel[rows] == task[-1]]
@@ -631,10 +650,6 @@ MATLAB_BATCH_TIMEOUT_S = 1800
 MATLAB_POLL_S = 0.2
 
 
-class PackagingCancelled(RuntimeError):
-    """The caller cancelled the export while MATLAB was packaging (``run_export`` reports it as a cancel)."""
-
-
 def _kill_process_tree(proc: subprocess.Popen) -> None:
     """Stop ``proc`` and the processes it started; MATLAB spawns children that outlive a plain kill."""
     try:
@@ -765,6 +780,7 @@ def _convert(job: SignalExport) -> list[Path]:
     started = start_step(1, 3, "Load the DBC definitions")
     signal_candidates, dbc_signal_names = load_dbc_sources(job.dbc_sources)
     finish_step(started, f"{len(dbc_signal_names)} unique CAN signal(s)")
+    _stop_if_cancelled()
 
     started = start_step(2, 3, "Decode the cut and prepare scenarios")
     assignments = job.dbc_assignments or tuple((path, 0) for path in dbc_files(job.dbc_sources))
@@ -799,13 +815,14 @@ def _convert(job: SignalExport) -> list[Path]:
     print_side_summary("Input", input_stats)
     print_side_summary("Output", output_stats)
     finish_step(started, "Prepared the scenarios")
+    _stop_if_cancelled()
 
     if job.output_format == "mat":
         from scipy.io import savemat
 
-        for target, scenario in ((input_mat, input_scenario), (output_mat, output_scenario)):
-            if target:
-                savemat(target, {"Scenario": scenario}, do_compression=True, long_field_names=True)
+        _publish(job, [
+            (target, partial(savemat, mdict={"Scenario": scenario}, do_compression=True, long_field_names=True))
+            for target, scenario in ((input_mat, input_scenario), (output_mat, output_scenario)) if target])
     else:
         _package_dataset(job, input_scenario, output_scenario, input_mat, output_mat)
 
@@ -815,6 +832,29 @@ def _convert(job: SignalExport) -> list[Path]:
     log(f"  Total     : {time.perf_counter() - total_started:.2f}s")
     log("  MATLAB    : " + ("1 headless -batch invocation" if job.output_format == "dataset" else "not required"))
     return written
+
+
+def _publish(job: SignalExport, writers: list[tuple[Path, Callable[[Path], Any]]]) -> None:
+    """Write each file beside its target, then move them all into place.
+
+    A save that fails or is cancelled leaves the targets as they were, never half a file or a new input beside
+    an old output.
+    """
+    staged: list[tuple[Path, Path]] = []
+    try:
+        for target, write in writers:
+            temporary = target.with_name(target.name + ".tmp.mat")  # ends in .mat, or savemat appends it
+            staged.append((temporary, target))
+            write(temporary)
+        _stop_if_cancelled()  # a save cannot be interrupted, so ask once more before anything is replaced
+        for temporary, target in staged:
+            os.replace(temporary, target)
+            if job.on_file is not None:
+                job.on_file(target)
+    finally:
+        for temporary, _target in staged:
+            with contextlib.suppress(OSError):  # must not replace the error that stopped the run
+                temporary.unlink(missing_ok=True)
 
 
 def _package_dataset(job, input_scenario, output_scenario, input_mat, output_mat) -> None:
@@ -832,12 +872,13 @@ def _package_dataset(job, input_scenario, output_scenario, input_mat, output_mat
         helper = workdir / "package_datasets.m"
         make_batch_dataset_packager_script([(raw_mat, staged_input, staged_output)], helper)
         run_matlab_batch(job.matlab_exe, helper, cwd=workdir)
-        for staged, final in ((staged_input, input_mat), (staged_output, output_mat)):
-            if staged is not None and staged.is_file():
-                os.replace(staged, final)
-        missing = [str(path) for path in (input_mat, output_mat) if path and not path.is_file()]
+        pairs = [(staged, final) for staged, final in ((staged_input, input_mat), (staged_output, output_mat))
+                 if staged is not None]
+        missing = [str(final) for staged, final in pairs if not staged.is_file()]
         if missing:
             raise RuntimeError("MATLAB did not create expected MAT files:\n" + "\n".join(missing))
+        # Copied, not renamed: the scratch folder may be on another drive than the output folder.
+        _publish(job, [(final, partial(shutil.copyfile, staged)) for staged, final in pairs])
     finish_step(started, "Dataset packaged")
 
 

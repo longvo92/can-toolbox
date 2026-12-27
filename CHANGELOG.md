@@ -32,6 +32,9 @@ for the procedure.
 
 ### Changed
 
+- The status bar says which format an export is writing, shows activity instead of a stalled bar while a log is
+  prepared, and says **Cancelling…** until the step under way has ended. **Cancel** on a read also says how many queued
+  files were not opened; on an export it leaves queued logs to be read.
 - **Default All Y** moved to **View → Graphics**, next to **Fit X** and **Fit Y**.
 - A drag that would do nothing (signals already listed, a DBC already on that channel, a log during a measurement) is
   refused under the mouse.
@@ -42,6 +45,14 @@ for the procedure.
 - **Laptop screens fit.** The window opens inside the screen; a narrow Trace moves filter controls into a menu; the
   Name column gives its room to the data bytes (columns you resize keep their width); and an empty signal list leaves
   its room to the graph.
+
+### Fixed
+
+- A MAT or Simulink Dataset export that fails or is cancelled no longer leaves a half-written file or destroys the one
+  it was replacing, and the app names the files that were completed.
+- **Cancel** now stops a MAT signals or Dataset export while it decodes.
+- A Dataset export to another drive than the temporary folder no longer fails.
+- Quitting during a task no longer starts the next queued log, and waits for an export step that cannot be interrupted.
 
 ## [2.15.2] - 2026-12-25
 

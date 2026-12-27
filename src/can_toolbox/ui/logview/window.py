@@ -174,6 +174,7 @@ class LogViewerWindow(QMainWindow):
         self._channels_dirty = True
         self._loaded_summary: dict[str, str] = {}
         self.last_export = None
+        self.export_run = None  # the ExportRun of the export under way
         # Background decoding of the signal list: one worker at a time.
         self.decode_worker: Task | None = None
         # Counts the signals of every frame for Expand All, off the GUI thread.
@@ -1496,6 +1497,8 @@ class LogViewerWindow(QMainWindow):
             self.filters.follow_button.blockSignals(False)
 
     def stop_workers(self) -> None:
+        # Nothing waiting may start while the running work winds down: its ``finished`` is still to be handled.
+        self.source_control.drop_waiting()
         self._cancel_dbc_load()
         if self.is_online():
             self._online.stop(open_log=False)
@@ -1504,7 +1507,12 @@ class LogViewerWindow(QMainWindow):
                        *self.dbc_lookup.workers(), *self._retired):
             if worker and worker.isRunning():
                 worker.cancelled.set()
-                worker.wait(5000)
+                if worker is self.worker:
+                    # A step that cannot be interrupted (a MAT save) may take long: destroying a running
+                    # QThread aborts the process, with the file half written.
+                    worker.wait()
+                else:
+                    worker.wait(5000)
 
     def wait_for_workers(self, timeout_ms: int = 5000) -> None:
         for worker in (self.worker, self.stats_worker, self.channel_worker, self.warm_worker, self.cleanup_worker,
@@ -2626,7 +2634,7 @@ class LogViewerWindow(QMainWindow):
             self._use_database(LogDatabase.load(assignments))
             return
         generation = self._dbc_generation
-        worker = Task(lambda _task: LogDatabase.load(assignments))
+        worker = Task(lambda task: LogDatabase.load(assignments, cancel=task.cancelled.is_set))
         worker.succeeded.connect(lambda database: self._on_dbc_loaded(worker, generation, database))
         worker.failed.connect(lambda message: self._on_dbc_failed(worker, generation, message))
         self.dbc_worker = worker
@@ -2739,21 +2747,17 @@ class LogViewerWindow(QMainWindow):
 
     def start_export(self, job, view=None) -> None:
         """Run one export job off the GUI thread; the engine log goes to Log Info."""
-        from can_toolbox.canlog.export import run_export
+        from can_toolbox.ui.logview.export_run import ExportRun
 
-        view = self.view if view is None else view
         self._retire_worker()
-        self.worker = Task(lambda task: run_export(
-            view, job, progress=task.report, cancel=task.cancelled.is_set,
-            log_callback=self._engine_log.append,
-        ))
-        self._engine_log = []
+        self.export_run = ExportRun(self, job, self.view if view is None else view)
+        self.worker = self.export_run.task
+        self._engine_log = self.export_run.log
+        self._export_warnings = []  # those of an earlier export are no longer what to act on
         self.open_folder_button.hide()
-        self.worker.progress.connect(self.progress.setValue)
-        self.worker.succeeded.connect(self._on_exported)
-        self.worker.failed.connect(lambda message: self._set_status("Export failed: {error}", error=message))
+        # After the run's own report, so a read queued behind the export says what it is doing last.
         self.worker.finished.connect(partial(self.source_control.on_worker_finished, self.worker))
-        self.start_progress()
+        self.start_progress(known=False)  # cutting the frames cannot say how far it is
         self.cancel_button.show()
         self._set_status("Exporting {name}…", name=job.base_name)
         self.worker.start()
