@@ -32,9 +32,10 @@ from PySide6.QtWidgets import (
 from can_toolbox.canlog.refs import SignalRef
 from can_toolbox.canlog.workspace import LAYOUT_ONE_LANE, LAYOUT_SEPARATE, YRange
 from can_toolbox.ui import theme as app_theme
+from can_toolbox.ui.drop_preview import DropPreview, name_list
 from can_toolbox.ui.graphics import MESSAGE_MIME, messages_from_mime, refs_from_mime, refs_to_mime
 from can_toolbox.ui.logview.dialogs import YRangeDialog
-from can_toolbox.ui.logview.signal_set import Entry, Group, SignalSet
+from can_toolbox.ui.logview.signal_set import MAX_SIGNALS, Entry, Group, SignalSet
 from can_toolbox.ui.settings_dialog import stat_digits
 from can_toolbox.ui.widgets import TextBinder
 
@@ -130,6 +131,17 @@ def series_tooltip(series, tr) -> str:
         return series.label
     others = ", ".join(f"CAN {channel}" for channel in series.other_channels)
     return series.label + "\n" + tr("Also on {channels}: assign its DBC to one channel to choose.", channels=others)
+
+
+def draw_limit_lines(signals: SignalSet, added: int, tr) -> list[str]:
+    """For a drop preview: what of ``added`` new signals would be listed without being drawn."""
+    if added and signals.plot_mode:
+        return [tr("Only the signals selected in the list are drawn")]
+    extra = added - signals.room()
+    if extra <= 0:
+        return []
+    return [tr("A Graphics tab draws at most {count} signals; {extra} will be listed, not drawn",
+               count=MAX_SIGNALS, extra=extra)]
 
 
 class SignalTreeModel(QAbstractItemModel):
@@ -338,6 +350,30 @@ class SignalTreeModel(QAbstractItemModel):
             self.endResetModel()
         return True
 
+    @staticmethod
+    def _message_refs(drop) -> list[SignalRef]:
+        return [SignalRef(drop.channel, drop.key, drop.message, name).follow() for name in drop.signals]
+
+    def describe_drop(self, data) -> list[str]:
+        """What :meth:`dropMimeData` will do with signals or messages dragged in from outside the list."""
+        tr = self.translate
+        lines = []
+        planned: set = set()
+        for drop in messages_from_mime(data):
+            fresh = [ref for ref in self._message_refs(drop)
+                     if ref not in planned and self.signals.entry_for(ref) is None]
+            planned.update(fresh)
+            lines.append(tr("Add {count} signals of {message} as a group", count=len(fresh), message=drop.message)
+                         if fresh else tr("All signals of {message} are already in the list.", message=drop.message))
+        refs = [ref for ref in dict.fromkeys(refs_from_mime(data)) if ref not in planned]
+        new = [ref.signal for ref in refs if self.signals.entry_for(ref) is None]
+        known = [ref.signal for ref in refs if self.signals.entry_for(ref) is not None]
+        if new:
+            lines.append(tr("Add to the signal list: {names}", names=name_list(new, tr)))
+        if known:
+            lines.append(tr("Move in the list: {names}", names=name_list(known, tr)))
+        return lines + draw_limit_lines(self.signals, len(planned) + len(new), tr)
+
     def dropMimeData(self, data, action, row, _column, parent) -> bool:
         if data.hasFormat(GROUP_MIME):
             return self._drop_groups(data, row, parent)
@@ -347,8 +383,7 @@ class SignalTreeModel(QAbstractItemModel):
             self.beginResetModel()
             try:
                 for drop in drops:
-                    self.signals.add_message(
-                        drop.message, [SignalRef(drop.channel, drop.key, drop.message, name).follow() for name in drop.signals])
+                    self.signals.add_message(drop.message, self._message_refs(drop))
             finally:
                 self.endResetModel()
         if not refs:
@@ -445,6 +480,7 @@ class SignalPanel(QWidget):
         self._restore_header()
         self._apply_measure_columns()
         self.view.viewport().installEventFilter(self)
+        self._drop_overlay = DropPreview(self.view)
 
     # -- state ---------------------------------------------------------------------
 
@@ -677,6 +713,10 @@ class SignalPanel(QWidget):
         if watched is self.view.viewport() and event.type() in (QEvent.Type.Resize, QEvent.Type.Show):
             self._widest.clear()
             self._fit_columns()
+        # A move within the list shows where it lands; what comes from outside is also said in words.
+        if watched is self.view.viewport() and event.type() == QEvent.Type.DragEnter \
+                and event.source() is not self.view and (lines := self.model.describe_drop(event.mimeData())):
+            self._drop_overlay.show_lines(lines)
         if watched is self.view and event.type() == QEvent.Type.KeyPress \
                 and event.matches(QKeySequence.StandardKey.Copy):
             self.copy_names()

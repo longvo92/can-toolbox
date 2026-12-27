@@ -499,6 +499,22 @@ QLabel#hintLabel {
     color: $muted;
     font-size: 9pt;
 }
+/* What releasing a drag would do: framed in the accent, or the error colour when it would do nothing. */
+QFrame#dropPreview {
+    background: transparent;
+    border: 2px dashed $accent;
+    border-radius: 6px;
+}
+QFrame#dropPreview[rejected="true"] {
+    border-color: $error;
+}
+QLabel#dropPreviewText {
+    color: $text;
+    background: $surface;
+    border: 1px solid $border;
+    border-radius: 6px;
+    padding: 8px 12px;
+}
 QLabel#errorLabel {
     color: $error;
 }

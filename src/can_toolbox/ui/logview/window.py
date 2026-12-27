@@ -33,6 +33,7 @@ from can_toolbox.canlog.bitrate import Bitrate, resolve_bitrates
 from can_toolbox.canlog.events import MAX_PINS, EventKey
 from can_toolbox.canlog.markers import MarkerSet
 from can_toolbox.canlog.workspace import TraceDisplay
+from can_toolbox.ui.drop_preview import DropPreview, name_list
 from can_toolbox.ui.logview.command_palette import (
     CommandPalette,
     MenuBarSearch,
@@ -47,12 +48,12 @@ from can_toolbox.ui.logview.dbc_set import DbcSet
 from can_toolbox.ui.logview.detail_panel import DetailPanel
 from can_toolbox.ui.logview.dialogs import (
     LOG_FILTER,
-    LOG_SUFFIXES,
     SETTINGS_PREFIX,
     GoToTimeDialog,
     MissingFilesDialog,
 )
 from can_toolbox.ui.logview.dock_chrome import PanelChrome
+from can_toolbox.ui.logview.drop_plan import BUSY, FileDrop, describe_files, local_paths, plan_files, rejected_text
 from can_toolbox.ui.logview.export_dialog import ExportDialog
 from can_toolbox.ui.logview.graph_pages import SPLIT_SIZES, GraphPage, GraphPages, SignalListSpace
 from can_toolbox.ui.logview.guidance import Facts, Measured, Read, Signals, channel_list, guidance
@@ -77,7 +78,7 @@ from can_toolbox.ui.logview.panels import (
 from can_toolbox.ui.logview.pins import PinnedPanel
 from can_toolbox.ui.logview.recent import RecentFiles
 from can_toolbox.ui.logview.sample_control import SampleController
-from can_toolbox.ui.logview.signal_panel import SignalPanel, build_y_range_menu
+from can_toolbox.ui.logview.signal_panel import SignalPanel, build_y_range_menu, draw_limit_lines
 from can_toolbox.ui.logview.signal_set import MAX_SIGNALS, SignalSet
 from can_toolbox.ui.logview.sort_control import TraceSortController
 from can_toolbox.ui.logview.source_control import SourceController
@@ -201,6 +202,8 @@ class LogViewerWindow(QMainWindow):
         self.resize(initial_size((self.screen() or QApplication.primaryScreen()).availableGeometry().size()))
         self.setMinimumSize(*MINIMUM_SIZE)
         self.setAcceptDrops(True)
+        self._drop_overlay = DropPreview(self)
+        self._takes_files = False  # whether the files dragged over the window would do anything
         self._build_actions()
         self._build_widgets()
         self._build_docks()
@@ -457,6 +460,7 @@ class LogViewerWindow(QMainWindow):
         graph.range_changed.connect(page.panel.set_range)
         graph.signal_dropped.connect(self._plot_refs)
         graph.messages_dropped.connect(self._plot_messages)
+        graph.drop_preview = self._describe_signal_drop
         graph.cursor_moved.connect(self._cursor_moved)
         graph.cursors_changed.connect(self._update_signal_values)
         graph.cursor_mode_changed.connect(lambda mode, shown=graph: self._cursor_mode_changed(shown, mode))
@@ -1135,6 +1139,9 @@ class LogViewerWindow(QMainWindow):
         self.dbc_lookup.plot_requested.connect(self.plot_signal)
         self.dbc_lookup.add_requested.connect(lambda: self._add_dbc_dialog(0))
         self.dbc_lookup.files_dropped.connect(self.add_dbcs)
+        self.dbc_lookup.describe_drop = lambda files, others: self.dbc_panel.describe_drop(0, files, others, [])
+        for panel in (self.dbc_panel, self.dbc_lookup):
+            panel.files_refused.connect(self._report_not_dbc)
         self.lookup_window.visibility_changed.connect(lambda shown: shown and self.dbc_lookup.activate())
         self.signal_browser.add_selected.connect(self._plot_selected)
         # Ticking the panel also brings it to the front, as the search buttons do.
@@ -3311,23 +3318,27 @@ class LogViewerWindow(QMainWindow):
         self._set_status(message, count=MAX_SIGNALS)
         page.graph.show_notice(message, count=MAX_SIGNALS)
 
-    def plot_signal(self, ref, quiet: bool = False) -> None:
-        """Add ``ref`` to the signal list, in the group the panel has selected."""
+    def _plot_state(self, ref) -> str:
+        """What plotting ``ref`` would do: "no_log", "drawn" or "hidden" (listed already), "missing" or "add"."""
         if self.view is None:
-            return
+            return "no_log"
         entry = self.signals.entry_for(ref)
         if entry is not None:
-            if quiet:
-                return
-            if entry in self.signals.visible_entries():
-                self._set_status("{signal} is already in the list.", signal=ref.signal)
-            else:
-                self._set_status("{signal} is listed but not drawn: tick or select it in the signal list "
-                                 "(at most {count} per tab).", signal=ref.signal, count=MAX_SIGNALS)
-            return
-        if not self._in_log(ref):
+            return "drawn" if entry in self.signals.visible_entries() else "hidden"
+        return "add" if self._in_log(ref) else "missing"
+
+    def plot_signal(self, ref, quiet: bool = False) -> None:
+        """Add ``ref`` to the signal list, in the group the panel has selected."""
+        state = self._plot_state(ref)
+        if state != "add":
             if not quiet:
-                self._set_status("Cannot plot {signal}: not in this log", signal=ref.signal)
+                if state == "drawn":
+                    self._set_status("{signal} is already in the list.", signal=ref.signal)
+                elif state == "hidden":
+                    self._set_status("{signal} is listed but not drawn: tick or select it in the signal list "
+                                     "(at most {count} per tab).", signal=ref.signal, count=MAX_SIGNALS)
+                elif state == "missing":
+                    self._set_status("Cannot plot {signal}: not in this log", signal=ref.signal)
             return
         # The row shows at once; its lane follows when the worker has decoded it.
         self.signals.add(ref, self.signal_panel.current_group())
@@ -3337,18 +3348,24 @@ class LogViewerWindow(QMainWindow):
             for ref in refs:
                 self.plot_signal(ref)
 
-    def _plot_messages(self, drops) -> None:
-        """Messages dragged from the trace: each one's signals go into a group named after it."""
+    def _message_refs(self, drop) -> list:
+        """The signals of a dragged message that the log on screen has."""
         from can_toolbox.canlog.refs import SignalRef
 
+        refs = [SignalRef(drop.channel, drop.key, drop.message, name).follow() for name in drop.signals]
+        return [ref for ref in refs if self._in_log(ref)]
+
+    def _plot_messages(self, drops) -> None:
+        """Messages dragged from the trace: each one's signals go into a group named after it."""
         if self.view is None:
             return
         with self.signals.batch():
             for drop in drops:
-                refs = [SignalRef(drop.channel, drop.key, drop.message, name).follow() for name in drop.signals]
-                wanted = [ref for ref in refs if self._in_log(ref)]
+                wanted = self._message_refs(drop)
                 _group, added = self.signals.add_message(drop.message, wanted)
-                if not added:
+                if not wanted:
+                    self._set_status("Cannot plot {message}: not in this log", message=drop.message)
+                elif not added:
                     self._set_status("All signals of {message} are already in the list.", message=drop.message)
                 elif all(entry.visible for entry in added):  # otherwise the status says how many can be drawn
                     self._set_status("Added {count} signals of {message}.", count=len(added), message=drop.message)
@@ -3459,39 +3476,118 @@ class LogViewerWindow(QMainWindow):
 
     # -- drag & drop ---------------------------------------------------------------
 
+    def _file_drop(self, paths) -> FileDrop:
+        """What dropping ``paths`` would do now; the preview and the drop both read it."""
+        drop = plan_files(paths, online=self.is_online(), busy=self.is_busy(),
+                          assigned=[path for path, _channel in self.dbc_assignments])
+        if drop.logs and self.sample_control.would_leave(drop.logs) and self.sample_control.leave_blocked():
+            drop = drop.refuse_logs(BUSY)
+        return drop
+
+    def _preview_files(self, paths) -> bool:
+        """Show over the window what dropping ``paths`` would do; ``False`` when it would do nothing."""
+        drop = self._file_drop(paths)
+        added = (*drop.logs, drop.folder) if drop.folder else drop.logs
+        lines = describe_files(
+            drop, self._tr, is_open=lambda path: self.logs.find(path) is not None,
+            others_open=bool(len(self.logs)) or self.source_control.reads.running is not None,
+            leaves_sample=self.sample_control.would_leave(added))
+        self._drop_overlay.show_lines(lines, not drop.accepted)
+        return drop.accepted
+
     def dragEnterEvent(self, event) -> None:
-        urls = event.mimeData().urls() if event.mimeData().hasUrls() else []
-        paths = [Path(url.toLocalFile()) for url in urls if url.isLocalFile()]
-        if any(path.is_dir() or path.suffix.lower() in LOG_SUFFIXES + (".dbc",)
-               or path.name.endswith(".cantoolbox.json") for path in paths):
+        paths = local_paths(event.mimeData())
+        if not paths:
+            event.ignore()
+            return
+        self._takes_files = self._preview_files(paths)
+        # Accepted even when nothing would be taken: only then do the moves come here to be refused.
+        event.acceptProposedAction()
+
+    def dragMoveEvent(self, event) -> None:
+        if local_paths(event.mimeData()) and self._takes_files:
             event.acceptProposedAction()
         else:
             event.ignore()
 
     def dropEvent(self, event) -> None:
-        paths = [Path(url.toLocalFile()) for url in event.mimeData().urls() if url.isLocalFile()]
-        workspaces = [path for path in paths if path.name.endswith(".cantoolbox.json")]
-        if workspaces:
-            self.open_workspace(workspaces[0])
-            event.acceptProposedAction()
+        self._drop_overlay.clear()
+        paths = local_paths(event.mimeData())
+        if not paths:
+            event.ignore()
             return
-        dbcs = [str(path) for path in paths if path.suffix.lower() == ".dbc"]
-        logs = [str(path) for path in paths if path.suffix.lower() in LOG_SUFFIXES]
-        folders = [str(path) for path in paths if path.is_dir()]
-        if dbcs:
-            known = {path for path, _ in self.dbc_assignments}
-            self.dbcs.add([path for path in dbcs if path not in known], 0)
-        if logs:
-            self.open_logs(logs)
-        elif dbcs:
-            self.apply_databases()
-        if folders:
-            event.acceptProposedAction()
-            # The dialog asks about subfolders and counts the logs; it opens once the drop has ended, so
-            # the program that dragged the folder is not held up by a modal dialog.
-            QTimer.singleShot(0, lambda folder=folders[0]: self.source_control.choose_added_folder(folder))
+        drop = self._file_drop(paths)
+        if not drop.accepted:
+            self._report_rejected(drop.rejected)
+            event.ignore()
             return
         event.acceptProposedAction()
+        if drop.workspace:
+            self.open_workspace(Path(drop.workspace))
+        else:
+            # A sample session is closed before the DBC files are added, so they are not assigned to it.
+            if drop.logs and not self.sample_control.leave_for(drop.logs):
+                return
+            if drop.dbcs:
+                self.dbcs.add(drop.dbcs, 0)
+            if drop.logs:
+                self.open_logs(drop.logs)
+            elif drop.dbcs or drop.reread:
+                self.apply_databases()
+            if drop.folder:
+                # The dialog asks about subfolders and counts the logs; it opens once the drop has ended, so
+                # the program that dragged the folder is not held up by a modal dialog.
+                QTimer.singleShot(0, lambda folder=drop.folder: self.source_control.choose_added_folder(folder))
+        self._report_rejected(drop.rejected)
+
+    def _report_rejected(self, rejected) -> None:
+        """Keep what a drop left out in the status bar and, past the next status, in Log Info."""
+        if not rejected:
+            return
+        files = "; ".join(rejected_text(rejected, self._tr))
+        self._add_session_note("[!] " + self._tr("Dropped but not added. {files}", files=files))
+        self._set_status("Dropped but not added. {files}", files=files)
+
+    def _report_not_dbc(self, names) -> None:
+        """Files dropped with DBC files on a place that only takes DBC files."""
+        self._report_rejected([(name, "only DBC files here") for name in names])
+
+    def _describe_signal_drop(self, mime) -> tuple[list[str], bool]:
+        """The preview of signals and messages dragged onto the graph, and whether the drop would add any."""
+        from can_toolbox.ui.graphics import messages_from_mime, refs_from_mime
+
+        tr = self._tr
+        if self.view is None:
+            return [tr("Open a log first.")], False
+        lines = []
+        planned: set = set()  # messages are added first: their signals are listed when the single ones follow
+        for drop in messages_from_mime(mime):
+            wanted = self._message_refs(drop)
+            fresh = [ref for ref in wanted if ref not in planned and self.signals.entry_for(ref) is None]
+            planned.update(fresh)
+            if fresh:
+                lines.append(tr("Add {count} signals of {message} as a group", count=len(fresh), message=drop.message))
+            elif wanted:
+                lines.append(tr("All signals of {message} are already in the list.", message=drop.message))
+            else:
+                lines.append(tr("Cannot plot {message}: not in this log", message=drop.message))
+        states: dict[str, list[str]] = {}
+        for ref in dict.fromkeys(refs_from_mime(mime)):
+            if ref not in planned:
+                states.setdefault(self._plot_state(ref), []).append(ref.signal)
+        single = states.get("add", [])
+        if single:
+            group = self.signal_panel.current_group()
+            names = name_list(single, tr)
+            lines.append(tr("Plot in this Graphics tab: {names}", names=names) if group is None
+                         else tr("Plot in group {group}: {names}", group=group.name, names=names))
+        total = len(planned) + len(single)
+        lines += draw_limit_lines(self.signals, total, tr)
+        for state, key in (("drawn", "Already in the list: {names}"), ("hidden", "Listed but not drawn: {names}"),
+                           ("missing", "Not in this log: {names}")):
+            if state in states:
+                lines.append(tr(key, names=name_list(states[state], tr)))
+        return lines, bool(total)
 
     # -- shutdown ------------------------------------------------------------------
 

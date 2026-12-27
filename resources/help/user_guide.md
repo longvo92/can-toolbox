@@ -55,8 +55,10 @@ The main window shows only the Trace and Graphics. **View** opens the others, ea
 - Several files can be opened or dropped at once. They are read one after another in the
   background; **Cancel** stops the queue. **File → Recent Logs** reopens the last eight, and
   **Reload** (F5) reads the log on screen again.
-- Logs add up rather than replace each other (see *Several logs at once*). A log loads every channel it
-  holds; narrow down with the trace's **Channel** filter.
+- A newly opened or dropped log becomes the only active one; the earlier ones stay in **Logs** (see *Several logs
+  at once*). A log loads every channel it holds; narrow down with the trace's **Channel** filter.
+- While you drag files, signals or messages, the place under the mouse says what releasing them does and what is
+  left out. Press Esc to cancel.
 - Each open log keeps its frames in memory, so close the logs you are done with.
 
 ### DBC Files

@@ -52,8 +52,10 @@ Cửa sổ chính chỉ hiện Trace và Graphics. **Hiển thị** mở các pa
 
 - Có thể mở hoặc kéo thả nhiều file một lần. Các file được đọc lần lượt ở luồng nền; **Hủy** dừng
   cả hàng đợi. **File → Log gần đây** mở lại tám log gần nhất, **Tải lại** (F5) đọc lại log đang hiện.
-- Log mở thêm chứ không thay thế nhau (xem *Nhiều log cùng lúc*). Log nạp mọi channel nó có; muốn thu hẹp,
-  dùng bộ lọc **Channel** của trace.
+- Log mới mở hoặc mới thả vào trở thành log duy nhất đang bật; các log trước vẫn nằm trong **Danh sách log**
+  (xem *Nhiều log cùng lúc*). Log nạp mọi channel nó có; muốn thu hẹp, dùng bộ lọc **Channel** của trace.
+- Khi đang kéo file, signal hoặc message, chỗ dưới con trỏ ghi rõ thả ra sẽ làm gì và phần nào bị bỏ qua. Nhấn
+  Esc để hủy.
 - Mỗi log đang mở giữ toàn bộ frame trong RAM, nên hãy đóng bớt log không dùng.
 
 ### File DBC

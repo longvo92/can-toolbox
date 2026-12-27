@@ -817,6 +817,41 @@ SHELL_VI = {
     "in use": "đang được dùng",
     "CAN {number}: the serial number is digits only.": "CAN {number}: số serial chỉ gồm chữ số.",
     "The stored hardware configuration cannot be used ({reason}); OK replaces it.": "Không dùng được cấu hình phần cứng đã lưu ({reason}); OK sẽ thay thế nó.",
+    # Drag and drop: what releasing would do, and what was left out.
+    "Open a log first.": "Hãy mở log trước.",
+    "not a log, DBC, folder or workspace": "không phải log, DBC, thư mục hay workspace",
+    "stop the measurement first": "hãy dừng measurement trước",
+    "wait for the running task to finish": "chờ tác vụ đang chạy kết thúc",
+    "a workspace opens alone": "workspace chỉ mở một mình",
+    "one folder at a time": "mỗi lần một thư mục",
+    "only DBC files here": "chỗ này chỉ nhận file DBC",
+    "Not added, {reason}": "Không thêm, {reason}",
+    "Dropped but not added. {files}": "Đã thả nhưng không thêm. {files}",
+    "The sample data is closed first": "Dữ liệu mẫu được đóng trước",
+    "Open workspace {name}: it replaces what is on screen": "Mở workspace {name}: thay thế những gì đang hiển thị",
+    "Open log: {names}": "Mở log: {names}",
+    "Then only {name} is active; other logs are switched off, not closed":
+        "Sau đó chỉ {name} hoạt động; các log khác bị tắt, không bị đóng",
+    "Read again: {names}": "Đọc lại: {names}",
+    "Assign to All channels: {names}": "Gán vào Mọi channel: {names}",
+    "Already assigned, DBC files are read again: {names}": "Đã gán rồi, các file DBC được đọc lại: {names}",
+    "Add logs from folder {name}: confirm them in the next dialog":
+        "Thêm log từ thư mục {name}: xác nhận ở hộp thoại tiếp theo",
+    "Drop on All channels or a channel.": "Thả vào Mọi channel hoặc một channel.",
+    "Assign to {channel}: {names}": "Gán vào {channel}: {names}",
+    "Move to {channel}: {names}": "Chuyển sang {channel}: {names}",
+    "Already on {channel}: {names}": "Đã có trên {channel}: {names}",
+    "Add {count} signals of {message} as a group": "Thêm {count} signal của {message} thành một nhóm",
+    "Plot in this Graphics tab: {names}": "Vẽ trong tab đồ thị này: {names}",
+    "Plot in group {group}: {names}": "Vẽ trong nhóm {group}: {names}",
+    "Add to the signal list: {names}": "Thêm vào danh sách signal: {names}",
+    "Move in the list: {names}": "Chuyển chỗ trong danh sách: {names}",
+    "Already in the list: {names}": "Đã có trong danh sách: {names}",
+    "Listed but not drawn: {names}": "Có trong danh sách nhưng chưa vẽ: {names}",
+    "Only the signals selected in the list are drawn": "Chỉ vẽ các signal đang chọn trong danh sách",
+    "A Graphics tab draws at most {count} signals; {extra} will be listed, not drawn":
+        "Một tab đồ thị vẽ tối đa {count} signal; {extra} signal chỉ được liệt kê, không vẽ",
+    "Cannot plot {message}: not in this log": "Không vẽ được {message}: không có trong log này",
 }
 
 VI = {**COMPARE_VI, **SHELL_VI}

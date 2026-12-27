@@ -102,22 +102,29 @@ class SampleController:
     def leave_for(self, paths) -> bool:
         """``paths`` are about to be opened: empty a sample session first when they are not its own files.
         ``False`` when the session stays, so nothing may be opened."""
+        return not self.would_leave(paths) or self.leave()
+
+    def would_leave(self, paths) -> bool:
+        """Whether opening ``paths`` closes the sample session first."""
         window = self.window
         pending = window.workspace_control.pending
         expected = [source.path for source in pending.sources] if pending is not None else []
         others = [path for path in paths
                   if path and not self.is_sample(path) and window.source_control.reads.located_by(path) is None
                   and not any(same_path(path, known) for known in expected)]
-        if not others or not self.active():
-            return True
-        return self.leave()
+        return bool(others) and self.active()
+
+    def leave_blocked(self) -> bool:
+        """A task that cannot be cancelled runs: the session cannot be emptied."""
+        control = self.window.source_control
+        loading = control.reads.running is not None or control.building
+        return self.window.is_busy() and not loading
 
     def leave(self) -> bool:
         """Back to an empty session. DBC files the user added and the export definitions stay."""
         window = self.window
         control = window.source_control
-        loading = control.reads.running is not None or control.building
-        if window.is_busy() and not loading:
+        if self.leave_blocked():
             window._set_status("Wait for the running task to finish.")
             return False
         if not window.workspace_control.confirm_discard():

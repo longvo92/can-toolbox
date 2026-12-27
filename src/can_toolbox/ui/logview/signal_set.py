@@ -172,13 +172,13 @@ class SignalSet(QObject):
     def __len__(self) -> int:
         return len(self.entries())
 
-    def _room(self) -> int:
+    def room(self) -> int:
         """How many more signals can be ticked."""
         return max(MAX_SIGNALS - sum(entry.visible for entry in self.entries()), 0)
 
     def is_full(self) -> bool:
         """Whether :data:`MAX_SIGNALS` signals are ticked: another is listed unticked."""
-        return not self._room()
+        return not self.room()
 
     # -- editing -------------------------------------------------------------------
 
@@ -219,7 +219,7 @@ class SignalSet(QObject):
         if group is None:
             group = Group(name)
             self.groups.append(group)
-        room = len(fresh) if self.plot_mode else self._room()
+        room = len(fresh) if self.plot_mode else self.room()
         added = []
         for index, ref in enumerate(fresh):
             entry = Entry(ref, self._free_color(), index < room)
@@ -266,7 +266,7 @@ class SignalSet(QObject):
             # A partly ticked box only ever asks for "all": with no room left, the click unticks the group.
             visible = False
         wanted = [entry for entry in group.entries if entry.visible != visible]
-        room = self._room() if visible else len(wanted)
+        room = self.room() if visible else len(wanted)
         for entry in wanted[:room]:
             entry.visible = visible
         if wanted[:room]:

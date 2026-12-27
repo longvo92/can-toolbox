@@ -22,9 +22,15 @@ for the procedure.
 - Tooltips show the current keyboard shortcut.
 - A float button on every docked panel and **Dock** in the floating window; **Ctrl+Shift+D** does the same from the
   keyboard.
+- While you drag files, signals or messages, the target says what releasing them will do: which logs open and which
+  stays active, the channel a DBC goes to, what is plotted, and why something is left out. Files left out of a drop are
+  also listed in Log Info.
+- Signals and messages can be dropped on the empty graph.
 
 ### Changed
 
+- A drag that would do nothing (signals already listed, a DBC already on that channel, a log during a measurement) is
+  refused under the mouse.
 - **Log Info no longer pops up after a load.** The status bar shows the active logs, channels and frame count (click it
   to open Logs), and **Warnings: N** opens Log Info when something was skipped or failed.
 - The empty graph says what to do next for what is actually there (reading, DBC loading, DBC problem, no matching

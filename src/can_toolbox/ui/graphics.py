@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 
@@ -31,6 +31,7 @@ from PySide6.QtWidgets import (
 from can_toolbox.canlog.refs import SignalRef
 from can_toolbox.canlog.workspace import YRange
 from can_toolbox.ui import theme as app_theme
+from can_toolbox.ui.drop_preview import DropPreview
 from can_toolbox.ui.graph_axis import SignalAxis
 from can_toolbox.ui.graph_markers import (
     GRAB_DISTANCE_PX,
@@ -83,6 +84,8 @@ SCROLL_UNITS_PER_S = 1000
 FALLBACK_COLUMNS = 1000
 _BAR_EVENTS = (QEvent.Type.MouseButtonPress, QEvent.Type.MouseButtonRelease,
                QEvent.Type.MouseButtonDblClick, QEvent.Type.MouseMove)
+_DRAG_HANDLERS = {QEvent.Type.DragEnter: "dragEnterEvent", QEvent.Type.DragMove: "dragMoveEvent",
+                  QEvent.Type.Drop: "dropEvent"}
 # A missed-sample hold is dashed once it is this wide on screen; narrower, no dash
 # would show, and Qt spends seconds dashing thousands of sub-pixel stretches.
 MIN_DASH_PX = 6
@@ -302,15 +305,21 @@ def _axes_height(plot) -> float:
     return height
 
 
+def _has_signals(mime) -> bool:
+    return mime.hasFormat(SIGNAL_MIME) or mime.hasFormat(MESSAGE_MIME)
+
+
 class _DropArea(pg.GraphicsLayoutWidget):
     dropped = Signal(list)
     messages_dropped = Signal(list)
     left = Signal()
     resized = Signal()
 
-    def __init__(self) -> None:
+    def __init__(self, preview: Callable[[QMimeData], bool]) -> None:
         super().__init__()
         self.setAcceptDrops(True)
+        self._preview = preview  # shows what dropping a payload would do; True when it would add something
+        self._takes = False
 
     def leaveEvent(self, event) -> None:
         super().leaveEvent(event)
@@ -321,13 +330,21 @@ class _DropArea(pg.GraphicsLayoutWidget):
         self.resized.emit()
 
     def dragEnterEvent(self, event) -> None:
-        if event.mimeData().hasFormat(SIGNAL_MIME) or event.mimeData().hasFormat(MESSAGE_MIME):
+        if not _has_signals(event.mimeData()):
+            event.ignore()
+            return
+        self._takes = self._preview(event.mimeData())
+        # Accepted even when nothing would be added: only then do the moves come here to be refused.
+        event.acceptProposedAction()
+
+    def dragMoveEvent(self, event) -> None:
+        if _has_signals(event.mimeData()) and self._takes:
             event.acceptProposedAction()
         else:
             event.ignore()
 
-    def dragMoveEvent(self, event) -> None:
-        self.dragEnterEvent(event)
+    def dragLeaveEvent(self, event) -> None:
+        event.accept()  # the preview clears itself; the view's own handler expects a drag it has seen
 
     def dropEvent(self, event) -> None:
         refs = refs_from_mime(event.mimeData())
@@ -482,7 +499,9 @@ class GraphPanel(QWidget):
         self._bar = self._make_bar()
         self._grab: int | None = None   # the marker the mouse holds on the strip
 
-        self.canvas = _DropArea()
+        # What dropping dragged signals would do: (lines, whether anything is added). Set by the window.
+        self.drop_preview: Callable[[QMimeData], tuple[list[str], bool]] | None = None
+        self.canvas = _DropArea(self._preview_drop)
         self.canvas.setBackground(self._theme.plot_bg)
         self.canvas.dropped.connect(self.signal_dropped)
         self.canvas.messages_dropped.connect(self.messages_dropped)
@@ -560,6 +579,10 @@ class GraphPanel(QWidget):
         layout.addWidget(self.empty_area, 1)
         layout.addWidget(self.canvas, 1)
         layout.addWidget(self.time_scrollbar)
+        # Signals can be dropped on the empty graph as on the lanes.
+        self.empty_area.setAcceptDrops(True)
+        self.empty_area.installEventFilter(self)
+        self._drop_overlay = DropPreview(self)
 
         self._update_language()
         self._show_canvas()
@@ -1563,8 +1586,20 @@ class GraphPanel(QWidget):
     def _make_bar(self) -> MarkerBar:
         return MarkerBar(AXIS_MIN_WIDTH, *self._marker_colors())
 
+    def _preview_drop(self, mime) -> bool:
+        if self.drop_preview is None:
+            return True
+        lines, takes = self.drop_preview(mime)
+        self._drop_overlay.show_lines(lines, not takes)
+        return takes
+
     def eventFilter(self, watched, event) -> bool:
-        """The mouse on the marker strip: its clicks and drags are read here, before the scene sees them."""
+        """The mouse on the marker strip: its clicks and drags are read here, before the scene sees them.
+        Signals dragged over the empty graph are handled as on the lanes."""
+        kind = event.type()
+        if kind in _DRAG_HANDLERS and watched is self.empty_area and _has_signals(event.mimeData()):
+            getattr(self.canvas, _DRAG_HANDLERS[kind])(event)
+            return True
         if watched is self.canvas.viewport() and self._order and self._bar_mouse(event):
             return True
         return super().eventFilter(watched, event)

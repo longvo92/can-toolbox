@@ -18,7 +18,9 @@ from PySide6.QtWidgets import (
 )
 
 from can_toolbox.ui import theme as app_theme
-from can_toolbox.ui.logview.dbc_set import MAX_CHANNEL_CHOICES, DbcSet
+from can_toolbox.ui.drop_preview import DropPreview, name_list
+from can_toolbox.ui.logview.dbc_set import MAX_CHANNEL_CHOICES, DbcSet, same_path
+from can_toolbox.ui.logview.drop_plan import local_paths
 from can_toolbox.ui.logview.log_set import LogSet
 from can_toolbox.ui.widgets import TextBinder
 
@@ -32,12 +34,26 @@ def kind_of(item) -> str | None:
     return None if item is None else item.data(0, _KIND)
 
 
+def split_dbc_urls(mime) -> tuple[list[str], list[str]]:
+    """The .dbc files of a drag from outside, and the names of the other files in it."""
+    paths = local_paths(mime)
+    return ([str(path) for path in paths if path.suffix.lower() == ".dbc"],
+            [path.name for path in paths if path.suffix.lower() != ".dbc"])
+
+
 class _DbcTree(QTreeWidget):
     """The tree; a DBC dragged onto a channel node asks for the assignment instead of moving the item."""
 
     dropped = Signal(list, int)  # (path, channel) items, destination channel
     files_dropped = Signal(list, int)  # .dbc files dragged in from outside, destination channel
+    files_refused = Signal(list)  # the names of the other files dropped with them
     delete_pressed = Signal()
+
+    def __init__(self) -> None:
+        super().__init__()
+        # What dropping on a channel would do: (channel, files, other names, items) -> (lines, anything changes).
+        self.describe: Callable[[int | None, list, list, list], tuple[list[str], bool]] | None = None
+        self._drop_overlay = DropPreview(self)
 
     def channel_at(self, point) -> int | None:
         """The channel of the node at ``point``, or of the DBC file there; None elsewhere."""
@@ -49,39 +65,46 @@ class _DbcTree(QTreeWidget):
     def selected_dbcs(self) -> list[tuple[str, int]]:
         return [tuple(item.data(0, _DATA)) for item in self.selectedItems() if kind_of(item) == DBC]
 
-    @staticmethod
-    def _dbc_urls(event) -> list[str]:
-        mime = event.mimeData()
-        urls = mime.urls() if mime.hasUrls() else []
-        return [str(Path(url.toLocalFile())) for url in urls
-                if url.isLocalFile() and url.toLocalFile().lower().endswith(".dbc")]
-
     def dragEnterEvent(self, event) -> None:
-        if event.source() is self or self._dbc_urls(event):
+        if event.source() is self or split_dbc_urls(event.mimeData())[0]:
             event.acceptProposedAction()
         else:
             event.ignore()
 
+    def _dragged(self, event) -> tuple[list, list[str], list[str]]:
+        """The assignments dragged within the tree, or the .dbc files and the other names from outside."""
+        if event.source() is self:
+            return self.selected_dbcs(), [], []
+        return [], *split_dbc_urls(event.mimeData())
+
     def dragMoveEvent(self, event) -> None:
         channel = self.channel_at(event.position().toPoint())
-        internal = event.source() is self and bool(self.selected_dbcs())
-        if channel is None or not (internal or self._dbc_urls(event)):
+        items, files, others = self._dragged(event)
+        if not (items or files):
             event.ignore()
             return
-        event.acceptProposedAction()
+        takes = channel is not None
+        if self.describe is not None:
+            lines, takes = self.describe(channel, files, others, items)
+            self._drop_overlay.show_lines(lines, not takes)
+        if takes:
+            event.acceptProposedAction()
+        else:
+            event.ignore()
 
     def dropEvent(self, event) -> None:
         channel = self.channel_at(event.position().toPoint())
-        internal = event.source() is self
-        items = self.selected_dbcs() if internal else []
-        files = [] if internal else self._dbc_urls(event)
+        items, files, others = self._dragged(event)
         event.ignore()  # the tree is rebuilt from the model, Qt must not move the item itself
+        self._drop_overlay.clear()
         if channel is None:
             return
         if items:
             self.dropped.emit(items, channel)
         elif files:
             self.files_dropped.emit(files, channel)
+            if others:
+                self.files_refused.emit(others)
 
     def keyPressEvent(self, event) -> None:
         if event.key() in (Qt.Key.Key_Delete, Qt.Key.Key_Backspace):
@@ -98,6 +121,7 @@ class DbcPanel(QWidget):
     remove_requested = Signal(list)
     assign_requested = Signal(list, int)  # (path, channel) items, destination channel
     files_dropped = Signal(list, int)  # .dbc files dragged in from outside, destination channel
+    files_refused = Signal(list)  # the names of the other files dropped with them
     locate_requested = Signal(object)
 
     def __init__(self, dbcs: DbcSet, logs: LogSet, binder: TextBinder, parent: QWidget | None = None) -> None:
@@ -133,6 +157,8 @@ class DbcPanel(QWidget):
         self.tree.delete_pressed.connect(self._remove_selected)
         self.tree.dropped.connect(self._drop_on)
         self.tree.files_dropped.connect(self.files_dropped)
+        self.tree.files_refused.connect(self.files_refused)
+        self.tree.describe = self.describe_drop
         self.tree.itemDoubleClicked.connect(self._double_clicked)
         self.tree.itemCollapsed.connect(self._remember_collapsed)
         self.tree.itemExpanded.connect(self._remember_collapsed)
@@ -243,6 +269,33 @@ class DbcPanel(QWidget):
         items = self.tree.selected_dbcs()
         if items and self._editable:
             self.remove_requested.emit(items)
+
+    def describe_drop(self, channel: int | None, files: list[str], others: list[str],
+                      items: list) -> tuple[list[str], bool]:
+        """What dropping on the node of ``channel`` would do, and whether it changes anything: ``files`` are .dbc
+        files from outside, ``others`` the names of files that are not, ``items`` assignments moved in the tree."""
+        tr = self._binder.tr
+        if channel is None:
+            return [tr("Drop on All channels or a channel.")], False
+        if items:
+            changed: list[str] = []
+            for item in items:
+                if self.dbcs.can_assign(item, channel) and not any(same_path(item[0], path) for path in changed):
+                    changed.append(item[0])
+            kept = [path for path, _channel in items if path not in changed]
+            key = "Move to {channel}: {names}"
+        else:
+            changed, kept = self.dbcs.split(files, channel)
+            key = "Assign to {channel}: {names}"
+        name = self.channel_name(channel)
+        lines = []
+        for paths, text in ((changed, key), (kept, "Already on {channel}: {names}")):
+            if paths:
+                lines.append(tr(text, channel=name, names=name_list([Path(path).name for path in paths], tr)))
+        if others:
+            reason = f"{tr('only DBC files here')}: {name_list(others, tr)}"
+            lines.append(tr("Not added, {reason}", reason=reason))
+        return lines, bool(changed)
 
     def _drop_on(self, items: list, channel: int) -> None:
         if not self._editable:
