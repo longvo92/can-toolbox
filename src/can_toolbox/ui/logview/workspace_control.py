@@ -243,6 +243,7 @@ class WorkspaceController:
         self.window.condition.clear()
         self.window.graph.restore_cursors(0.0, 0.0, False)
         self.window.marker_control.clear()
+        self.window.undo_control.forget()  # nothing of the workspace that was left comes back
         self.window.pins = []
         self.window.reference = None
         self.window.log_path = ""
@@ -455,6 +456,7 @@ class WorkspaceController:
         self.window._refresh_graph()
         self.window.graph.restore_cursors(*workspace.cursors, workspace.measure)
         self.window.marker_control.restore(workspace.markers)
+        self.window.undo_control.forget()  # the lists and markers were replaced: older removals are stale
         self.window._cursor_moved(workspace.cursors[0])
         if missing:
             self.window._set_status("Workspace opened; not found in this log: {signals}", signals=", ".join(missing))

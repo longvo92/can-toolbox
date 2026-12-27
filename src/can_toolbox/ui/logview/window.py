@@ -87,6 +87,7 @@ from can_toolbox.ui.logview.trace import COLUMNS, TraceModel
 from can_toolbox.ui.logview.trace_layout import MARKER_ROW
 from can_toolbox.ui.logview.trace_strip import TraceStrip
 from can_toolbox.ui.logview.trace_summary import TraceFacts, summarize
+from can_toolbox.ui.logview.undo_control import UndoController
 from can_toolbox.ui.logview.workspace_control import WorkspaceController
 from can_toolbox.ui.theme import icon as themed_icon
 from can_toolbox.ui.theme import manager as theme_manager
@@ -249,6 +250,7 @@ class LogViewerWindow(QMainWindow):
             lambda column, _old, width: width and self.pinned_panel.trace.setColumnWidth(column, width))
         self.detail_panel = DetailPanel(self._binder)
         self.marker_control = MarkerController(self)
+        self.undo_control = UndoController(self)
         self.logs_panel.notes = self.merge_entry_notes
         self.filters = FilterBar(self._binder, settings=self._settings)
         self._bind_shortcut_tips()
@@ -343,6 +345,10 @@ class LogViewerWindow(QMainWindow):
         self._cursor_group.addAction(self.cursors_action)
         self.go_to_time_action = self._action("Go to Time…", "Ctrl+G")
         self.default_all_y_action = self._action("Default All Y")
+        self.clear_filters_action = self._action("Clear Trace Filters")
+        self.reset_layout_action = self._action("Reset Panel Layout")
+        # A text field takes Ctrl+Z before this does, so typing is undone there and nothing comes back here.
+        self.undo_action = self._action("Undo Remove", "Ctrl+Z")
         self.statistics_action = self._action("Statistics", icon="statistics")
         self.info_action = self._action("Log Info", icon="info")
         self.signal_search_action = self._action("Signal search…", icon="search")
@@ -452,11 +458,12 @@ class LogViewerWindow(QMainWindow):
         # A selection change redraws the graph but must never rebuild the panel.
         page.signals.selection_changed.connect(lambda: self._signals_changed(page))
         page.signals.capped.connect(partial(self._signals_capped, page))
+        page.signals.deleted.connect(lambda removal: self.undo_control.signals_removed(page, removal))
         page.panel.add_requested.connect(self._open_signal_browser)
         graph.next_step_requested.connect(self._next_step)
         page.panel.focus_changed.connect(graph.set_focus_ref)
         graph.remove_requested.connect(self._remove_selected_signals)
-        graph.clear_requested.connect(page.signals.clear)
+        graph.clear_requested.connect(lambda: page.signals.delete(page.signals.root, page.signals.groups))
         graph.range_changed.connect(page.panel.set_range)
         graph.signal_dropped.connect(self._plot_refs)
         graph.messages_dropped.connect(self._plot_messages)
@@ -954,13 +961,18 @@ class LogViewerWindow(QMainWindow):
             self.view_menu.addAction(action)
         # No icon: a menu draws it in place of the tick the other panels show.
         self.signal_browser_action = self.browser_dock.toggleViewAction()
+        self.view_menu.addAction(self.reset_layout_action)
         self.view_menu.addSeparator()
         for action in (self.expand_all_action, self.collapse_all_action):
             self.view_menu.addAction(action)
         self.view_menu.addSeparator()
         self.view_menu.addAction(self.cursor_action)
         self.view_menu.addAction(self.cursors_action)
-        self.view_menu.addAction(self.default_all_y_action)
+        # What it acts on is in its name: these fit the plots, never the trace or the panels.
+        self.graphics_menu = self.view_menu.addMenu("")
+        self._binder.bind(self.graphics_menu.setTitle, "Graphics")
+        for action in (self.fit_x_action, self.fit_y_action, self.default_all_y_action):
+            self.graphics_menu.addAction(action)
         self.view_menu.addSeparator()
         self.find_menu = self.view_menu.addMenu("")
         self._binder.bind(self.find_menu.setTitle, "Find")
@@ -968,11 +980,14 @@ class LogViewerWindow(QMainWindow):
             self.find_menu.addAction(action)
         self.find_menu.addSeparator()
         self.find_menu.addAction(self.go_to_time_action)
+        self.find_menu.addAction(self.clear_filters_action)
         self.marker_menu = self.view_menu.addMenu("")
         self._binder.bind(self.marker_menu.setTitle, "Marker Actions")
         for action in (self.new_marker_action, self.add_marker_action, self.next_marker_action,
                        self.previous_marker_action):
             self.marker_menu.addAction(action)
+        self.view_menu.addSeparator()
+        self.view_menu.addAction(self.undo_action)
         # Options live in Settings. The trace's own menu keeps Display; the command search lists them all.
         self._build_display_menu()
         self._build_option_actions()
@@ -1159,6 +1174,10 @@ class LogViewerWindow(QMainWindow):
         for action in (self.cursor_action, self.cursors_action):
             action.toggled.connect(self._cursor_button_toggled)
         self.go_to_time_action.triggered.connect(self._choose_go_to_time)
+        self.clear_filters_action.triggered.connect(lambda: self.filters.clear_filters())
+        self.reset_layout_action.triggered.connect(lambda: self.reset_panel_layout())
+        self.undo_action.triggered.connect(lambda: self.undo_control.undo())
+        self.pages.page_removed.connect(self.undo_control.forget_page)
         self._wire_markers()
         self._wire_pins()
         self.statistics_action.triggered.connect(lambda: self.open_panel(self.statistics_dock))
@@ -1611,8 +1630,9 @@ class LogViewerWindow(QMainWindow):
         self.signal_panel.setEnabled(not working)
         self.info_action.setEnabled(not working)
         for action in (self.statistics_action, self.signal_search_action, self.go_to_time_action,
-                       self.default_all_y_action):
+                       self.default_all_y_action, self.clear_filters_action):
             action.setEnabled(loaded and not working)
+        self.undo_control.update_action()
         self.start_action.setEnabled(not busy)
         self.stop_action.setEnabled(online)
         self.add_dbc_action.setEnabled(not working)
@@ -3259,12 +3279,30 @@ class LogViewerWindow(QMainWindow):
                                          tuple(self.graph.cursor_time), self.graph.measuring, self.graph.x_range())
 
     def _remove_selected_signals(self) -> None:
-        entries = self.signal_panel.selected_entries()
-        groups = self.signal_panel.selected_groups()
-        if entries:
-            self.signals.remove(entries)
-        for group in groups:
-            self.signals.delete_group(group)
+        self.signals.delete(self.signal_panel.selected_entries(), self.signal_panel.selected_groups())
+
+    def reset_panel_layout(self) -> None:
+        """View → Reset Panel Layout: the panels and splitters as a new window has them. Only the layout: logs,
+        DBCs, tabs, signals, markers and column widths stay."""
+        floating_area = dict.fromkeys((self.logs_dock, self.dbc_dock, self.browser_dock),
+                                      Qt.DockWidgetArea.LeftDockWidgetArea)
+        for dock in self.panel_docks:
+            dock.hide()
+            dock.setFloating(False)  # addDockWidget also takes it out of a tab group
+            self.addDockWidget(floating_area.get(dock, Qt.DockWidgetArea.RightDockWidgetArea), dock)
+            dock.setFloating(True)
+            dock.resize(*PANEL_SIZES[dock.objectName()])
+            dock.setProperty("placed", False)  # opens in the middle of the window again
+        self.trace_dock.setFloating(False)
+        self.addDockWidget(Qt.DockWidgetArea.LeftDockWidgetArea, self.trace_dock)
+        self.trace_dock.show()
+        self._auto_hidden.clear()
+        self._apply_default_dock_sizes()
+        for page in self.pages.pages:
+            space = page.splitter.findChild(SignalListSpace)
+            space.reset()
+        self._queue_dock_titles()
+        self._set_status("Panel layout reset.")
 
     def _menu_shortcut_actions(self) -> list[QAction]:
         """Every menu action with a window-wide shortcut, menus and submenus of the menu bar."""

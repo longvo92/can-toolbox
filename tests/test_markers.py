@@ -101,6 +101,25 @@ def test_remove_user_keeps_log_markers_and_show_all_unhides():
         marker_set.set_visible([9], False)
 
 
+def test_restore_keeps_marker_data_and_wall_clock_time():
+    marker_set = MarkerSet((Marker(1, 5_000_000_000, "a", "#112233", "note", "g", visible=False),
+                            Marker(2, 6_000_000_000, "b", locked=True)), start_time=EPOCH)
+    removed = MarkerSet(marker_set.user(), marker_set.start_time)
+    empty = marker_set.remove_user()
+    assert empty.restore(removed) == marker_set
+    later = empty.rebased(EPOCH + 2).restore(removed)
+    assert [m.time_ns for m in later.markers] == [3_000_000_000, 4_000_000_000]
+    taken, _ = empty.add(1, "new")  # takes id 1
+    assert sorted((m.name, m.id) for m in taken.restore(removed).markers) == [("a", 3), ("b", 2), ("new", 1)]
+
+
+def test_restore_refuses_to_pass_the_limit(monkeypatch):
+    monkeypatch.setattr(markers_module, "MAX_MARKERS", 2)
+    removed = MarkerSet((Marker(1, 1, "a"),))
+    with pytest.raises(MarkerError):
+        MarkerSet((Marker(2, 2, "b"), Marker(3, 3, "c"))).restore(removed)
+
+
 def test_neighbour_skips_hidden_markers_and_stops_at_the_ends():
     marker_set = MarkerSet((Marker(1, 10, "a"), Marker(2, 20, "b", visible=False), Marker(3, 30, "c")))
     assert marker_set.neighbour(10, forward=True).id == 3

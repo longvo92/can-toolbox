@@ -912,10 +912,7 @@ class SignalPanel(QWidget):
             self.signals.rename_group(group, name.strip())
 
     def _delete(self, entries, groups) -> None:
-        if entries:
-            self.signals.remove(entries)
-        for group in groups:
-            self.signals.delete_group(group)
+        self.signals.delete(entries, groups)
 
     def _set_all_expanded(self, expanded: bool) -> None:
         for group in self.signals.groups:

@@ -165,6 +165,23 @@ class MarkerSet:
         """Delete All: every user marker goes, the log markers stay."""
         return replace(self, markers=self.log())
 
+    def restore(self, removed: MarkerSet) -> MarkerSet:
+        """Add removed user markers back with their data, on this set's time base.
+
+        ``removed`` carries the ``start_time`` it was taken from; a marker whose id has been taken since gets a new
+        one. MarkerError when they no longer fit.
+        """
+        markers = list(self.markers)
+        taken = {marker.id for marker in markers}
+        back = removed.rebased(self.start_time).user()
+        next_id = max(taken | {marker.id for marker in back}, default=0) + 1
+        for marker in back:
+            if marker.id in taken:
+                marker = replace(marker, id=next_id)
+                next_id += 1
+            markers.append(marker)
+        return replace(self, markers=tuple(markers))
+
     def set_visible(self, ids: Iterable[int], visible: bool) -> MarkerSet:
         wanted = set(ids)
         known = {marker.id for marker in self.markers}

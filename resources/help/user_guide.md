@@ -49,6 +49,8 @@ The main window shows only the Trace and Graphics. **View** opens the others, ea
   or double-click the title. The **Trace** is docked at the start; after closing it, bring it back with
   **View → Trace**.
 - A narrow window folds away the docked panels (not the Trace) and brings them back when widened.
+- **View → Reset Panel Layout** puts the panels and the signal list back as in a new window. Logs, DBC files, tabs,
+  signals and markers stay.
 
 ## Opening logs and DBC files
 
@@ -120,9 +122,9 @@ One field above the trace does both jobs. Type IDs, ranges and name fragments, f
 it took (**ID** or **ƒ**). Press Enter to apply. **Show** narrows the trace by **Channel**,
 **Direction** and **Show error frames**.
 
-The filters in force are listed above the rows: click one (**✕**) to remove it, or **Clear all filters**. The same
-place says when no frame passes, when the text cannot be used (the last valid filter stays) and when a log is switched
-off or could not be read.
+The filters in force are listed above the rows: click one (**✕**) to remove it, or **Clear all filters** (also
+**View → Find → Clear Trace Filters**). The same place says when no frame passes, when the text cannot be used (the
+last valid filter stays) and when a log is switched off or could not be read.
 
 A name fragment matches the name of a message **or of one of its signals**: `EngSpeed` finds the frames of the
 message that carries it. The three buttons inside the field work like a code editor's find bar: **Aa** matches
@@ -196,6 +198,10 @@ Right-click the list for **Copy Name**, **Copy**, **Add Signals…**, **New Grou
 **Move to Group**, **Expand/Collapse All** and **Ctrl+click plot mode** (the selected rows are exactly what the
 graph draws). Drag rows to reorder them or move them between groups.
 
+**View → Undo Remove** (Ctrl+Z) puts removed signals, groups and markers back where they were, newest first, up to
+20 removals. A new or opened workspace has nothing to undo, and closing a tab forgets its removals. In a text field
+Ctrl+Z undoes your typing.
+
 ### Layout and Y axis
 
 - A group gives each signal its own lane. **Layout → One Lane** (group menu) draws the ticked signals over each
@@ -203,8 +209,8 @@ graph draws). Drag rows to reorder them or move them between groups.
 - The Y axis reads like CANoe: name and unit run up its edge in the signal's colour; a signal with a value table
   shows its texts.
 - **Y Range** (right-click a signal or a lane): **Auto**, or **Fixed…** with the minimum and maximum you type.
-  **Store Current Scaling** and **Restore** bring a range back after zooming; **View → Default All Y** sets every
-  lane back to Auto.
+  **Store Current Scaling** and **Restore** bring a range back after zooming; **View → Graphics → Default All Y**
+  sets every lane back to Auto.
 - **Line Width** in **Settings → Settings…** (**Graph**) sets the curve thickness for every tab (1 to 4 px).
 - The **+** after the last Graphics tab (Ctrl+T) adds a tab with its own signals, groups and layout. Double-click a
   tab to rename it; **×** or a middle click closes it. Cursors, markers and the time range are shared by all tabs.
@@ -217,7 +223,7 @@ graph draws). Drag rows to reorder them or move them between groups.
 
 | Button | Does |
 |---|---|
-| **Fit** / **Fit X** / **Fit Y** | Fit both axes, the time axis only, or the plots only |
+| **Fit** / **Fit X** / **Fit Y** | Fit both axes, the time axis only, or the plots only (the last two are also in **View → Graphics**) |
 | **Zoom in / out** | Scale the time axis around the cursor |
 | **Cursor** (Ctrl+.) | Show one cursor, t1 |
 | **2 Cursors** (Ctrl+,) | Show t1, t2 and Δt |
@@ -464,6 +470,7 @@ visible. **Summary** lists the pairs, how many routed messages were hidden and e
 | Ctrl+G | Go to Time |
 | Ctrl+F / F3 / Shift+F3 | Search the trace / next match / previous match |
 | Ctrl+T | New Graphics |
+| Ctrl+Z | Undo Remove (signals, groups, markers) |
 | Ctrl+0, Ctrl+Shift+X, Ctrl+Shift+Y | Fit, Fit X, Fit Y |
 | Ctrl++ / Ctrl+- | Zoom in / out |
 | Ctrl+. / Ctrl+, | Cursor / 2 Cursors (again to switch off) |

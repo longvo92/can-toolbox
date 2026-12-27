@@ -35,6 +35,12 @@ class SignalListSpace(QObject):
         signals.changed.connect(self.follow)
         self.follow()
 
+    def reset(self) -> None:
+        """The widths of a new tab: none for an empty list, the default share otherwise."""
+        self._width = None
+        self._listed = bool(self._signals.groups or self._signals.entries())
+        self._splitter.setSizes(list(SPLIT_SIZES) if self._listed else [0, sum(self._splitter.sizes()) or 1])
+
     def follow(self) -> None:
         listed = bool(self._signals.groups or self._signals.entries())  # an empty group is something listed
         if listed == self._listed:

@@ -26,9 +26,13 @@ for the procedure.
   stays active, the channel a DBC goes to, what is plotted, and why something is left out. Files left out of a drop are
   also listed in Log Info.
 - Signals and messages can be dropped on the empty graph.
+- **View → Undo Remove** (**Ctrl+Z**) brings back removed signals, groups and markers where they were.
+- **View → Reset Panel Layout** puts the panels back as in a new window and keeps your logs, signals, tabs and markers.
+  **View → Find → Clear Trace Filters** drops every trace filter.
 
 ### Changed
 
+- **Default All Y** moved to **View → Graphics**, next to **Fit X** and **Fit Y**.
 - A drag that would do nothing (signals already listed, a DBC already on that channel, a log during a measurement) is
   refused under the mouse.
 - **Log Info no longer pops up after a load.** The status bar shows the active logs, channels and frame count (click it

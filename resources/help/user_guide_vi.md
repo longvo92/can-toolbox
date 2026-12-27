@@ -47,6 +47,8 @@ Cửa sổ chính chỉ hiện Trace và Graphics. **Hiển thị** mở các pa
 - Cũng có thể kéo tiêu đề panel vào cửa sổ chính để gắn vào cạnh trái hoặc phải, kéo ra ngoài để tách, hoặc nhấp
   đúp tiêu đề. **Trace** lúc đầu được gắn vào cửa sổ chính; sau khi đóng, đưa về bằng **Hiển thị → Trace**.
 - Cửa sổ hẹp tự thu các panel đã gắn (trừ Trace) và mở lại khi rộng ra.
+- **Hiển thị → Đặt lại bố cục panel** đưa các panel và danh sách signal về như ở cửa sổ mới. Log, file DBC, tab, signal
+  và marker vẫn giữ nguyên.
 
 ## Mở log và file DBC
 
@@ -116,9 +118,9 @@ Một ô phía trên trace làm cả hai việc. Gõ ID, khoảng ID và một p
 loại nào (**ID** hay **ƒ**). Nhấn Enter để áp dụng. **Hiện** thu hẹp thêm theo **Channel**,
 **Hướng** và **Hiện error frame**.
 
-Các bộ lọc đang áp dụng được liệt kê phía trên các dòng trace: bấm một mục (**✕**) để bỏ nó, hoặc **Bỏ mọi bộ lọc**.
-Chỗ đó cũng báo khi không frame nào qua lọc, khi nội dung ô không dùng được (bộ lọc hợp lệ gần nhất vẫn giữ) và khi
-một log bị tắt hoặc không đọc được.
+Các bộ lọc đang áp dụng được liệt kê phía trên các dòng trace: bấm một mục (**✕**) để bỏ nó, hoặc **Bỏ mọi bộ lọc**
+(cũng có ở **Hiển thị → Tìm → Bỏ mọi bộ lọc của trace**). Chỗ đó cũng báo khi không frame nào qua lọc, khi nội dung ô
+không dùng được (bộ lọc hợp lệ gần nhất vẫn giữ) và khi một log bị tắt hoặc không đọc được.
 
 Một phần tên khớp với tên message **hoặc tên một signal của nó**: `EngSpeed` tìm các frame của message chứa signal
 đó. Ba nút trong ô hoạt động như thanh tìm của trình soạn thảo code: **Aa** phân biệt hoa thường, **ab** chỉ khớp cả
@@ -191,14 +193,18 @@ Chuột phải danh sách để dùng **Sao chép tên**, **Sao chép**, **Thêm
 **Chuyển sang nhóm**, **Mở/Thu hết** và **Chế độ vẽ theo lựa chọn** (các dòng đang chọn chính là những gì đồ thị
 vẽ). Kéo dòng để sắp xếp lại hoặc chuyển giữa các nhóm.
 
+**Hiển thị → Hoàn tác xóa** (Ctrl+Z) đưa signal, nhóm và marker đã xóa về đúng chỗ cũ, lần xóa mới nhất trước, tối đa
+20 lần xóa. Workspace mới hoặc vừa mở không có gì để hoàn tác, và đóng một tab thì bỏ lịch sử xóa của tab đó. Trong ô
+nhập chữ, Ctrl+Z hoàn tác phần bạn gõ.
+
 ### Bố cục và trục Y
 
 - Một nhóm cho mỗi signal một lane riêng. **Bố cục → Một lane chung** (menu của nhóm) vẽ các signal đang tick chồng
   lên nhau trên một trục Y chung (tối đa 16 signal mỗi lane).
 - Trục Y đọc như CANoe: tên và đơn vị chạy dọc mép trục theo màu signal; signal có value table hiện text.
 - **Dải Y** (chuột phải signal hoặc lane): **Tự động**, hoặc **Cố định…** với min và max bạn nhập. **Lưu tỷ lệ
-  hiện tại** và **Khôi phục** đưa dải đã lưu trở lại sau khi zoom; **Hiển thị → Y tự động cho tất cả** đặt mọi lane
-  về Tự động.
+  hiện tại** và **Khôi phục** đưa dải đã lưu trở lại sau khi zoom; **Hiển thị → Đồ thị → Y tự động cho tất cả** đặt
+  mọi lane về Tự động.
 - **Độ dày đường** trong **Cài đặt → Cài đặt…** (nhóm **Đồ thị**) chọn độ dày đường vẽ cho mọi tab (1 đến 4 px).
 - Nút **+** sau tab Graphics cuối (Ctrl+T) thêm một tab với signal, nhóm và bố cục riêng. Nhấp đúp vào tab để đổi tên;
   **×** hoặc nhấp chuột giữa để đóng. Cursor, marker và khoảng thời gian dùng chung cho mọi tab.
@@ -211,7 +217,7 @@ vẽ). Kéo dòng để sắp xếp lại hoặc chuyển giữa các nhóm.
 
 | Nút | Tác dụng |
 |---|---|
-| **Vừa khung** / **Vừa trục X** / **Vừa trục Y** | Vừa cả hai trục, chỉ trục thời gian, hoặc chỉ các plot |
+| **Vừa khung** / **Vừa trục X** / **Vừa trục Y** | Vừa cả hai trục, chỉ trục thời gian, hoặc chỉ các plot (hai nút sau cũng có ở **Hiển thị → Đồ thị**) |
 | **Phóng to / Thu nhỏ** | Co giãn trục thời gian quanh cursor |
 | **Cursor** (Ctrl+.) | Hiện một cursor, t1 |
 | **2 Cursor** (Ctrl+,) | Hiện t1, t2 và Δt |
@@ -455,6 +461,7 @@ sang message khác hiện là Added/Removed.
 | Ctrl+G | Đi tới thời điểm |
 | Ctrl+F / F3 / Shift+F3 | Tìm trong trace / kết quả kế tiếp / kết quả trước |
 | Ctrl+T | Đồ thị mới |
+| Ctrl+Z | Hoàn tác xóa (signal, nhóm, marker) |
 | Ctrl+0, Ctrl+Shift+X, Ctrl+Shift+Y | Vừa khung, vừa trục X, vừa trục Y |
 | Ctrl++ / Ctrl+- | Phóng to / thu nhỏ |
 | Ctrl+. / Ctrl+, | Cursor / 2 Cursor (nhấn lại để tắt) |
