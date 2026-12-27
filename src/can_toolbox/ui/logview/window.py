@@ -3644,7 +3644,8 @@ class LogViewerWindow(QMainWindow):
         # The condition's evaluation and the ones it retired are not "busy" work, but a QThread
         # destroyed while it runs aborts the process too.
         for worker in (self.decode_worker, self.stats_worker, self.channel_worker, self.expand_worker,
-                       self.condition.worker, self.dbc_worker, *self.dbc_lookup.workers(), *self._retired):
+                       self.condition.worker, self.sort_control.worker, self.dbc_worker,
+                       *self.dbc_lookup.workers(), *self._retired):
             if worker is not None and worker.isRunning():
                 worker.cancelled.set()
                 worker.wait()
