@@ -1531,9 +1531,11 @@ class LogViewerWindow(QMainWindow):
         if enabled >= 2:
             name = self._tr("{count} logs merged", count=enabled)
         else:
-            name = Path(self.log_path).name if self.log_path else self._tr("No log loaded")
+            # ``log_path`` also remembers the last session's log for Reload: it is named only once something is open.
+            shown = self.log_path if len(self.logs) or self.is_online() else ""
+            name = Path(shown).name if shown else self._tr("No log loaded")
         self.file_label.setText(self._tr("{log}  ·  {count} DBC file(s)", log=name, count=dbcs))
-        self.file_label.setToolTip(self.log_path)
+        self.file_label.setToolTip("" if name == self._tr("No log loaded") else self.log_path)
         self._refresh_missing_button()
         self._refresh_dbc_errors()
 

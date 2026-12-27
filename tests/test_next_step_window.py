@@ -240,3 +240,18 @@ def test_the_summary_follows_the_active_logs(window, log_files, tmp_path):  # no
     assert window.summary_button.text() == "1 log · CAN 1, 2 · 81 frames"
     window.close_logs(list(window.logs))
     assert window.summary_button.isHidden() and window.graph.guidance.state == "no_log"
+
+
+def test_a_remembered_log_is_not_named_before_anything_is_open(app, settings, legacy, log_files):  # noqa: F811
+    from can_toolbox.ui.main_window import MainWindow
+
+    settings.setValue("logview/last_log", str(log_files[0]))
+    viewer = MainWindow(settings, legacy=legacy)
+    try:
+        assert viewer.file_label.text().startswith("No log loaded")
+        assert viewer.reload_action.isEnabled()  # the last log is still one step away
+    finally:
+        viewer.wait_for_workers()
+        viewer.close()
+        viewer.deleteLater()
+        app.processEvents()
