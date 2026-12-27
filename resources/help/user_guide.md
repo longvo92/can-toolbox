@@ -42,8 +42,12 @@ recent log or a signal. The list opens right under the field. Enter runs, opens 
 The main window shows only the Trace and Graphics. **View** opens the others, each as a window of its own:
 
 - **Logs**, **DBC Files**, **Markers**, **Statistics**, **Log Info** and **Signal Browser**.
-- Drag a panel's title into the main window to dock it on the left or right; drag it out to float it again.
-  The **Trace** is docked at the start: drag it out for a window of its own, and bring it back with **View → Trace**.
+- The two-window button at the top right of a docked panel floats it in a window of its own, and **Dock** in that
+  window puts it back; **Ctrl+Shift+D** does both for the panel you are working in. Where panels share one place
+  as tabs, the button floats the one on screen.
+- You can also drag a panel's title into the main window to dock it on the left or right, or out of it to float it,
+  or double-click the title. The **Trace** is docked at the start; after closing it, bring it back with
+  **View → Trace**.
 - A narrow window folds away the docked panels (not the Trace) and brings them back when widened.
 
 ## Opening logs and DBC files
@@ -98,6 +102,7 @@ and data. Error frames are red. **View → Trace** shows or hides it.
 - **Expand a frame** (the arrow, double-click or →) to read its decoded signals. **View → Expand All** and
   **Collapse All** do it for every frame.
 - **Sort** by clicking a column header; click again to reverse, click **Time** to go back to time order.
+- In a narrow Trace, the filter row's controls that do not fit are in the menu at its right end.
 - Right-click the trace → **Display** switches IDs and data between hex and decimal, and signal values between
   symbolic and numeric; **Settings → Settings…** (**Trace**) has the same choices and sets 3, 6 or 9 decimals for
   times (3 by default).
@@ -178,7 +183,8 @@ the status bar says so; assign the DBC to the channel you want.
 
 ### The signal list
 
-The list beside the graph holds what is plotted: the signal in the colour of its curve, its **Value** at the
+The list beside the graph appears with the first signal (to open it empty, drag the left edge of the graph). It
+holds what is plotted: the signal in the colour of its curve, its **Value** at the
 cursor (the value-table text where there is one), **Value2** at the second cursor, and **Min**, **Max** and
 **Delta** over the span between the cursors, otherwise over the time on screen. Untick a row to keep a signal
 without drawing it. A signal the log does not carry is greyed out. In a narrow list **Min** and **Max** make way for

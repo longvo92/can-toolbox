@@ -581,7 +581,7 @@ def test_default_screen_is_graphics_and_trace(window):
     assert not window.browser_dock.isVisible()
     assert window.trace_dock.isVisible() and not window.graph.toolbar.isHidden()
     # The trace is a dock of the main window, with its filter bar
-    assert not window.trace_dock.isFloating() and window.trace_dock.widget() is window.trace_panel
+    assert not window.trace_dock.isFloating() and window.trace_dock.isAncestorOf(window.trace_panel)
     assert window.filters.isAncestorOf(window.filters.search_input)
     assert window.trace_panel.isAncestorOf(window.filters)
     assert window.trace_dock.isAncestorOf(window.trace)
@@ -614,7 +614,7 @@ def test_panels_open_in_place_from_the_trace(window, log_files):
     assert not panel.isHidden() and panel.isFloating()  # a panel opens as a window of its own
 
     window.signal_search_action.trigger()
-    assert window.browser_dock.isVisible() and window.browser_dock.widget() is window.signal_browser
+    assert window.browser_dock.isVisible() and window.browser_dock.isAncestorOf(window.signal_browser)
     window.browser_dock.close()
     window.hide()
 

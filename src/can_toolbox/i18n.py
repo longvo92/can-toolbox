@@ -401,6 +401,7 @@ SHELL_VI = {
     "Std": "Độ lệch chuẩn",
     "Time (s)": "Thời gian (s)",
     "Double-click or drag signals from the list to plot them.": "Nhấp đúp hoặc kéo signal từ danh sách để vẽ đồ thị.",
+    "Add signals to plot them.": "Thêm signal để vẽ đồ thị.",
     "Cannot plot {signal}: {error}": "Không vẽ được {signal}: {error}",
     "{signal} is already plotted or the graph is full.": "{signal} đã có trên đồ thị hoặc đồ thị đã đủ.",
     "Remove Plot": "Bỏ plot",
@@ -422,6 +423,12 @@ SHELL_VI = {
     "Add DBC…": "Thêm DBC…",
     "Recent Workspaces": "Workspace gần đây",
     "Plot this signal": "Vẽ signal này",
+    # Panel title controls (ui/logview/dock_chrome.py).
+    "Float panel": "Tách panel ra cửa sổ",
+    "Dock panel": "Gắn panel vào cửa sổ",
+    "Dock": "Gắn lại",
+    "Close panel": "Đóng panel",
+    "More controls": "Thêm điều khiển",
     # The empty graph's next step (ui/logview/guidance.py) and the status bar summary.
     "Try Again": "Thử lại",
     "Show Logs": "Hiện danh sách log",

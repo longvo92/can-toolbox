@@ -348,6 +348,18 @@ QToolButton#graphAddButton:pressed, QToolButton#detailButton:pressed,
 QToolButton#detailButton:checked { background: $pressed; }
 QToolButton#graphAddButton:focus, QToolButton#detailButton:focus { border-color: $accent; }
 QToolButton#filterMenuButton { padding: 0 20px 0 8px; }
+QToolButton#filterMoreButton { padding: 0 6px; }
+QToolButton#filterMoreButton::menu-indicator { image: none; width: 0; }
+QLabel#dockTitle { color: $subtle; font-weight: 600; }
+QToolButton#dockFloatButton, QToolButton#dockCloseButton {
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    padding: 0 3px;
+}
+QToolButton#dockFloatButton:hover, QToolButton#dockCloseButton:hover { background: $hover; }
+QToolButton#dockFloatButton:pressed, QToolButton#dockCloseButton:pressed { background: $pressed; }
+QToolButton#dockFloatButton:focus, QToolButton#dockCloseButton:focus { border-color: $accent; }
 QPushButton#compactButton {
     padding: 4px 0;
 }

@@ -198,7 +198,9 @@ def _signal_state(facts: Facts) -> Guidance:
             text = ("Waiting for samples of the listed signals…" if facts.online
                     else "The shown signals have no samples in this log.")
             return Guidance("unavailable", (_line(text),), "add_signals")
-    lines = [_line("Double-click or drag signals from the list to plot them.")]
+    # With nothing listed there is no list on screen to drag from.
+    lines = [_line("Double-click or drag signals from the list to plot them." if signals.listed
+                   else "Add signals to plot them.")]
     if not facts.online:
         lines.append(_line("To see the signals of one message, expand its Trace row (double-click it or press →)."))
     return Guidance("matches", tuple(lines), "add_signals")

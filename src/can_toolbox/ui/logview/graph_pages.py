@@ -16,6 +16,46 @@ if TYPE_CHECKING:  # the plot (pyqtgraph) is imported when the window builds its
     from can_toolbox.ui.logview.signal_set import SignalSet
 
 
+#: What a Graphics tab asks its splitter for: the signal list, then the graph.
+SPLIT_SIZES = (240, 960)
+
+
+class SignalListSpace(QObject):
+    """A tab's signal list takes no width while it lists nothing; the first signal gets the width it had back.
+
+    Only going empty and going non-empty move the splitter, so a width the user drags stays.
+    """
+
+    def __init__(self, splitter: QSplitter, signals: SignalSet) -> None:
+        super().__init__(splitter)
+        self._splitter = splitter
+        self._signals = signals
+        self._listed = True
+        self._width: int | None = None  # as last seen on screen with something listed; None until then
+        signals.changed.connect(self.follow)
+        self.follow()
+
+    def follow(self) -> None:
+        listed = bool(self._signals.groups or self._signals.entries())  # an empty group is something listed
+        if listed == self._listed:
+            return
+        self._listed = listed
+        sizes = self._splitter.sizes()
+        total = sum(sizes)
+        if not listed:
+            if self._splitter.isVisible():  # sizes that were never laid out say nothing
+                self._width = sizes[0]
+            self._splitter.setSizes([0, total or 1])
+        elif not sizes[0]:  # still collapsed: the user may have opened the empty list to drop onto it
+            if self._width is None:
+                # Asked for as a new tab asks: the splitter goes on sharing a wider window by the sizes it was
+                # asked for, so asking for the list's clamped minimum would leave it that large a share.
+                self._splitter.setSizes(list(SPLIT_SIZES))
+                return
+            width = self._width and max(self._width, self._splitter.widget(0).minimumWidth())  # 0: user closed it
+            self._splitter.setSizes([width, max(total - width, 1)])
+
+
 class GraphTabBar(QTabBar):
     """The Graphics tabs with a New Graphics button right after the last tab, as a browser has it."""
 

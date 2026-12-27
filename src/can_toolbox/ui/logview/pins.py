@@ -25,6 +25,7 @@ class PinnedPanel(QWidget):
         self._binder = binder
         self.model = TraceModel(self)
         self.trace = build_trace_view(self.model)
+        self.trace.fits_columns = False  # it shows the columns as wide as the trace below shows them
         self.trace.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.title = QLabel()
         self.title.setObjectName("pinnedTitle")

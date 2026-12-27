@@ -52,8 +52,9 @@ from can_toolbox.ui.logview.dialogs import (
     GoToTimeDialog,
     MissingFilesDialog,
 )
+from can_toolbox.ui.logview.dock_chrome import PanelChrome
 from can_toolbox.ui.logview.export_dialog import ExportDialog
-from can_toolbox.ui.logview.graph_pages import GraphPage, GraphPages
+from can_toolbox.ui.logview.graph_pages import SPLIT_SIZES, GraphPage, GraphPages, SignalListSpace
 from can_toolbox.ui.logview.guidance import Facts, Measured, Read, Signals, channel_list, guidance
 from can_toolbox.ui.logview.log_entries import LogEntry, MissingSource
 from can_toolbox.ui.logview.log_set import LogSet
@@ -96,8 +97,15 @@ DETAIL_VISIBLE_KEY = "logview/trace/detail_visible"
 # 7: every panel is a dock; the Trace sits in the left column of the main window and the others start floating
 # and hidden, so an older saved layout (Trace as a window of its own, tab groups on the right) is not restored.
 STATE_VERSION = 7
-# The share of the main window the docked Trace takes at first.
-TRACE_SHARE = 0.4
+# The share of the main window the docked Trace takes at first: on a 1366 px screen it shows the raw bytes.
+# A narrower window gives it TRACE_LEAST (its columns up to eight bytes) where that is at most half.
+TRACE_SHARE = 0.48
+TRACE_LEAST = 640
+# The window's size on the first start, where the screen has the room, and the smallest it can be made: low
+# enough for a 1366×768 screen scaled to 150 %.
+DEFAULT_SIZE = (1280, 860)
+MINIMUM_SIZE = (800, 420)
+FRAME_HEIGHT = 40  # the system title bar, which the screen's available height must also hold
 # What a floating panel measures the first time it opens (width, height), by dock object name.
 PANEL_SIZES = {
     "logsDock": (360, 420), "dbcDock": (420, 420), "markersDock": (420, 360), "statisticsDock": (560, 460),
@@ -113,6 +121,12 @@ RECENT_LOGS = 8
 WARM_UP_ENV = "CAN_TOOLBOX_WARM_UP"
 # "0" opens a workspace without asking about the files it cannot find (tests set it; the question stays testable).
 MISSING_PROMPT_ENV = "CAN_TOOLBOX_MISSING_PROMPT"
+
+
+def initial_size(available: QSize) -> QSize:
+    """The window's first size on a screen with ``available`` room; a saved size replaces it."""
+    width, height = DEFAULT_SIZE
+    return QSize(min(width, available.width()), min(height, available.height() - FRAME_HEIGHT))
 
 
 class LogViewerWindow(QMainWindow):
@@ -184,8 +198,8 @@ class LogViewerWindow(QMainWindow):
         self.dbcs = DbcSet(self._load_assignments(), self)
 
         self.workspace_control.update_title()
-        self.resize(1280, 860)
-        self.setMinimumSize(880, 600)
+        self.resize(initial_size((self.screen() or QApplication.primaryScreen()).availableGeometry().size()))
+        self.setMinimumSize(*MINIMUM_SIZE)
         self.setAcceptDrops(True)
         self._build_actions()
         self._build_widgets()
@@ -228,6 +242,8 @@ class LogViewerWindow(QMainWindow):
         self.pins: list[EventKey] = []
         self.reference: EventKey | None = None
         self.pinned_panel = PinnedPanel(self._binder)
+        self.trace.horizontalHeader().sectionResized.connect(
+            lambda column, _old, width: width and self.pinned_panel.trace.setColumnWidth(column, width))
         self.detail_panel = DetailPanel(self._binder)
         self.marker_control = MarkerController(self)
         self.logs_panel.notes = self.merge_entry_notes
@@ -418,7 +434,8 @@ class LogViewerWindow(QMainWindow):
         splitter.addWidget(graph)
         splitter.setStretchFactor(0, 1)
         splitter.setStretchFactor(1, 4)
-        splitter.setSizes([240, 960])
+        splitter.setSizes(list(SPLIT_SIZES))
+        SignalListSpace(splitter, signals)
         page = GraphPage(signals, panel, graph, splitter)
         self._wire_page(page)
         return page
@@ -493,7 +510,9 @@ class LogViewerWindow(QMainWindow):
         dock = QDockWidget(self)
         dock.setObjectName(object_name)
         self._binder.bind(dock.setWindowTitle, key)
-        dock.setWidget(widget)
+        chrome = PanelChrome(dock, widget, self._binder.tr)
+        self._binder.bind(lambda _text, chrome=chrome: chrome.retranslate(), "Close panel")
+        self.panel_chrome[dock] = chrome
         # Docks sit beside the graph or float; below it they would take the height its lanes share.
         dock.setAllowedAreas(Qt.DockWidgetArea.LeftDockWidgetArea | Qt.DockWidgetArea.RightDockWidgetArea)
         self.addDockWidget(area, dock)
@@ -509,6 +528,7 @@ class LogViewerWindow(QMainWindow):
             self.setCorner(corner, Qt.DockWidgetArea.LeftDockWidgetArea)
         for corner in (Qt.Corner.TopRightCorner, Qt.Corner.BottomRightCorner):
             self.setCorner(corner, Qt.DockWidgetArea.RightDockWidgetArea)
+        self.panel_chrome: dict[QDockWidget, PanelChrome] = {}
         left, right = Qt.DockWidgetArea.LeftDockWidgetArea, Qt.DockWidgetArea.RightDockWidgetArea
         self.trace_dock = self._dock("Trace", self.trace_panel, left, "traceDock")
         self.trace_action = self.trace_dock.toggleViewAction()
@@ -577,18 +597,13 @@ class LogViewerWindow(QMainWindow):
         self._titles_timer.start(0)
 
     def _sync_dock_titles(self) -> None:
-        """A tabbed dock has its name on the tab: hide its title bar so the name shows once."""
+        """Give each dock the title controls of its state (see :mod:`~can_toolbox.ui.logview.dock_chrome`)."""
         if QApplication.mouseButtons() != Qt.MouseButton.NoButton:
             self._titles_timer.start(100)  # a dock is being dragged: wait for the drop
             return
-        for dock in self.findChildren(QDockWidget):
-            tabbed = not dock.isFloating() and any(not other.isHidden() for other in self.tabifiedDockWidgets(dock))
-            bar = dock.titleBarWidget()
-            if tabbed and bar is None:
-                dock.setTitleBarWidget(QWidget(dock))
-            elif not tabbed and bar is not None:
-                dock.setTitleBarWidget(None)
-                bar.deleteLater()
+        for dock, chrome in self.panel_chrome.items():
+            chrome.sync(not dock.isFloating()
+                        and any(not other.isHidden() for other in self.tabifiedDockWidgets(dock)))
 
     def _apply_default_dock_sizes(self) -> None:
         """Graphics keeps the centre; the docked Trace takes a share of the width on its left.
@@ -596,7 +611,10 @@ class LogViewerWindow(QMainWindow):
         Dock sizes only stick once the window has a size of its own, so this runs
         again from :meth:`showEvent` unless a saved layout was restored.
         """
-        self.resizeDocks([self.trace_dock], [int(self.width() * TRACE_SHARE)], Qt.Orientation.Horizontal)
+        width = int(self.width() * TRACE_SHARE)
+        if TRACE_LEAST <= self.width() // 2:
+            width = max(width, TRACE_LEAST)
+        self.resizeDocks([self.trace_dock], [width], Qt.Orientation.Horizontal)
 
     def _dock_chosen(self, name: str, _shown: bool = False) -> None:
         """The user showed or hid a side dock: it is theirs now, widening must not undo that."""
@@ -1418,13 +1436,13 @@ class LogViewerWindow(QMainWindow):
         self.filters.follow_button.blockSignals(True)
         self.filters.follow_button.setChecked(True)
         self.filters.follow_button.blockSignals(False)
-        self.filters.follow_button.setVisible(True)
+        self.filters.set_follow_available(True)
         self.busy_changed.emit(True)
         self._set_controls_enabled()
 
     def _online_stopped(self) -> None:
         self.logs.set_live(None)
-        self.filters.follow_button.setVisible(False)
+        self.filters.set_follow_available(False)
         self.busy_changed.emit(self.is_busy())
         self._set_controls_enabled()
 
@@ -1711,6 +1729,8 @@ class LogViewerWindow(QMainWindow):
         if geometry:
             self.restoreGeometry(geometry)
         state = self._settings.value("window/state")
+        for dock in self.panel_chrome:
+            dock.setTitleBarWidget(None)  # a panel saved floating comes back in the system frame, where it was
         self._restored_layout = bool(state) and self.restoreState(state, STATE_VERSION)
         if self._restored_layout:
             for dock in (self.trace_dock, *self.panel_docks):

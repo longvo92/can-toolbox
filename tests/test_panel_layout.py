@@ -53,7 +53,7 @@ def test_the_main_window_shows_the_trace_and_every_other_panel_floats_hidden(tmp
     window = _open(tmp_path / "s.ini")
     left, right = Qt.DockWidgetArea.LeftDockWidgetArea, Qt.DockWidgetArea.RightDockWidgetArea
     assert window.dockWidgetArea(window.trace_dock) == left and window.trace_dock.isVisible()
-    assert window.trace_dock.widget() is window.trace_panel and window.trace_dock.windowTitle() == "Trace"
+    assert window.trace_dock.isAncestorOf(window.trace_panel) and window.trace_dock.windowTitle() == "Trace"
     assert not window.trace_dock.isFloating() and window.trace_action in window.view_menu.actions()
     assert window.trace_dock.width() > window.width() * 0.3  # a share of the window, not a sliver
     assert set(window.panel_docks) == {window.logs_dock, window.dbc_dock, window.markers_dock,

@@ -41,8 +41,11 @@ signal. Danh sách mở ngay dưới ô. Enter để chạy, mở hoặc vẽ m�
 Cửa sổ chính chỉ hiện Trace và Graphics. **Hiển thị** mở các panel còn lại, mỗi panel là một cửa sổ riêng:
 
 - **Danh sách log**, **File DBC**, **Marker**, **Thống kê**, **Thông tin log** và **Danh sách signal**.
-- Kéo tiêu đề panel vào cửa sổ chính để gắn nó vào cạnh trái hoặc phải; kéo ra ngoài để cho nó nổi lại.
-  **Trace** lúc đầu được gắn vào cửa sổ chính: kéo ra để có cửa sổ riêng, và đưa về bằng **Hiển thị → Trace**.
+- Nút hai cửa sổ ở góc trên bên phải của một panel đã gắn tách nó thành cửa sổ riêng, và **Gắn lại** trong cửa sổ
+  đó đưa nó về; **Ctrl+Shift+D** làm cả hai cho panel đang làm việc. Khi nhiều panel chung một chỗ dưới dạng tab,
+  nút này tách panel đang hiện.
+- Cũng có thể kéo tiêu đề panel vào cửa sổ chính để gắn vào cạnh trái hoặc phải, kéo ra ngoài để tách, hoặc nhấp
+  đúp tiêu đề. **Trace** lúc đầu được gắn vào cửa sổ chính; sau khi đóng, đưa về bằng **Hiển thị → Trace**.
 - Cửa sổ hẹp tự thu các panel đã gắn (trừ Trace) và mở lại khi rộng ra.
 
 ## Mở log và file DBC
@@ -95,6 +98,7 @@ loại, DLC và dữ liệu. Error frame màu đỏ. **Hiển thị → Trace** 
 - **Mở rộng một frame** (mũi tên, nhấp đúp hoặc →) để xem signal đã decode. **Hiển thị → Mở hết** và **Thu hết**
   áp dụng cho mọi frame.
 - **Sắp xếp** bằng cách nhấp tiêu đề cột; nhấp lần nữa để đảo chiều, nhấp **Time** để về thứ tự thời gian.
+- Khi Trace hẹp, các điều khiển không còn chỗ trên hàng lọc nằm trong menu ở cuối hàng.
 - Nhấp chuột phải vào trace → **Hiển thị** đổi ID và dữ liệu giữa hex và thập phân, giá trị signal giữa ký hiệu và
   số; **Cài đặt → Cài đặt…** (nhóm **Trace**) có cùng các lựa chọn đó và chọn 3, 6 hoặc 9 chữ số thập phân cho thời
   gian (mặc định 3).
@@ -174,7 +178,8 @@ báo lại; gán DBC vào channel bạn muốn.
 
 ### Danh sách signal bên cạnh đồ thị
 
-Bảng bên cạnh đồ thị là những gì đang vẽ: tên signal theo màu đường vẽ, **Value** tại cursor (text theo value
+Bảng bên cạnh đồ thị hiện ra cùng signal đầu tiên (muốn mở khi còn trống, kéo cạnh trái của đồ thị). Đó là những
+gì đang vẽ: tên signal theo màu đường vẽ, **Value** tại cursor (text theo value
 table nếu có), **Value2** tại cursor thứ hai, cùng **Min**, **Max** và **Chênh lệch** — tính trên khoảng giữa hai
 cursor, còn lại tính trên khoảng thời gian đang hiển thị. Bỏ tick một dòng để giữ signal mà không vẽ. Signal không
 có trong log hiện tại hiện màu xám. Khi danh sách hẹp, **Min** và **Max** tạm ẩn để nhường chỗ cho tên. Chuột phải

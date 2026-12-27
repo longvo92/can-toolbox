@@ -20,6 +20,8 @@ for the procedure.
 - Plot a signal in one click from the Signal Browser (a button on its row, or **Enter**), with a mark on the signals the
   active Graphics tab already lists. A ring marks one that is listed but not drawn.
 - Tooltips show the current keyboard shortcut.
+- A float button on every docked panel and **Dock** in the floating window; **Ctrl+Shift+D** does the same from the
+  keyboard.
 
 ### Changed
 
@@ -27,6 +29,9 @@ for the procedure.
   to open Logs), and **Warnings: N** opens Log Info when something was skipped or failed.
 - The empty graph says what to do next for what is actually there (reading, DBC loading, DBC problem, no matching
   message, hidden signals), with a button for it. It no longer offers signals before a DBC is known to decode the log.
+- **Laptop screens fit.** The window opens inside the screen; a narrow Trace moves filter controls into a menu; the
+  Name column gives its room to the data bytes (columns you resize keep their width); and an empty signal list leaves
+  its room to the graph.
 
 ## [2.15.2] - 2026-12-25
 
