@@ -17,6 +17,9 @@ for the procedure.
   **Sample data — Close** in the status bar returns to an empty session; opening your own log closes the sample.
 - The trace says what a row is and lists the filters in force, each with a **✕**, and **Clear all filters**. A filter
   that matches nothing, an expression that cannot be used, switched-off logs and a failed read are said above the trace.
+- Plot a signal in one click from the Signal Browser (a button on its row, or **Enter**), with a mark on the signals the
+  active Graphics tab already lists. A ring marks one that is listed but not drawn.
+- Tooltips show the current keyboard shortcut.
 
 ### Changed
 

@@ -159,10 +159,13 @@ Open **View → Signal Browser**, which has a search box and **Channel** and **M
 
 | To plot | Do |
 |---|---|
-| One signal | Double-click it, or select it and click **Add to Graph** |
+| One signal | Click the plot button on its row (**Enter** from the keyboard), double-click it, or drag it onto the graph |
 | All signals of a message | Select the message row and click **Add to Graph** |
 | From the trace | Double-click a signal row, or right-click → **Plot this signal** |
 | A whole message from the trace | Drag its row onto the graph or the signal list: a group named after the message |
+
+In the Signal Browser a dot marks a signal the active Graphics tab draws, and a ring one that is in its list but
+not drawn: tick it in the signal list beside the graph.
 
 Ctrl+C (or right-click → **Copy Name**) copies the names of the selected rows; **Copy** copies the rows.
 Each signal gets its own plot on a shared time axis and holds its value until the next frame. A Graphics tab

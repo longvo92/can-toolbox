@@ -438,9 +438,11 @@ class GraphPanel(QWidget):
     # A right click in a lane: (the lane's owner, an Entry or a one-lane Group; the global position).
     lane_menu_requested = Signal(object, object)
 
-    def __init__(self, binder: TextBinder, parent=None, *, actions: Sequence[QAction] = ()) -> None:
+    def __init__(self, binder: TextBinder, parent=None, *, actions: Sequence[QAction] = (),
+                 step_actions: dict[str, QAction] | None = None) -> None:
         super().__init__(parent)
         self._binder = binder
+        self._step_actions = step_actions or {}  # empty-graph button name -> the window's action for it
         self.series: list = []  # SignalSeries
         self._plots: list[pg.PlotItem] = []
         self._cursors: list[list[pg.InfiniteLine]] = [[], []]
@@ -1187,6 +1189,9 @@ class GraphPanel(QWidget):
         for button, action in ((self.next_button, state.action), (self.other_button, state.secondary)):
             button.setText(self._binder.tr(ACTIONS[action]) if action else "")
             button.setVisible(bool(action))
+            # The window's action for the same step: its tooltip names the key.
+            bound = self._step_actions.get(action)
+            button.setToolTip(bound.toolTip() if bound is not None else "")
         self.busy_bar.setVisible(state.busy)
 
     def _update_language(self) -> None:

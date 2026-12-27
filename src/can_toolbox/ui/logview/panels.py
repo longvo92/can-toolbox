@@ -37,6 +37,7 @@ from PySide6.QtWidgets import (
     QTableWidget,
     QTableWidgetItem,
     QToolButton,
+    QToolTip,
     QVBoxLayout,
     QWidget,
 )
@@ -114,6 +115,8 @@ class TraceView(QTableView):
     reference_clear_requested = Signal()
     # The press that may turn into a drag of the selection (see mousePressEvent).
     _drag_press = None
+    # The tooltip of a frame row's arrow; the window sets it in its language.
+    arrow_tip = ""
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -312,14 +315,20 @@ class TraceView(QTableView):
         painter.restore()
 
 
-    def _arrow_hit(self, event) -> bool:
-        index = self.indexAt(event.position().toPoint())
+    def _arrow_hit(self, point) -> bool:
+        index = self.indexAt(point)
         return (index.isValid() and index.column() == 0 and index.data(EXPAND_ROLE) is not None
-                and event.position().x() - self.columnViewportPosition(0) < ARROW_WIDTH)
+                and point.x() - self.columnViewportPosition(0) < ARROW_WIDTH)
+
+    def viewportEvent(self, event) -> bool:
+        if event.type() == QEvent.Type.ToolTip and self.arrow_tip and self._arrow_hit(event.pos()):
+            QToolTip.showText(event.globalPos(), self.arrow_tip, self.viewport())
+            return True
+        return super().viewportEvent(event)
 
     def mousePressEvent(self, event) -> None:
         self._drag_press = None
-        if event.button() == Qt.MouseButton.LeftButton and self._arrow_hit(event):
+        if event.button() == Qt.MouseButton.LeftButton and self._arrow_hit(event.position().toPoint()):
             index = self.indexAt(event.position().toPoint())
             self.model().toggle(self.model().locate(index)[0])
             self.setFocus()
@@ -371,7 +380,7 @@ class TraceView(QTableView):
         if event.button() != Qt.MouseButton.LeftButton:
             super().mouseDoubleClickEvent(event)
             return
-        if not self._arrow_hit(event):  # a click on the arrow was a toggle already
+        if not self._arrow_hit(event.position().toPoint()):  # a click on the arrow was a toggle already
             index = self.indexAt(event.position().toPoint())
             if index.isValid() and self.model().marker_at(index) is None:
                 position, child = self.model().locate(index)
@@ -1240,8 +1249,6 @@ class FilterBar(QWidget):
         self.search_input.setAccessibleName(tr("Search"))
         self.follow_button.setText(tr("Follow"))
         self.follow_button.setToolTip(tr("Keep the newest frame in view while measuring"))
-        self.find_prev_button.setToolTip(tr("Find previous (Shift+F3)"))
-        self.find_next_button.setToolTip(tr("Find next (F3)"))
         self._update_kind()
         self._rebuild_menu()
 
@@ -1276,6 +1283,11 @@ class SignalBrowser(QWidget):
             combo.setMinimumWidth(130)
         self.regex_button = regex_toggle(binder)
         self.tree = SignalTree()
+        self.tree.translate = binder.tr
+        self.hint_label = binder.widget(
+            QLabel, "Double-click or drag a signal to plot it, or use the button on its row (Enter).")
+        self.hint_label.setObjectName("hintLabel")
+        self.hint_label.setWordWrap(True)
         binder.bind(lambda text: self.tree.headerItem().setText(0, text), "Signal")
         binder.bind(lambda text: self.tree.headerItem().setText(1, text), "Description")
         if settings is not None:
@@ -1300,6 +1312,7 @@ class SignalBrowser(QWidget):
         layout.addLayout(search)
         layout.addLayout(filters)
         layout.addWidget(self.tree, 1)
+        layout.addWidget(self.hint_label)
         layout.addWidget(self.add_button)
 
         self.search_input.textChanged.connect(lambda _text: self._apply_filters())

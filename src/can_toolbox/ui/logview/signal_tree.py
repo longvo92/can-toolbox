@@ -4,13 +4,17 @@ from __future__ import annotations
 
 import re
 
-from PySide6.QtCore import QMimeData, Qt, Signal
-from PySide6.QtGui import QKeySequence
+from PySide6.QtCore import QEvent, QMimeData, QModelIndex, QPointF, QRect, QRectF, Qt, Signal
+from PySide6.QtGui import QColor, QKeySequence, QPainter, QPen
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
     QHeaderView,
     QMenu,
+    QStyle,
+    QStyledItemDelegate,
+    QStyleOptionViewItem,
+    QToolTip,
     QTreeWidget,
     QTreeWidgetItem,
     QTreeWidgetItemIterator,
@@ -18,11 +22,75 @@ from PySide6.QtWidgets import (
 
 from can_toolbox.canlog.refs import SignalRef
 from can_toolbox.canlog.text import one_line
+from can_toolbox.ui import theme as app_theme
 from can_toolbox.ui.graphics import refs_to_mime
+from can_toolbox.ui.logview.signal_set import MAX_SIGNALS
 
 SIGNAL_COLUMN = 0
 DESCRIPTION_COLUMN = 1
 OWNER_ROLE = Qt.ItemDataRole.UserRole + 1
+# The strip at the right of a signal's name that holds its plot button or its mark.
+MARK_WIDTH = 22
+MARK_TIPS = {
+    "plot": "Plot in this Graphics tab (Enter)",
+    "plotted": "In the active Graphics tab",
+    "hidden": "Listed in this tab but not drawn: tick or select it in the signal list (at most {count} per tab).",
+}
+
+
+class _MarkDelegate(QStyledItemDelegate):
+    """Draws the name column of a :class:`SignalTree`: the plot button or the membership mark at its right.
+
+    One delegate for every row (no per-row widgets); what to draw comes from :meth:`SignalTree.mark`.
+    """
+
+    def __init__(self, tree: SignalTree) -> None:
+        super().__init__(tree)
+        self.tree = tree
+
+    def paint(self, painter, option, index) -> None:
+        tree = self.tree
+        current = tree.currentIndex()
+        focused = tree.hasFocus() and current.row() == index.row() and current.parent() == index.parent()
+        mark = tree.mark(index, bool(option.state & QStyle.StateFlag.State_MouseOver), focused)
+        if not mark:
+            super().paint(painter, option, index)
+            return
+        styled = QStyleOptionViewItem(option)
+        self.initStyleOption(styled, index)
+        style = tree.style()
+        room = style.subElementRect(QStyle.SubElement.SE_ItemViewItemText, styled, tree).width() - MARK_WIDTH
+        styled.text = styled.fontMetrics.elidedText(styled.text, Qt.TextElideMode.ElideRight, max(room, 0))
+        style.drawControl(QStyle.ControlElement.CE_ItemViewItem, styled, painter, tree)
+        _paint_mark(painter, tree.mark_rect(index), mark)
+
+    def helpEvent(self, event, view, option, index) -> bool:
+        if event.type() == QEvent.Type.ToolTip and self.tree.mark_rect(index).contains(event.pos()):
+            mark = self.tree.mark(index, hovered=True)
+            if mark:
+                QToolTip.showText(event.globalPos(), self.tree.translate(MARK_TIPS[mark], count=MAX_SIGNALS), view)
+                return True
+        return super().helpEvent(event, view, option, index)
+
+
+def _paint_mark(painter, rect: QRect, mark: str) -> None:
+    """A plot button (``plot``), a filled dot (``plotted``) or a ring (``hidden``: listed, not drawn)."""
+    theme = app_theme.current_theme()
+    centre = QPointF(rect.center()) + QPointF(0.5, 0.5)
+    painter.save()
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    if mark == "plot":
+        side = min(rect.width(), rect.height()) - 2
+        box = QRectF(centre.x() - side / 2, centre.y() - side / 2, side, side)
+        painter.setPen(QPen(QColor(theme.accent), 1))
+        painter.setBrush(QColor(theme.accent_soft))
+        painter.drawRoundedRect(box, 3, 3)
+        app_theme.icon("graph-add").paint(painter, box.toRect().adjusted(2, 2, -2, -2))
+    else:
+        painter.setPen(QPen(QColor(theme.accent if mark == "plotted" else theme.muted_strong), 1.5))
+        painter.setBrush(QColor(theme.accent) if mark == "plotted" else Qt.BrushStyle.NoBrush)
+        painter.drawEllipse(centre, 4, 4)
+    painter.restore()
 
 
 class SignalTree(QTreeWidget):
@@ -49,6 +117,87 @@ class SignalTree(QTreeWidget):
         header.customContextMenuRequested.connect(self._header_menu)
         self.setColumnWidth(SIGNAL_COLUMN, 190)
         self.itemDoubleClicked.connect(self._activate)
+        # Translates a tooltip; the browser hands in its binder's.
+        self.translate = lambda key, **_parameters: key
+        # The signals listed in the active Graphics tab: True when drawn. Looked up once per painted row.
+        self._members: dict[SignalRef, bool] = {}
+        self._pressed: SignalRef | None = None  # its plot button is held down
+        self._clicked: SignalRef | None = None  # added by the last press: its double-click adds nothing more
+        self.setItemDelegateForColumn(SIGNAL_COLUMN, _MarkDelegate(self))
+
+    # -- the plot button and the membership mark ---------------------------------------
+
+    def set_membership(self, members: dict[SignalRef, bool]) -> None:
+        """What the active Graphics tab lists, and whether each is drawn."""
+        if members != self._members:
+            self._members = members
+            self.viewport().update()
+
+    def mark(self, index: QModelIndex, hovered: bool = False, focused: bool = False) -> str:
+        """What the row of ``index`` shows: ``plot`` (the button, on a hovered or focused signal that is not
+        listed), ``plotted``, ``hidden`` (listed, not drawn) or ``""``."""
+        ref = index.siblingAtColumn(SIGNAL_COLUMN).data(Qt.ItemDataRole.UserRole)
+        if not ref:
+            return ""
+        drawn = self._members.get(ref)
+        if drawn is None:
+            return "plot" if hovered or focused else ""
+        return "plotted" if drawn else "hidden"
+
+    def mark_rect(self, index: QModelIndex) -> QRect:
+        """Where the button or mark of the row of ``index`` is, inside the viewport."""
+        rect = self.visualRect(index.siblingAtColumn(SIGNAL_COLUMN))
+        right = min(rect.right(), self.viewport().width() - 1)
+        return QRect(right - MARK_WIDTH + 1, rect.top(), MARK_WIDTH, rect.height())
+
+    def _button_at(self, point) -> SignalRef | None:
+        """The signal whose plot button is under ``point`` (a listed one has a mark, not a button)."""
+        index = self.indexAt(point)
+        if not index.isValid() or not self.mark_rect(index).contains(point):
+            return None
+        ref = index.siblingAtColumn(SIGNAL_COLUMN).data(Qt.ItemDataRole.UserRole)
+        return ref if ref and ref not in self._members else None
+
+    def mousePressEvent(self, event) -> None:
+        self._clicked = None
+        if event.button() == Qt.MouseButton.LeftButton and not event.modifiers():
+            ref = self._button_at(event.position().toPoint())
+            if ref:
+                self._pressed = ref  # the view does not see it: the selection stays as it is
+                event.accept()
+                return
+        super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event) -> None:
+        if self._pressed is None:
+            super().mouseMoveEvent(event)
+
+    def mouseReleaseEvent(self, event) -> None:
+        ref, self._pressed = self._pressed, None
+        if ref is None:
+            super().mouseReleaseEvent(event)
+            return
+        if self._button_at(event.position().toPoint()) == ref:
+            self._clicked = ref
+            self.signal_activated.emit(ref)
+        event.accept()
+
+    def mouseDoubleClickEvent(self, event) -> None:
+        point = event.position().toPoint()
+        index = self.indexAt(point)
+        if (self._clicked is not None and self.mark_rect(index).contains(point)
+                and index.siblingAtColumn(SIGNAL_COLUMN).data(Qt.ItemDataRole.UserRole) == self._clicked):
+            event.accept()
+            return
+        super().mouseDoubleClickEvent(event)
+
+    def focusInEvent(self, event) -> None:
+        super().focusInEvent(event)
+        self.viewport().update()
+
+    def focusOutEvent(self, event) -> None:
+        super().focusOutEvent(event)
+        self.viewport().update()
 
     def set_headers(self, signal: str, description: str) -> None:
         self.setHeaderLabels([signal, description])
@@ -182,6 +331,13 @@ class SignalTree(QTreeWidget):
             self.copy_names()
             event.accept()
             return
+        if (event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter)
+                and not event.modifiers() & ~Qt.KeyboardModifier.KeypadModifier):
+            item = self.currentItem()
+            if item is not None and item.data(SIGNAL_COLUMN, Qt.ItemDataRole.UserRole):
+                self._activate(item, SIGNAL_COLUMN)  # what the row's plot button does
+                event.accept()
+                return
         super().keyPressEvent(event)
 
     def mimeData(self, items):

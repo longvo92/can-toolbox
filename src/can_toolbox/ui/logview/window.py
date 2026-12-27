@@ -77,7 +77,7 @@ from can_toolbox.ui.logview.pins import PinnedPanel
 from can_toolbox.ui.logview.recent import RecentFiles
 from can_toolbox.ui.logview.sample_control import SampleController
 from can_toolbox.ui.logview.signal_panel import SignalPanel, build_y_range_menu
-from can_toolbox.ui.logview.signal_set import SignalSet
+from can_toolbox.ui.logview.signal_set import MAX_SIGNALS, SignalSet
 from can_toolbox.ui.logview.sort_control import TraceSortController
 from can_toolbox.ui.logview.source_control import SourceController
 from can_toolbox.ui.logview.tasks import Task, decode_series
@@ -89,7 +89,7 @@ from can_toolbox.ui.logview.workspace_control import WorkspaceController
 from can_toolbox.ui.theme import icon as themed_icon
 from can_toolbox.ui.theme import manager as theme_manager
 from can_toolbox.ui.tool_windows import ToolWindow
-from can_toolbox.ui.widgets import TextBinder, add_menu_heading
+from can_toolbox.ui.widgets import TextBinder, add_menu_heading, with_shortcut
 
 _LOADING_DBC = "Loading the DBC files…"
 DETAIL_VISIBLE_KEY = "logview/trace/detail_visible"
@@ -232,6 +232,7 @@ class LogViewerWindow(QMainWindow):
         self.marker_control = MarkerController(self)
         self.logs_panel.notes = self.merge_entry_notes
         self.filters = FilterBar(self._binder, settings=self._settings)
+        self._bind_shortcut_tips()
         self.condition = ConditionController(self)
         self._online = None  # the OnlineMeasurement, created on the first Start
         self.sort_control = TraceSortController(self)
@@ -302,17 +303,15 @@ class LogViewerWindow(QMainWindow):
         self.add_logs_action = self._action("Add Logs…")
         self.add_folder_action = self._action("Add Folder…")
         self.start_action = self._action("Start Measurement", "F9", icon="start")
-        self.stop_action = self._action("Stop Measurement", icon="stop")
+        self.stop_action = self._action("Stop Measurement", "Esc", icon="stop", alternate="Shift+F9")
         self._binder.bind(self.start_action.setIconText, "Start")
         self._binder.bind(self.stop_action.setIconText, "Stop")
-        self.stop_action.setShortcuts([QKeySequence(Qt.Key.Key_Escape), QKeySequence("Shift+F9")])
         self.stop_action.setEnabled(False)
         self.fit_action = self._action("Fit", "Ctrl+0", icon="fit")
         self.fit_x_action = self._action("Fit X", "Ctrl+Shift+X", icon="fit-x")
         self.fit_y_action = self._action("Fit Y", "Ctrl+Shift+Y", icon="fit-y")
-        self.zoom_in_action = self._action("Zoom In", "Ctrl++", icon="zoom-in")
         # Ctrl+= is the same key without Shift; the first one is what menus show.
-        self.zoom_in_action.setShortcuts([QKeySequence("Ctrl++"), QKeySequence("Ctrl+=")])
+        self.zoom_in_action = self._action("Zoom In", "Ctrl++", icon="zoom-in", alternate="Ctrl+=")
         self.zoom_out_action = self._action("Zoom Out", "Ctrl+-", icon="zoom-out")
         # Cursor (t1) and 2 Cursors (t1, t2, Δt) exclude each other; switching the one on shows the other's
         # state off, and switching the one that is on off leaves no cursor. Ctrl+. and Ctrl+, are the same buttons.
@@ -329,7 +328,6 @@ class LogViewerWindow(QMainWindow):
         self.info_action = self._action("Log Info", icon="info")
         self.signal_search_action = self._action("Signal search…", icon="search")
         self.new_graphics_action = self._action("New Graphics", "Ctrl+T", icon="graph-add")
-        self._binder.bind(self.new_graphics_action.setToolTip, "New Graphics (Ctrl+T)")
         self.detail_action = self._action("Detail View", icon="detail", checkable=True)
         self.palette_action = self._action("Command Palette…", "Ctrl+K")
         self.expand_all_action = self._action("Expand All")
@@ -351,17 +349,35 @@ class LogViewerWindow(QMainWindow):
         for action in self.graph_actions:
             self.addAction(action)
 
-    def _action(self, key: str, shortcut: str = "", *, icon: str = "", checkable: bool = False) -> QAction:
+    def _action(self, key: str, shortcut: str = "", *, icon: str = "", checkable: bool = False,
+                alternate: str = "") -> QAction:
         action = QAction(self)
         self._binder.bind(action.setText, key)
-        self._binder.bind(action.setToolTip, key)
-        if shortcut:
-            action.setShortcut(shortcut)
+        if shortcut:  # the first is what menus and tooltips show
+            action.setShortcuts([QKeySequence(keys) for keys in (shortcut, alternate) if keys])
+        self._binder.bind(lambda text: action.setToolTip(with_shortcut(text, action)), key)
         if icon:
             action.setProperty("iconName", icon)
             action.setIcon(themed_icon(icon))
         action.setCheckable(checkable)
         return action
+
+    def _bind_shortcut_tips(self) -> None:
+        """The trace's arrow and search controls say their keys, as the actions that hold them do."""
+        self._binder.bind(lambda text: setattr(self.trace, "arrow_tip", text), "Show signals (→ or double-click)")
+        bar = self.filters
+        # Each key is the action's own, so this runs after the action has its new text in a language switch.
+        for widget, action, key in ((bar.find_prev_button, self.find_previous_action, "Find Previous"),
+                                    (bar.find_next_button, self.find_next_action, "Find Next"),
+                                    (bar.search_input, self.find_action, "Find in Trace")):
+            def tip(_text, widget=widget, action=action) -> None:
+                # A search field that shows an error gets the hint back once the error is gone.
+                if widget.property("invalid") is True:
+                    widget.setProperty("normalToolTip", action.toolTip())
+                else:
+                    widget.setToolTip(action.toolTip())
+
+            self._binder.bind(tip, key)
 
     # -- Graphics pages --------------------------------------------------------------
 
@@ -388,7 +404,7 @@ class LogViewerWindow(QMainWindow):
         from can_toolbox.ui.settings_dialog import cursor_width, line_width, show_samples
 
         signals = SignalSet(self)
-        graph = GraphPanel(self._binder, actions=self.graph_actions)
+        graph = GraphPanel(self._binder, actions=self.graph_actions, step_actions={"open_log": self.open_action})
         graph.set_line_width(line_width(self._settings))
         graph.set_time_digits(self.model.time_digits)
         graph.set_cursor_width(cursor_width(self._settings))
@@ -940,8 +956,11 @@ class LogViewerWindow(QMainWindow):
         self._build_option_actions()
         # The search field in the middle of the menu row: a click on it, or Ctrl+K, opens the command list below it.
         self.command_search = MenuBarSearch(self.menuBar())
-        self._binder.bind(self.command_search.field.setPlaceholderText, "Search commands (Ctrl+K)")
-        self.command_search.field.activated.connect(self.open_command_palette)
+        field = self.command_search.field
+        self._binder.bind(lambda text: field.setPlaceholderText(with_shortcut(text, self.palette_action)),
+                          "Search commands")
+        self._binder.bind(lambda _text: field.setToolTip(self.palette_action.toolTip()), "Command Palette…")
+        field.activated.connect(self.open_command_palette)
 
         self.measurement_menu = self.menuBar().addMenu("")
         self._binder.bind(self.measurement_menu.setTitle, "Measurement")
@@ -3193,10 +3212,16 @@ class LogViewerWindow(QMainWindow):
             if members:
                 plans.append(LanePlan(lane.owner, members, lane.y_range))
         self.graph.show_lanes(plans)
+        self._mark_listed_signals()
         self.signal_panel.set_view_state(self.series_for, self._is_pending, tuple(self.graph.cursor_time),
                                          self.graph.measuring, self.graph.x_range())
         self._set_controls_enabled()
         self._request_decode()
+
+    def _mark_listed_signals(self) -> None:
+        """Tell the Signal Browser what the active Graphics tab lists, so a row is marked without searching it."""
+        drawn = set(self.signals.visible_entries())
+        self.signal_browser.tree.set_membership({entry.ref: entry in drawn for entry in self.signals.entries()})
 
     def _is_pending(self, ref) -> bool:
         """No samples yet, which is not the same as not being in the log: queued or being decoded."""
@@ -3262,8 +3287,6 @@ class LogViewerWindow(QMainWindow):
 
     def _signals_capped(self, page) -> None:
         """Say that not every signal asked for is drawn: in the status bar and beside the graph's buttons."""
-        from can_toolbox.ui.logview.signal_set import MAX_SIGNALS
-
         message = "A Graphics tab draws at most {count} signals; the others stay in the list, unticked."
         self._set_status(message, count=MAX_SIGNALS)
         page.graph.show_notice(message, count=MAX_SIGNALS)
@@ -3272,9 +3295,15 @@ class LogViewerWindow(QMainWindow):
         """Add ``ref`` to the signal list, in the group the panel has selected."""
         if self.view is None:
             return
-        if self.signals.entry_for(ref) is not None:
-            if not quiet:
+        entry = self.signals.entry_for(ref)
+        if entry is not None:
+            if quiet:
+                return
+            if entry in self.signals.visible_entries():
                 self._set_status("{signal} is already in the list.", signal=ref.signal)
+            else:
+                self._set_status("{signal} is listed but not drawn: tick or select it in the signal list "
+                                 "(at most {count} per tab).", signal=ref.signal, count=MAX_SIGNALS)
             return
         if not self._in_log(ref):
             if not quiet:

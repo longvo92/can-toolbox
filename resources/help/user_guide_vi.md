@@ -156,10 +156,13 @@ Mở **Hiển thị → Danh sách signal**, có ô tìm kiếm và bộ lọc *
 
 | Để vẽ | Cách làm |
 |---|---|
-| Một signal | Nhấp đúp, hoặc chọn rồi bấm **Thêm vào đồ thị** |
+| Một signal | Bấm nút vẽ trên dòng của nó (bàn phím: **Enter**), nhấp đúp, hoặc kéo vào đồ thị |
 | Mọi signal của một message | Chọn dòng message rồi bấm **Thêm vào đồ thị** |
 | Từ trace | Nhấp đúp một dòng signal, hoặc chuột phải → **Vẽ signal này** |
 | Cả message từ trace | Kéo dòng message vào đồ thị hoặc danh sách signal: một nhóm mang tên message |
+
+Trong Danh sách signal, chấm tròn đánh dấu signal mà tab đồ thị đang mở đang vẽ, vòng tròn rỗng là signal có trong
+danh sách nhưng chưa được vẽ: tick nó trong danh sách cạnh đồ thị.
 
 Ctrl+C (hoặc chuột phải → **Sao chép tên**) chép tên các dòng đang chọn; **Sao chép** chép cả dòng. Mỗi signal có
 một plot riêng trên cùng trục thời gian và giữ giá trị cho tới frame kế tiếp. Một tab đồ thị vẽ tối đa 20 signal; danh

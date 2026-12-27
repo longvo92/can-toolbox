@@ -68,6 +68,17 @@ SHELL_VI = {
     "Pick signals from the open log and add them to the graph.":
         "Chọn signal trong log đang mở và thêm vào đồ thị.",
     "{signal} is already in the list.": "{signal} đã có trong danh sách.",
+    "{signal} is listed but not drawn: tick or select it in the signal list (at most {count} per tab).":
+        "{signal} có trong danh sách nhưng chưa được vẽ: tick hoặc chọn nó trong danh sách cạnh đồ thị "
+        "(mỗi tab tối đa {count}).",
+    "Double-click or drag a signal to plot it, or use the button on its row (Enter).":
+        "Nhấp đúp hoặc kéo một signal để vẽ, hoặc dùng nút trên dòng của nó (Enter).",
+    "Plot in this Graphics tab (Enter)": "Vẽ trong tab đồ thị này (Enter)",
+    "In the active Graphics tab": "Đã có trong tab đồ thị đang mở",
+    "Listed in this tab but not drawn: tick or select it in the signal list (at most {count} per tab).":
+        "Có trong danh sách của tab này nhưng chưa được vẽ: tick hoặc chọn nó trong danh sách cạnh đồ thị "
+        "(mỗi tab tối đa {count}).",
+    "Show signals (→ or double-click)": "Xem signal (→ hoặc nhấp đúp)",
     "Cannot plot {signal}: not in this log": "Không vẽ được {signal}: không có trong log này",
     "Previous change": "Lần đổi giá trị trước",
     "Next change": "Lần đổi giá trị sau",
@@ -98,7 +109,6 @@ SHELL_VI = {
     "Log": "Log",
     "Missing files: {count}": "Thiếu file: {count}",
     "Click to locate the files this workspace needs.": "Bấm để chỉ lại các file workspace này cần.",
-    "New Graphics (Ctrl+T)": "Đồ thị mới (Ctrl+T)",
     "Select one signal in the list to step through its changes.": "Chọn một signal trong danh sách để nhảy qua các lần đổi giá trị.",
     "Select one signal in the list to step through its samples.": "Chọn một signal trong danh sách để nhảy qua các sample.",
     "No later change.": "Không còn lần đổi giá trị nào sau.",
@@ -229,8 +239,6 @@ SHELL_VI = {
     "Searching frames by ID, range, message or signal name": "Tìm frame theo ID, khoảng ID, tên message hoặc signal",
     "Searching by a condition on signal values": "Tìm theo điều kiện trên giá trị signal",
     "The search filters the trace.": "Kết quả tìm lọc trace.",
-    "Find previous (Shift+F3)": "Tìm ngược (Shift+F3)",
-    "Find next (F3)": "Tìm tiếp (F3)",
     "Find in Trace": "Tìm trong trace",
     "Find Next": "Tìm tiếp",
     "Find Previous": "Tìm ngược",
@@ -408,7 +416,7 @@ SHELL_VI = {
     "Add Signals": "Thêm signal",
     "Command Palette…": "Bảng lệnh…",
     "Type a command, a log or a signal": "Gõ lệnh, log hoặc signal",
-    "Search commands (Ctrl+K)": "Tìm lệnh (Ctrl+K)",
+    "Search commands": "Tìm lệnh",
     "Copy Runtime Info": "Sao chép thông tin phiên bản",
     "No match": "Không tìm thấy",
     "Add DBC…": "Thêm DBC…",
