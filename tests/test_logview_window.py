@@ -581,7 +581,7 @@ def test_default_screen_is_graphics_and_trace(window):
     assert not window.browser_dock.isVisible()
     assert window.trace_dock.isVisible() and not window.graph.toolbar.isHidden()
     # The trace is a dock of the main window, with its filter bar
-    assert not window.trace_dock.isFloating() and window.trace_dock.widget() is window.trace_panel
+    assert not window.trace_dock.isFloating() and window.trace_dock.isAncestorOf(window.trace_panel)
     assert window.filters.isAncestorOf(window.filters.search_input)
     assert window.trace_panel.isAncestorOf(window.filters)
     assert window.trace_dock.isAncestorOf(window.trace)
@@ -614,7 +614,7 @@ def test_panels_open_in_place_from_the_trace(window, log_files):
     assert not panel.isHidden() and panel.isFloating()  # a panel opens as a window of its own
 
     window.signal_search_action.trigger()
-    assert window.browser_dock.isVisible() and window.browser_dock.widget() is window.signal_browser
+    assert window.browser_dock.isVisible() and window.browser_dock.isAncestorOf(window.signal_browser)
     window.browser_dock.close()
     window.hide()
 
@@ -2192,10 +2192,12 @@ def _titles(menu):
 
 def test_the_view_menu_holds_commands_and_the_options_are_in_settings(window):
     assert _titles(window.view_menu) == [
-        "Trace", "Logs", "Markers", "DBC Files", "Statistics", "Log Info", "Signal Browser",
-        "Expand All", "Collapse All", "Cursor", "2 Cursors", "Default All Y", "Find", "Marker Actions",
+        "Trace", "Logs", "Markers", "DBC Files", "Statistics", "Log Info", "Signal Browser", "Reset Panel Layout",
+        "Expand All", "Collapse All", "Cursor", "2 Cursors", "Graphics", "Find", "Marker Actions", "Undo Remove",
     ]
-    assert _titles(window.find_menu) == ["Find in Trace", "Find Next", "Find Previous", "Go to Time…"]
+    assert _titles(window.graphics_menu) == ["Fit X", "Fit Y", "Default All Y"]
+    assert _titles(window.find_menu) == ["Find in Trace", "Find Next", "Find Previous", "Go to Time…",
+                                         "Clear Trace Filters"]
     assert _titles(window.marker_menu) == ["New Marker…", "Add Marker at Cursor", "Next Marker", "Previous Marker"]
     assert window.signal_browser_action.isCheckable() and not window.signal_browser_action.isChecked()
     assert window.signal_browser_action.icon().isNull()  # an icon would hide the tick

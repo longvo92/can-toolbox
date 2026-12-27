@@ -99,6 +99,8 @@ def test_reloading_keeps_the_search_field_focused_and_the_filter_row_in_place(wi
     window.show()
     QApplication.processEvents()
     field, bar = window.filters.search_input, window.filter_area.horizontalScrollBar()
+    window.filter_area.setFixedWidth(150)  # narrower than moving controls into the menu can make the row
+    QApplication.processEvents()
     assert bar.maximum() > 0, "the row must be too wide for this test"
     field.setFocus()
     window.reload_action.trigger()

@@ -193,7 +193,13 @@ class MarkerController:
         if any(self._is_log(marker_id) for marker_id in ids):
             self.window._set_status("Markers from the log are locked: hide them instead.")
             return False
-        return self._apply(self.markers.remove, ids)
+        doomed = tuple(marker for marker in self.markers.user() if marker.id in ids)
+        start_time = self.markers.start_time
+        if not self._apply(self.markers.remove, ids):
+            return False
+        if doomed:
+            self.window.undo_control.markers_removed(MarkerSet(doomed, start_time))
+        return True
 
     def _is_log(self, marker_id: int) -> bool:
         try:
@@ -217,7 +223,9 @@ class MarkerController:
             )
             if answer != QMessageBox.StandardButton.Yes:
                 return False
+        removed = MarkerSet(self.markers.user(), self.markers.start_time)
         self.set_markers(self.markers.remove_user())
+        window.undo_control.markers_removed(removed)
         return True
 
     def set_visible(self, ids, visible: bool) -> None:

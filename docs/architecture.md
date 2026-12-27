@@ -37,7 +37,7 @@ CAN Toolbox is a GUI-only PySide6 app. The application window is the log viewer;
 | `ui/logview/panels.py`, `trace.py`, `tasks.py`, `dialogs.py` | Dockable filter bar and signal browser, trace table factories, `TraceModel`, the `Task` thread and the Export dialogs; DBC assignments live in `dbc_set.py` (`DbcSet`) and are edited in the `dbc_panel.py` dock, a CANoe-style Channels > CAN > channel > DBC tree |
 | `ui/logview/log_set.py`, `log_entries.py`, `log_reads.py`, `source_control.py`, `logs_panel.py` | The open logs, their state and queued reads (`log_entries.py` and `log_reads.py` are Qt-free), the worker that reads them and the Logs panel |
 | `ui/logview/signal_set.py`, `signal_panel.py`, `graph_pages.py` | What a Graphics tab shows, its signal list, and the tabs |
-| `ui/logview/*_control.py` | One controller per concern: sort, condition, markers, measurement, sources, workspace |
+| `ui/logview/*_control.py` | One controller per concern: sort, condition, markers, measurement, sources, workspace, undo |
 | `ui/logview/dbc_lookup_panel.py`, `find_field.py`, `export_dialog.py`, `hardware_dialog.py`, `bitrate_dialog.py` | DBC Lookup and the shared find bar, Export, Hardware Configuration and Bitrates dialogs |
 | `ui/main_window.py` | Shell on top of the viewer: adds DBC Compare… to Tools, Settings/Help menus, settings migration, language propagation, close guard |
 | `ui/tool_windows.py` | `ToolWindow`: one tool widget in its own window, geometry remembered per tool |
@@ -75,12 +75,22 @@ The `classic-v067` pipeline matches same-relative-path files first, then conside
 
 ### Layout and panels
 
-- The first screen is Graphics with its signal list beside it and the Trace docked on its left (`trace_dock`, View → Trace, about 40 % of the width at first; it carries the filter bar above the view: one search field whose text `canlog.search.parse_search` classifies as a frame query or a signal condition, a Filter toggle that switches between filtering the trace and stepping through matches, a Filters menu for channel, source, direction and error frames, and the Mode and Time combos).
+- The first screen is Graphics with its signal list beside it and the Trace docked on its left (`trace_dock`, View → Trace, about half of the width at first (`TRACE_SHARE`, `TRACE_LEAST`); it carries the filter bar above the view: one search field whose text `canlog.search.parse_search` classifies as a frame query or a signal condition, a Filter toggle that switches between filtering the trace and stepping through matches, a Filters menu for channel, source, direction and error frames, and the Mode and Time combos).
 - Every other panel — Logs, DBC Files, Markers, Statistics, Log Info and the Signal Browser — is a `QDockWidget` too, but floats and starts hidden: `open_panel` shows it as a window of its own, cascaded from the main window the first time (`_place_panel`), and the user can drag it into the left or right column.
 - Every dock is allowed only left or right (or floating), so nothing takes the graph's height, and the menus' shortcuts are added to every dock so they work from a floating panel (`STATE_VERSION` 7 resets a layout saved by an older version once).
 - A window narrower than `COLLAPSE_WIDTH` hides the docked panels (never the Trace) and brings back the ones it hid.
-- `show_log_info` brings Log Info up after every load without taking the focus.
+- Dock title bars are `logview/dock_chrome.PanelChrome`, one per dock: docked, the bar holds the title, the float button and close (only the float button when the dock is one of several tabs, since the tab names it); floating, the dock keeps the system frame, so moving, resizing and double-click redock stay native, and a **Dock** row sits inside it. Ctrl+Shift+D toggles the panel that has the focus. Custom title bars are removed before `restoreState`, or a panel saved floating would come back shifted.
+- A laptop screen: the window opens at `initial_size` (inside the screen) with `MINIMUM_SIZE`. `FilterBar.fit` moves controls into its overflow menu in the order of `_steps` before the row scrolls; a Show button with filters on is the last to go. `TraceView.fit_columns` sizes Time, Name and Data (Data never under eight bytes, the Name column narrow without a DBC) and leaves a column the user resized alone; the pinned table follows the trace's widths. `SignalListSpace` collapses a tab's signal list while it lists nothing and restores the width it had.
+- View → Reset Panel Layout (`reset_panel_layout`) puts docks and graph splitters back to what a new window builds. It changes layout only, not data, column widths or the window's geometry.
+- A load opens no panel. What to do next is one value: `_guidance_facts` collects what the measurement and the delivered worker results already say (nothing is read or decoded for a hint), `logview/guidance.py` (no Qt) turns it into a state with its text, buttons and busy bar, and the empty graph draws it. Success ("matches") needs an applied database that describes a data frame of the log on its channel; an assignment alone proves nothing. `_update_next_step` refreshes it, the status bar summary (active logs, channels, frames of the measurement, not of the filtered trace) and the **Warnings** button, which stands in for Log Info while it is closed.
 - Toolbar icons come from `resources/icons` through `theme.icon`, re-tinted on every theme change.
+- Drag and drop: the preview and the drop read one plan, so they cannot disagree. For files, `logview/drop_plan.plan_files` (no Qt widgets) sorts the paths into workspace, logs, DBCs and rejected with a reason (live measurement, busy window); signals and messages go through `_plot_state` / `_message_refs`, DBC targets through `DbcSet.split` / `can_assign`, leaving the sample through `SampleControl.would_leave`. `ui/drop_preview.DropPreview` is the overlay on each target; it is transparent to the mouse, so the drop still reaches the widget under it, and it clears itself on leave, drop and Escape.
+- The strip between the filter row and the Trace follows the same pattern: `_trace_facts` collects, `logview/trace_summary.py` (no Qt) words it (what a row is, the restrictions in force, matched against total frames, why something asked for is not shown) and `TraceStrip` draws it. A restriction's link calls the `FilterBar` method that owns that state; the strip keeps no filter state of its own. A condition that is being evaluated or has failed claims no match count.
+
+### Sample data
+
+- **Explore sample data** (`logview/sample_control.py`) is offered only on an empty session (nothing assigned, open, pending or plotted). The exe bundles the two files of `app_paths.SAMPLE_FILES` from `examples/sample` (`scripts/build.py` stops when one is missing); `materialize_sample` copies them to `%LOCALAPPDATA%\CAN Toolbox\sample` first, so that no path into the exe's temporary `_MEIPASS` folder is ever stored, and a saved sample workspace restores them again before it looks for missing files.
+- A path inside that folder is a sample path: it stays out of the last log, Recent Logs, the remembered DBC assignments and export folders, and opening or adding any other log, or starting a measurement, leaves the sample first (DBCs the user added are kept).
 
 ### Open logs and reading
 
@@ -89,6 +99,10 @@ The `classic-v067` pipeline matches same-relative-path files first, then conside
 - Each read is a `SourceRead` fixed when it starts (`log_reads.py`: path, offset, DBC snapshot, and the Add or Locate intents of its path); its result is applied only while it is the running read, and closing the log withdraws it, so a result cannot land on another log's entry or bring a closed log back.
 - Whether two paths are one log is decided in one place, `canlog/paths.py` (`path_key`: absolute, normalized and case-folded where the file system ignores case); the open logs, the read queue and its intents, the workspace restore and pinned events all compare through it, while displayed and saved paths keep their spelling and an open log keeps its own spelling when it is read again.
 - The window stays busy (`Task.active`) until a worker's `finished` has been delivered, not just until its thread ends.
+- Cancel is cooperative: it is asked between read batches, merge steps and DBC files. Sorting and one DBC file run to
+  their end, shown as **Cancelling…**; after the read the bar turns to activity (`Task.stage`). Closing the window drops
+  everything queued (`SourceController.drop_waiting`) and waits for the main worker without a time limit, because
+  destroying a running thread aborts the process.
 - Opening a workspace first asks about the DBC files and logs it names that are no longer there (`canlog.missing.find_missing`, `MissingFilesDialog`; `apply_replacements` returns the workspace with the chosen files, a replaced workspace stays unsaved), then sets the DBCs, loads every log it names and restores filters, groups, plots and cursors once the views exist.
 - Tests that wait on these threads must release the GIL (`time.sleep`), because `QTest.qWait` holds it and starves imports and JIT compilation on the worker.
 
@@ -96,8 +110,11 @@ The `classic-v067` pipeline matches same-relative-path files first, then conside
 
 - The Graphics tabs are `GraphPage`s (`ui/logview/graph_pages.py`: a `SignalSet`, its `SignalPanel` and its `GraphPanel`) on a `QTabWidget`; `window.graph`, `.signals` and `.signal_panel` are the page on screen, only that page decodes and draws (a hidden page just notes `stale`), the series cache is shared by all pages, and when the tab changes the new page takes over the time range, cursors and markers; workspace format 8 stores one `GraphicsPage` per tab.
 - `SignalSet` holds what the graph draws: groups, per-signal visibility and a colour fixed when a signal is added.
+- Undo Remove (`logview/undo_control.py`, newest `UNDO_LIMIT` removals) records only what the user removed: `SignalSet.delete` emits a `Removal` (the objects and their positions) that `SignalSet.restore` puts back, and `MarkerController` hands over the removed user markers, which `MarkerSet.restore` adds back through `set_markers` on the current time base. `remove`, `delete_group` and `clear` are the app's own and record nothing. New/Open Workspace (and a deferred workspace restore) empty the history; closing a tab drops its steps. Ctrl+Z in a text field stays with the field, which takes the key first.
 - In Ctrl+click plot mode the panel selection replaces the visibility flags and every checkbox is ticked and inert.
 - A page draws at most `signal_set.MAX_SIGNALS` (20) signals: the list is not capped, `SignalSet` ticks no more than that (every path: add, message, tick, plot mode, workspace restore) and emits `capped`, which the window turns into the status line and graph notice; the lanes share the canvas height through equal row stretch, without a scroll area, and `SignalAxis` thins its numbers to the text height (`axis_ticks.number_ticks`).
+- The Signal Browser's plot button and membership mark are painted by one item delegate (`signal_tree.py`), from a `{ref: drawn}` map the window hands over on every graph refresh (`_mark_listed_signals`), so painting a row never searches the `SignalSet`; the button and Enter emit the same `signal_activated` as a double-click, into `plot_signal`.
+- A tooltip that names a key takes it from the bound action (`widgets.with_shortcut`); no translated string carries a key of its own.
 - Graphics decode a message once per channel (`SignalSource` cache) on a decode `Task` (`decode_series`), one at a time: every entry in the signal list is queued, ticked or not (also in Ctrl+click plot mode and past the cap, so the panel shows the values of every row), `series_for` only reads `LogEntry.series`, and a result whose `SignalSource` was replaced meanwhile (reload, DBC change) is dropped and asked again; `SignalSource.has_signal` checks a ref without decoding; each visible signal is one pyqtgraph plot with `stepMode="right"`, peak downsampling and clip-to-view, X-linked to the first, at most `MAX_PLOTS` lanes.
 - `show_lanes` is incremental: lanes are `_LaneView`s keyed by signal-list entry, so adding, hiding, reordering or removing a signal creates, drops or re-rows only those plots; the first lane owns the time axis and the others `setXLink` to it, and a full rebuild happens only for theme or line-width changes, always keeping the range.
 - Each `LogEntry` keeps its graph range and cursors while another log is active.
@@ -159,7 +176,13 @@ The grid is painted by the axes, which pyqtgraph puts above the view box; `Graph
 
 ## Export
 
-- Export runs on the same `Task` as loading, on any open log.
+- Export runs on the same `Task` as loading, on any open log. `ui/logview/export_run.py` reports one run: the format
+  being written (`run_export(stage=...)`, with a frame count for the frame-by-frame formats only) and, when it is
+  cancelled or fails, the files already complete (`file_callback`).
+- A file is complete or absent: every writer saves beside its target and moves it into place; the MAT files of one signal
+  format are moved together, and a Dataset is copied from the MATLAB scratch folder, which may be on another drive.
+  Cancel is asked while frames are written, between decoded messages, before a move and while MATLAB runs; a
+  `savemat` call cannot be interrupted.
 - `write_blf` mirrors the reader's object layouts (CAN_MESSAGE, CAN_FD_MESSAGE_64, CAN_ERROR_EXT) in 128 KiB zlib containers, floors the header start to the millisecond and carries the remainder in each object's nanosecond offset, and writes through a temporary file.
 - Non-CAN objects counted by the reader are not copied; the export result reports them.
 - ASC and MF4 go through python-can (MF4 needs asammdf); BLF uses the Numba reader.

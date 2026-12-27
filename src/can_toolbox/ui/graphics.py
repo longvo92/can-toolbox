@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 
@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
     QGridLayout,
     QLabel,
     QMenu,
+    QProgressBar,
     QPushButton,
     QScrollBar,
     QSizePolicy,
@@ -30,6 +31,7 @@ from PySide6.QtWidgets import (
 from can_toolbox.canlog.refs import SignalRef
 from can_toolbox.canlog.workspace import YRange
 from can_toolbox.ui import theme as app_theme
+from can_toolbox.ui.drop_preview import DropPreview
 from can_toolbox.ui.graph_axis import SignalAxis
 from can_toolbox.ui.graph_markers import (
     GRAB_DISTANCE_PX,
@@ -38,6 +40,7 @@ from can_toolbox.ui.graph_markers import (
     MarkerLines,
     MarkerMark,
 )
+from can_toolbox.ui.logview.guidance import ACTIONS, Facts, Guidance, guidance
 from can_toolbox.ui.logview.signal_set import MAX_SIGNALS
 from can_toolbox.ui.widgets import TextBinder
 
@@ -55,12 +58,6 @@ DRAG_START_PX = 3
 # Every lane's axis is as wide as the widest one needs (so the time axes line up), between these.
 AXIS_MIN_WIDTH = 90
 AXIS_MAX_WIDTH = 220
-# The empty graph's hint and button for each next step.
-NEXT_STEPS = {
-    "open_log": ("Open a BLF, ASC or MF4 log to begin.", "Open Log…"),
-    "add_dbc": ("Add a DBC file to decode signals.", "Add DBC…"),
-    "add_signals": ("Double-click or drag signals from the list to plot them.", "Add Signals…"),
-}
 LINE_WIDTHS = (1, 2, 3, 4)
 DEFAULT_LINE_WIDTH = 2
 DEFAULT_TIME_DIGITS = 3  # decimals of the cursor times; the window passes the View menu's choice
@@ -87,6 +84,8 @@ SCROLL_UNITS_PER_S = 1000
 FALLBACK_COLUMNS = 1000
 _BAR_EVENTS = (QEvent.Type.MouseButtonPress, QEvent.Type.MouseButtonRelease,
                QEvent.Type.MouseButtonDblClick, QEvent.Type.MouseMove)
+_DRAG_HANDLERS = {QEvent.Type.DragEnter: "dragEnterEvent", QEvent.Type.DragMove: "dragMoveEvent",
+                  QEvent.Type.Drop: "dropEvent"}
 # A missed-sample hold is dashed once it is this wide on screen; narrower, no dash
 # would show, and Qt spends seconds dashing thousands of sub-pixel stretches.
 MIN_DASH_PX = 6
@@ -306,15 +305,21 @@ def _axes_height(plot) -> float:
     return height
 
 
+def _has_signals(mime) -> bool:
+    return mime.hasFormat(SIGNAL_MIME) or mime.hasFormat(MESSAGE_MIME)
+
+
 class _DropArea(pg.GraphicsLayoutWidget):
     dropped = Signal(list)
     messages_dropped = Signal(list)
     left = Signal()
     resized = Signal()
 
-    def __init__(self) -> None:
+    def __init__(self, preview: Callable[[QMimeData], bool]) -> None:
         super().__init__()
         self.setAcceptDrops(True)
+        self._preview = preview  # shows what dropping a payload would do; True when it would add something
+        self._takes = False
 
     def leaveEvent(self, event) -> None:
         super().leaveEvent(event)
@@ -325,13 +330,21 @@ class _DropArea(pg.GraphicsLayoutWidget):
         self.resized.emit()
 
     def dragEnterEvent(self, event) -> None:
-        if event.mimeData().hasFormat(SIGNAL_MIME) or event.mimeData().hasFormat(MESSAGE_MIME):
+        if not _has_signals(event.mimeData()):
+            event.ignore()
+            return
+        self._takes = self._preview(event.mimeData())
+        # Accepted even when nothing would be added: only then do the moves come here to be refused.
+        event.acceptProposedAction()
+
+    def dragMoveEvent(self, event) -> None:
+        if _has_signals(event.mimeData()) and self._takes:
             event.acceptProposedAction()
         else:
             event.ignore()
 
-    def dragMoveEvent(self, event) -> None:
-        self.dragEnterEvent(event)
+    def dragLeaveEvent(self, event) -> None:
+        event.accept()  # the preview clears itself; the view's own handler expects a drag it has seen
 
     def dropEvent(self, event) -> None:
         refs = refs_from_mime(event.mimeData())
@@ -434,7 +447,7 @@ class GraphPanel(QWidget):
     # The marker strip: a double-click asks for a marker at a time, a drag ends on a time, a right-click
     # asks for a menu (marker id or None, global position, time under the mouse), a locked marker was grabbed.
     marker_add_requested = Signal(float)
-    next_step_requested = Signal(str)  # "open_log", "add_dbc" or "add_signals"
+    next_step_requested = Signal(str)  # a key of guidance.ACTIONS
     notice = Signal(str)    # a short hint shown in the toolbar for a few seconds
     marker_moved = Signal(int, float)
     marker_menu_requested = Signal(object, object, float)
@@ -442,9 +455,11 @@ class GraphPanel(QWidget):
     # A right click in a lane: (the lane's owner, an Entry or a one-lane Group; the global position).
     lane_menu_requested = Signal(object, object)
 
-    def __init__(self, binder: TextBinder, parent=None, *, actions: Sequence[QAction] = ()) -> None:
+    def __init__(self, binder: TextBinder, parent=None, *, actions: Sequence[QAction] = (),
+                 step_actions: dict[str, QAction] | None = None) -> None:
         super().__init__(parent)
         self._binder = binder
+        self._step_actions = step_actions or {}  # empty-graph button name -> the window's action for it
         self.series: list = []  # SignalSeries
         self._plots: list[pg.PlotItem] = []
         self._cursors: list[list[pg.InfiniteLine]] = [[], []]
@@ -484,7 +499,9 @@ class GraphPanel(QWidget):
         self._bar = self._make_bar()
         self._grab: int | None = None   # the marker the mouse holds on the strip
 
-        self.canvas = _DropArea()
+        # What dropping dragged signals would do: (lines, whether anything is added). Set by the window.
+        self.drop_preview: Callable[[QMimeData], tuple[list[str], bool]] | None = None
+        self.canvas = _DropArea(self._preview_drop)
         self.canvas.setBackground(self._theme.plot_bg)
         self.canvas.dropped.connect(self.signal_dropped)
         self.canvas.messages_dropped.connect(self.messages_dropped)
@@ -516,6 +533,7 @@ class GraphPanel(QWidget):
         self.placeholder = QLabel()
         self.placeholder.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.placeholder.setObjectName("hintLabel")
+        self.placeholder.setWordWrap(True)
 
         self.delta_label = QLabel()
         self.delta_label.setObjectName("hintLabel")
@@ -523,10 +541,21 @@ class GraphPanel(QWidget):
         self._notice_timer.setSingleShot(True)
         self._notice_timer.setInterval(NOTICE_MS)
         self._notice_timer.timeout.connect(self._refresh_delta_text)
+        # The empty graph's next step: what guidance() says, drawn by _update_guidance_text.
+        self.guidance: Guidance = guidance(Facts())
         self.next_button = QPushButton()
         self.next_button.setObjectName("primaryButton")
-        self.next_button.clicked.connect(lambda: self.next_step_requested.emit(self._next_step))
-        self._next_step = "add_signals"
+        self.next_button.clicked.connect(lambda: self.next_step_requested.emit(self.guidance.action))
+        self.other_button = QPushButton()
+        self.other_button.setObjectName("linkButton")
+        self.other_button.setFlat(True)
+        self.other_button.clicked.connect(lambda: self.next_step_requested.emit(self.guidance.secondary))
+        for button in (self.next_button, self.other_button):
+            button.setAutoDefault(True)  # Enter works as well as Space
+        self.busy_bar = QProgressBar()
+        self.busy_bar.setRange(0, 0)
+        self.busy_bar.setTextVisible(False)
+        self.busy_bar.setFixedWidth(180)
         self.toolbar = self._build_toolbar(actions)
 
         # The view shows a window of a long log; the bar moves it along the log.
@@ -544,11 +573,16 @@ class GraphPanel(QWidget):
         empty_layout = QVBoxLayout(self.empty_area)
         empty_layout.addStretch(1)
         empty_layout.addWidget(self.placeholder)
-        empty_layout.addWidget(self.next_button, 0, Qt.AlignmentFlag.AlignHCenter)
+        for widget in (self.busy_bar, self.next_button, self.other_button):
+            empty_layout.addWidget(widget, 0, Qt.AlignmentFlag.AlignHCenter)
         empty_layout.addStretch(1)
         layout.addWidget(self.empty_area, 1)
         layout.addWidget(self.canvas, 1)
         layout.addWidget(self.time_scrollbar)
+        # Signals can be dropped on the empty graph as on the lanes.
+        self.empty_area.setAcceptDrops(True)
+        self.empty_area.installEventFilter(self)
+        self._drop_overlay = DropPreview(self)
 
         self._update_language()
         self._show_canvas()
@@ -1162,18 +1196,29 @@ class GraphPanel(QWidget):
 
     # -- internals -----------------------------------------------------------------
 
-    def set_next_step(self, step: str) -> None:
-        """What the empty graph asks for: ``open_log``, ``add_dbc`` or ``add_signals``."""
-        self._next_step = step
-        self._update_next_step_text()
+    def set_guidance(self, state: Guidance) -> None:
+        """What the empty graph says and offers (:func:`~can_toolbox.ui.logview.guidance.guidance`)."""
+        if state != self.guidance:
+            self.guidance = state
+            self._update_guidance_text()
 
-    def _update_next_step_text(self) -> None:
-        hint, button = NEXT_STEPS[self._next_step]
-        self.placeholder.setText(self._binder.tr(hint))
-        self.next_button.setText(self._binder.tr(button))
+    def _update_guidance_text(self) -> None:
+        state = self.guidance
+        text = "\n".join(self._binder.tr(key, **parameters) for key, parameters in state.lines)
+        # A path or a long log name has no space to wrap at: allow a break after its separators.
+        for separator in ("\\", "/", "_"):
+            text = text.replace(separator, separator + "\u200b")
+        self.placeholder.setText(text)
+        for button, action in ((self.next_button, state.action), (self.other_button, state.secondary)):
+            button.setText(self._binder.tr(ACTIONS[action]) if action else "")
+            button.setVisible(bool(action))
+            # The window's action for the same step: its tooltip names the key.
+            bound = self._step_actions.get(action)
+            button.setToolTip(bound.toolTip() if bound is not None else "")
+        self.busy_bar.setVisible(state.busy)
 
     def _update_language(self) -> None:
-        self._update_next_step_text()
+        self._update_guidance_text()
         self._update_delta()
 
     def _show_canvas(self) -> None:
@@ -1541,8 +1586,20 @@ class GraphPanel(QWidget):
     def _make_bar(self) -> MarkerBar:
         return MarkerBar(AXIS_MIN_WIDTH, *self._marker_colors())
 
+    def _preview_drop(self, mime) -> bool:
+        if self.drop_preview is None:
+            return True
+        lines, takes = self.drop_preview(mime)
+        self._drop_overlay.show_lines(lines, not takes)
+        return takes
+
     def eventFilter(self, watched, event) -> bool:
-        """The mouse on the marker strip: its clicks and drags are read here, before the scene sees them."""
+        """The mouse on the marker strip: its clicks and drags are read here, before the scene sees them.
+        Signals dragged over the empty graph are handled as on the lanes."""
+        kind = event.type()
+        if kind in _DRAG_HANDLERS and watched is self.empty_area and _has_signals(event.mimeData()):
+            getattr(self.canvas, _DRAG_HANDLERS[kind])(event)
+            return True
         if watched is self.canvas.viewport() and self._order and self._bar_mouse(event):
             return True
         return super().eventFilter(watched, event)

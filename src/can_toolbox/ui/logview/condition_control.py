@@ -137,6 +137,7 @@ class ConditionController:
         worker.succeeded.connect(lambda mask: self._done(worker, generation, view, mask))
         worker.failed.connect(lambda message: self._failed(worker, generation, message))
         self.worker = worker
+        window._update_trace_strip()
         worker.start()
 
     def _done(self, worker, generation: int, view, mask) -> None:

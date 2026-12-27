@@ -11,7 +11,6 @@ from __future__ import annotations
 import logging
 import os
 from collections.abc import Callable
-from pathlib import Path
 
 from PySide6.QtCore import QAbstractTableModel, QModelIndex, QPoint, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QGuiApplication, QKeySequence, QPalette, QShortcut
@@ -36,6 +35,8 @@ from PySide6.QtWidgets import (
 )
 
 from can_toolbox.ui import theme as app_theme
+from can_toolbox.ui.drop_preview import DropPreview
+from can_toolbox.ui.logview.dbc_panel import split_dbc_urls
 from can_toolbox.ui.logview.dbc_set import DbcSet
 from can_toolbox.ui.logview.find_field import FindField
 from can_toolbox.ui.logview.tasks import Task
@@ -323,6 +324,7 @@ class DbcLookupPanel(QWidget):
     plot_requested = Signal(object)  # a following SignalRef
     add_requested = Signal()
     files_dropped = Signal(list)
+    files_refused = Signal(list)  # the names of the files dropped with them that are not DBC files
 
     title_key = "DBC Lookup"
 
@@ -341,6 +343,10 @@ class DbcLookupPanel(QWidget):
         # The window sets this: why ``ref`` cannot be drawn now (a translation key), or None when it can.
         self.plot_blocker: Callable[[object], str | None] = lambda ref: "No log is open."
         self._summary_state: tuple = ("empty",)
+        # The window sets this: what dropping (.dbc files, other names) here would do -> (lines, anything changes).
+        self.describe_drop: Callable[[list, list], tuple[list[str], bool]] | None = None
+        self._drop_overlay = DropPreview(self)
+        self._takes_files = False
 
         self.scope = NoWheelComboBox()
         self.scope.setMinimumWidth(180)
@@ -663,23 +669,31 @@ class DbcLookupPanel(QWidget):
 
     # -- dropping, language ------------------------------------------------------------------------------------
 
-    @staticmethod
-    def _dropped_files(event) -> list[str]:
-        mime = event.mimeData()
-        if not mime.hasUrls():
-            return []
-        paths = [Path(url.toLocalFile()) for url in mime.urls() if url.isLocalFile()]
-        return [str(path) for path in paths if path.suffix.lower() == ".dbc"]
-
     def dragEnterEvent(self, event) -> None:
-        if self._dropped_files(event):
+        files, others = split_dbc_urls(event.mimeData())
+        if not files:
+            return
+        self._takes_files = True
+        if self.describe_drop is not None:
+            lines, self._takes_files = self.describe_drop(files, others)
+            self._drop_overlay.show_lines(lines, not self._takes_files)
+        # Accepted even when nothing changes: only then do the moves come here to be refused.
+        event.acceptProposedAction()
+
+    def dragMoveEvent(self, event) -> None:
+        if split_dbc_urls(event.mimeData())[0] and self._takes_files:
             event.acceptProposedAction()
+        else:
+            event.ignore()
 
     def dropEvent(self, event) -> None:
-        paths = self._dropped_files(event)
+        paths, others = split_dbc_urls(event.mimeData())
+        self._drop_overlay.clear()
         if paths:
             event.acceptProposedAction()
             self.files_dropped.emit(paths)
+            if others:
+                self.files_refused.emit(others)
 
     def update_language(self) -> None:
         self.model.retranslate()

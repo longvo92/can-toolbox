@@ -11,6 +11,49 @@ for the procedure.
 
 ## [Unreleased]
 
+### Added
+
+- **Explore sample data** on the empty screen opens a built-in log and DBC with VehSpeed and EngSpeed plotted, offline.
+  **Sample data — Close** in the status bar returns to an empty session; opening your own log closes the sample.
+- The trace says what a row is and lists the filters in force, each with a **✕**, and **Clear all filters**. A filter
+  that matches nothing, an expression that cannot be used, switched-off logs and a failed read are said above the trace.
+- Plot a signal in one click from the Signal Browser (a button on its row, or **Enter**), with a mark on the signals the
+  active Graphics tab already lists. A ring marks one that is listed but not drawn.
+- Tooltips show the current keyboard shortcut.
+- A float button on every docked panel and **Dock** in the floating window; **Ctrl+Shift+D** does the same from the
+  keyboard.
+- While you drag files, signals or messages, the target says what releasing them will do: which logs open and which
+  stays active, the channel a DBC goes to, what is plotted, and why something is left out. Files left out of a drop are
+  also listed in Log Info.
+- Signals and messages can be dropped on the empty graph.
+- **View → Undo Remove** (**Ctrl+Z**) brings back removed signals, groups and markers where they were.
+- **View → Reset Panel Layout** puts the panels back as in a new window and keeps your logs, signals, tabs and markers.
+  **View → Find → Clear Trace Filters** drops every trace filter.
+
+### Changed
+
+- The status bar says which format an export is writing, shows activity instead of a stalled bar while a log is
+  prepared, and says **Cancelling…** until the step under way has ended. **Cancel** on a read also says how many queued
+  files were not opened; on an export it leaves queued logs to be read.
+- **Default All Y** moved to **View → Graphics**, next to **Fit X** and **Fit Y**.
+- A drag that would do nothing (signals already listed, a DBC already on that channel, a log during a measurement) is
+  refused under the mouse.
+- **Log Info no longer pops up after a load.** The status bar shows the active logs, channels and frame count (click it
+  to open Logs), and **Warnings: N** opens Log Info when something was skipped or failed.
+- The empty graph says what to do next for what is actually there (reading, DBC loading, DBC problem, no matching
+  message, hidden signals), with a button for it. It no longer offers signals before a DBC is known to decode the log.
+- **Laptop screens fit.** The window opens inside the screen; a narrow Trace moves filter controls into a menu; the
+  Name column gives its room to the data bytes (columns you resize keep their width); and an empty signal list leaves
+  its room to the graph.
+
+### Fixed
+
+- A MAT or Simulink Dataset export that fails or is cancelled no longer leaves a half-written file or destroys the one
+  it was replacing, and the app names the files that were completed.
+- **Cancel** now stops a MAT signals or Dataset export while it decodes.
+- A Dataset export to another drive than the temporary folder no longer fails.
+- Quitting during a task no longer starts the next queued log, and waits for an export step that cannot be interrupted.
+
 ## [2.15.2] - 2026-12-25
 
 ### Fixed

@@ -48,6 +48,44 @@ def stall_log_path() -> Path:
     return base / "CAN Toolbox" / "ui-stalls.log"
 
 
+SAMPLE_FILES = ("city_drive.blf", "vehicle.dbc")
+
+
+def sample_source(name: str) -> Path:
+    """A sample file as shipped: in the PyInstaller bundle or in ``examples/sample`` of the checkout."""
+    if _is_frozen():
+        return Path(getattr(sys, "_MEIPASS", Path(sys.executable).parent)) / "sample" / name
+    return _SOURCE_ROOT / "examples" / "sample" / name
+
+
+def sample_directory() -> Path:
+    """The per-user folder the sample files are opened from. Unlike the folder a one-file exe unpacks to, it is
+    the same after a restart, so a workspace saved on the sample still opens."""
+    local = os.environ.get("LOCALAPPDATA", "").strip()
+    base = Path(local) if local else Path.home() / ".cache"
+    return base / "CAN Toolbox" / "sample"
+
+
+def materialize_sample() -> tuple[Path, Path]:
+    """Put the sample log and DBC in :func:`sample_directory` and return their paths.
+
+    Raises :class:`OSError` when a shipped file is missing or unreadable, or the copy cannot be written. A copy
+    that already matches is left as it is.
+    """
+    folder = sample_directory()
+    folder.mkdir(parents=True, exist_ok=True)
+    for name in SAMPLE_FILES:
+        data = sample_source(name).read_bytes()
+        target = folder / name
+        if target.is_file() and target.read_bytes() == data:
+            continue
+        temporary = folder / f"{name}.{os.getpid()}.tmp"
+        temporary.write_bytes(data)
+        os.replace(temporary, target)  # another instance never reads half a file
+    log, dbc = (folder / name for name in SAMPLE_FILES)
+    return log, dbc
+
+
 def legacy_cache_directory() -> Path:
     """Folder the 2.4 frame cache wrote to; only for removing it, drop in a later release."""
     local = os.environ.get("LOCALAPPDATA", "").strip()

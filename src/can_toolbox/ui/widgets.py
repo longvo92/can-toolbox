@@ -3,6 +3,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from pathlib import Path
 
+from PySide6.QtGui import QKeySequence
 from PySide6.QtWidgets import (
     QComboBox,
     QDialogButtonBox,
@@ -38,6 +39,12 @@ def regex_toggle(binder: "TextBinder") -> QPushButton:
     binder.bind(button.setToolTip, "Regular expression")
     binder.bind(button.setAccessibleName, "Regular expression")
     return button
+
+
+def with_shortcut(text: str, action) -> str:
+    """``text`` with the key ``action`` is bound to, as menus show it: ``Export… (Ctrl+E)``."""
+    keys = action.shortcut().toString(QKeySequence.SequenceFormat.NativeText)
+    return f"{text} ({keys})" if keys else text
 
 
 def mark_invalid(field: QWidget, message: str | None) -> None:

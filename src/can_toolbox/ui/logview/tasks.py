@@ -15,6 +15,7 @@ class Task(QThread):
     """Run one callable off the GUI thread; ``progress`` receives a 0-1000 fraction."""
 
     progress = Signal(int)
+    stage = Signal(object)  # what the work is doing now, in the terms of whoever started it
     succeeded = Signal(object)
     failed = Signal(str)
 
@@ -106,6 +107,7 @@ def load_view(path: Path, assignments, task: Task | None = None, *, offset_ns: i
     log = open_log(path, progress=reading, cancel=cancel)
     if task:
         task.report_fraction(READ_SHARE)
+        task.stage.emit("prepare")  # sorting and the DBC files cannot say how far they are
     loaded = rebuild_view(log, assignments, task, offset_ns=offset_ns)
     if task:
         task.report_fraction(1.0)
@@ -117,8 +119,9 @@ def build_merged_view(measurement, assignments, task: Task | None = None):
     from can_toolbox.canlog.database import LogDatabase
     from can_toolbox.canlog.view import LogView
 
-    built = measurement.build(cancel=task.cancelled.is_set if task else None)
-    view = LogView(built, LogDatabase.load(assignments))
+    cancel = task.cancelled.is_set if task else None
+    built = measurement.build(cancel=cancel)
+    view = LogView(built, LogDatabase.load(assignments, cancel=cancel))
     view.prepare_signals()
     return view
 
@@ -131,6 +134,6 @@ def rebuild_view(log, assignments, task: Task | None = None, *, offset_ns: int =
 
     cancel = task.cancelled.is_set if task else None
     built = Measurement((Source(log, True, offset_ns),)).build(cancel=cancel)
-    view = LogView(built, LogDatabase.load(assignments))
+    view = LogView(built, LogDatabase.load(assignments, cancel=cancel))
     view.prepare_signals()
     return LoadedLog(log, view)

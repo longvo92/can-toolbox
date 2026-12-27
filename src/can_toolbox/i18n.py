@@ -68,6 +68,17 @@ SHELL_VI = {
     "Pick signals from the open log and add them to the graph.":
         "Chọn signal trong log đang mở và thêm vào đồ thị.",
     "{signal} is already in the list.": "{signal} đã có trong danh sách.",
+    "{signal} is listed but not drawn: tick or select it in the signal list (at most {count} per tab).":
+        "{signal} có trong danh sách nhưng chưa được vẽ: tick hoặc chọn nó trong danh sách cạnh đồ thị "
+        "(mỗi tab tối đa {count}).",
+    "Double-click or drag a signal to plot it, or use the button on its row (Enter).":
+        "Nhấp đúp hoặc kéo một signal để vẽ, hoặc dùng nút trên dòng của nó (Enter).",
+    "Plot in this Graphics tab (Enter)": "Vẽ trong tab đồ thị này (Enter)",
+    "In the active Graphics tab": "Đã có trong tab đồ thị đang mở",
+    "Listed in this tab but not drawn: tick or select it in the signal list (at most {count} per tab).":
+        "Có trong danh sách của tab này nhưng chưa được vẽ: tick hoặc chọn nó trong danh sách cạnh đồ thị "
+        "(mỗi tab tối đa {count}).",
+    "Show signals (→ or double-click)": "Xem signal (→ hoặc nhấp đúp)",
     "Cannot plot {signal}: not in this log": "Không vẽ được {signal}: không có trong log này",
     "Previous change": "Lần đổi giá trị trước",
     "Next change": "Lần đổi giá trị sau",
@@ -98,7 +109,6 @@ SHELL_VI = {
     "Log": "Log",
     "Missing files: {count}": "Thiếu file: {count}",
     "Click to locate the files this workspace needs.": "Bấm để chỉ lại các file workspace này cần.",
-    "New Graphics (Ctrl+T)": "Đồ thị mới (Ctrl+T)",
     "Select one signal in the list to step through its changes.": "Chọn một signal trong danh sách để nhảy qua các lần đổi giá trị.",
     "Select one signal in the list to step through its samples.": "Chọn một signal trong danh sách để nhảy qua các sample.",
     "No later change.": "Không còn lần đổi giá trị nào sau.",
@@ -229,8 +239,6 @@ SHELL_VI = {
     "Searching frames by ID, range, message or signal name": "Tìm frame theo ID, khoảng ID, tên message hoặc signal",
     "Searching by a condition on signal values": "Tìm theo điều kiện trên giá trị signal",
     "The search filters the trace.": "Kết quả tìm lọc trace.",
-    "Find previous (Shift+F3)": "Tìm ngược (Shift+F3)",
-    "Find next (F3)": "Tìm tiếp (F3)",
     "Find in Trace": "Tìm trong trace",
     "Find Next": "Tìm tiếp",
     "Find Previous": "Tìm ngược",
@@ -285,6 +293,14 @@ SHELL_VI = {
     "Store Current Scaling": "Lưu tỷ lệ hiện tại",
     "Restore": "Khôi phục",
     "Default All Y": "Y tự động cho tất cả",
+    "Clear Trace Filters": "Bỏ mọi bộ lọc của trace",
+    "Reset Panel Layout": "Đặt lại bố cục panel",
+    "Panel layout reset.": "Đã đặt lại bố cục panel.",
+    "Undo Remove": "Hoàn tác xóa",
+    "Removed signals restored.": "Đã khôi phục các signal đã xóa.",
+    "Removed markers restored.": "Đã khôi phục các marker đã xóa.",
+    "Nothing to restore: these signals are in the list again.":
+        "Không có gì để khôi phục: các signal này đã có lại trong danh sách.",
     "Fit Y Including Fixed": "Fit Y cả lane cố định",
     "Added {count} signals of {message}.": "Đã thêm {count} signal của {message}.",
     "All signals of {message} are already in the list.": "Mọi signal của {message} đã có trong danh sách.",
@@ -323,6 +339,9 @@ SHELL_VI = {
     "Open CAN log": "Mở log CAN",
     "Reading {name}…": "Đang đọc {name}…",
     "Cancelled.": "Đã hủy.",
+    "Cancelling…": "Đang hủy…",
+    "Cancelled. Queued files not opened: {count}": "Đã hủy. Số file đang chờ không được mở: {count}",
+    "Preparing {name}…": "Đang chuẩn bị {name}…",
     "Could not open the log: {error}": "Không mở được log: {error}",
     "{count} frames, {duration} s": "{count} frame, {duration} s",
     "{count} frames, {duration} s  ·  {shown} shown": "{count} frame, {duration} s  ·  hiển thị {shown}",
@@ -393,6 +412,7 @@ SHELL_VI = {
     "Std": "Độ lệch chuẩn",
     "Time (s)": "Thời gian (s)",
     "Double-click or drag signals from the list to plot them.": "Nhấp đúp hoặc kéo signal từ danh sách để vẽ đồ thị.",
+    "Add signals to plot them.": "Thêm signal để vẽ đồ thị.",
     "Cannot plot {signal}: {error}": "Không vẽ được {signal}: {error}",
     "{signal} is already plotted or the graph is full.": "{signal} đã có trên đồ thị hoặc đồ thị đã đủ.",
     "Remove Plot": "Bỏ plot",
@@ -408,14 +428,89 @@ SHELL_VI = {
     "Add Signals": "Thêm signal",
     "Command Palette…": "Bảng lệnh…",
     "Type a command, a log or a signal": "Gõ lệnh, log hoặc signal",
-    "Search commands (Ctrl+K)": "Tìm lệnh (Ctrl+K)",
+    "Search commands": "Tìm lệnh",
     "Copy Runtime Info": "Sao chép thông tin phiên bản",
     "No match": "Không tìm thấy",
     "Add DBC…": "Thêm DBC…",
     "Recent Workspaces": "Workspace gần đây",
     "Plot this signal": "Vẽ signal này",
-    "Open a BLF, ASC or MF4 log to begin.": "Mở một log BLF, ASC hoặc MF4 để bắt đầu.",
-    "Add a DBC file to decode signals.": "Thêm file DBC để decode signal.",
+    # Panel title controls (ui/logview/dock_chrome.py).
+    "Float panel": "Tách panel ra cửa sổ",
+    "Dock panel": "Gắn panel vào cửa sổ",
+    "Dock": "Gắn lại",
+    "Close panel": "Đóng panel",
+    "More controls": "Thêm điều khiển",
+    # The empty graph's next step (ui/logview/guidance.py) and the status bar summary.
+    "Try Again": "Thử lại",
+    "Show Logs": "Hiện danh sách log",
+    "Open a log to begin, or drop one on the window (BLF, ASC, MF4, TRC, candump or CSV).":
+        "Mở một log để bắt đầu, hoặc thả file vào cửa sổ (BLF, ASC, MF4, TRC, candump hoặc CSV).",
+    "The assigned DBC files are kept.": "Các file DBC đã gán vẫn được giữ.",
+    "No log is active.": "Không có log nào đang bật.",
+    "Reading {name} ({position} of {total})…": "Đang đọc {name} ({position}/{total})…",
+    "Reading {name} was cancelled.": "Đã hủy đọc {name}.",
+    "The Trace still shows {name}.": "Trace vẫn đang hiện {name}.",
+    "The Trace still shows the {count} logs merged before.": "Trace vẫn đang hiện {count} log đã gộp trước đó.",
+    "{name} has no supported CAN frames.": "{name} không có CAN frame nào đọc được.",
+    "The {count} logs have no supported CAN frames.": "{count} log không có CAN frame nào đọc được.",
+    "The Trace can be used meanwhile.": "Trong lúc đó vẫn dùng được Trace.",
+    "DBC files not read: {names}": "Không đọc được file DBC: {names}",
+    "The other DBC files still decode.": "Các file DBC còn lại vẫn decode.",
+    "The Trace already works. Add a DBC file to decode signals.":
+        "Trace đã dùng được. Thêm file DBC để decode signal.",
+    "The log has only error or remote frames: nothing to decode.":
+        "Log chỉ có error frame hoặc remote frame: không có gì để decode.",
+    "No message in the log is described by the assigned DBC files on its channel.":
+        "Không message nào trong log được các file DBC đã gán mô tả trên channel của nó.",
+    "Log channels: {channels}. Check the channel of each DBC file, and standard or extended IDs.":
+        "Channel của log: {channels}. Kiểm tra channel của từng file DBC, và ID standard hay extended.",
+    "{name}: {frames} frames, {duration} s, {channels}": "{name}: {frames} frame, {duration} s, {channels}",
+    "{count} logs: {frames} frames, {duration} s, {channels}": "{count} log: {frames} frame, {duration} s, {channels}",
+    "Select a signal in the list to plot it.": "Chọn một signal trong danh sách để vẽ.",
+    "All listed signals are hidden. Tick one in the signal list to plot it.":
+        "Mọi signal trong danh sách đang bị ẩn. Tick một signal để vẽ.",
+    "Decoding the signals…": "Đang decode các signal…",
+    "Waiting for samples of the listed signals…": "Đang chờ mẫu của các signal trong danh sách…",
+    "The shown signals have no samples in this log.": "Các signal đang hiện không có mẫu nào trong log này.",
+    "To see the signals of one message, expand its Trace row (double-click it or press →).":
+        "Để xem signal của một message, mở rộng dòng của nó trong Trace (nhấp đúp hoặc nhấn →).",
+    "Warnings: {count}": "Cảnh báo: {count}",
+    "Not in this log: {names}": "Không có trong log này: {names}",
+    "0 logs active": "0 log đang bật",
+    "{count} logs · merging…": "{count} log · đang gộp…",
+    "1 log · {channels} · {frames} frames": "1 log · {channels} · {frames} frame",
+    "{count} logs · {channels} · {frames} frames": "{count} log · {channels} · {frames} frame",
+    # Explore sample data (ui/logview/sample_control.py).
+    "Explore sample data": "Xem thử dữ liệu mẫu",
+    "Sample data — Close": "Dữ liệu mẫu — Đóng",
+    "Sample data closed.": "Đã đóng dữ liệu mẫu.",
+    "Sample data opened: VehSpeed and EngSpeed are plotted.": "Đã mở dữ liệu mẫu: VehSpeed và EngSpeed đã được vẽ.",
+    "Sample data opened, but its signals could not be plotted.": "Đã mở dữ liệu mẫu, nhưng không vẽ được signal.",
+    "Cannot open the sample data: {error}": "Không mở được dữ liệu mẫu: {error}",
+    # The strip above the Trace (ui/logview/trace_summary.py).
+    "Fixed position: one row per channel and ID, its newest frame at cursor 1 · rows: {rows}":
+        "Vị trí cố định: mỗi channel và ID một dòng, frame mới nhất tại cursor 1 · số dòng: {rows}",
+    "Chronological: one row per frame · rows: {rows}": "Theo thời gian: mỗi frame một dòng · số dòng: {rows}",
+    "Fixed position: one row per channel and ID, its newest frame":
+        "Vị trí cố định: mỗi channel và ID một dòng, frame mới nhất",
+    "Chronological: one row per frame": "Theo thời gian: mỗi frame một dòng",
+    "Show every frame": "Xem từng frame",
+    "{matched} of {total} frames pass the filters": "{matched}/{total} frame qua bộ lọc",
+    "Open logs switched off in Logs, not shown here: {count}":
+        "Log đang mở nhưng bị tắt trong Logs, không hiện ở đây: {count}",
+    "Search not applied: {error}. The Trace keeps the last valid filter.":
+        "Chưa áp tìm kiếm: {error}. Trace giữ bộ lọc hợp lệ gần nhất.",
+    "No frame passes the filters. Remove one to see frames again.":
+        "Không frame nào qua bộ lọc. Bỏ bớt một bộ lọc để thấy lại frame.",
+    "Filter: {text}": "Lọc: {text}",
+    "Condition: {text}": "Điều kiện: {text}",
+    "CAN {channel} only": "Chỉ CAN {channel}",
+    "Log {name} only": "Chỉ log {name}",
+    "Rx only": "Chỉ Rx",
+    "Tx only": "Chỉ Tx",
+    "Error frames hidden": "Đang ẩn error frame",
+    "Remove this filter: {filter}": "Bỏ bộ lọc này: {filter}",
+    "Clear all filters": "Bỏ mọi bộ lọc",
     "These files exist and will be replaced:\n{files}\nReplace them?":
         "Các file sau đã có và sẽ bị ghi đè:\n{files}\nGhi đè?",
     "Nothing was exported.": "Chưa export gì.",
@@ -498,6 +593,14 @@ SHELL_VI = {
     "Choose an output file ending in .blf, .asc, .mf4, .csv or .mat.": "Chọn file output có đuôi .blf, .asc, .mf4, .csv hoặc .mat.",
     "Export failed: {error}": "Export thất bại: {error}",
     "Exporting {name}…": "Đang export {name}…",
+    "Exporting {name}: {format} ({index} of {count})…": "Đang export {name}: {format} ({index}/{count})…",
+    "Cancelling the export: waiting for the current step to end…": "Đang hủy export: chờ bước hiện tại kết thúc…",
+    "The export finished before it could be cancelled: {count} file(s) written.":
+        "Export đã xong trước khi kịp hủy: đã ghi {count} file.",
+    "Export cancelled. Complete files written: {files}": "Đã hủy export. Các file đã ghi đầy đủ: {files}",
+    "Export cancelled. No file was written.": "Đã hủy export. Chưa ghi file nào.",
+    "Export failed: {error} · Complete files written: {files}":
+        "Export thất bại: {error} · Các file đã ghi đầy đủ: {files}",
     "Exported {count} frames to {name}.": "Đã export {count} frame vào {name}.",
     "Exported {count} frames to {count_files} file(s).": "Đã export {count} frame vào {count_files} file.",
     "Exported {count} frames to {count_files} file(s), {count_warnings} warning(s): see Log Info.":
@@ -733,6 +836,41 @@ SHELL_VI = {
     "in use": "đang được dùng",
     "CAN {number}: the serial number is digits only.": "CAN {number}: số serial chỉ gồm chữ số.",
     "The stored hardware configuration cannot be used ({reason}); OK replaces it.": "Không dùng được cấu hình phần cứng đã lưu ({reason}); OK sẽ thay thế nó.",
+    # Drag and drop: what releasing would do, and what was left out.
+    "Open a log first.": "Hãy mở log trước.",
+    "not a log, DBC, folder or workspace": "không phải log, DBC, thư mục hay workspace",
+    "stop the measurement first": "hãy dừng measurement trước",
+    "wait for the running task to finish": "chờ tác vụ đang chạy kết thúc",
+    "a workspace opens alone": "workspace chỉ mở một mình",
+    "one folder at a time": "mỗi lần một thư mục",
+    "only DBC files here": "chỗ này chỉ nhận file DBC",
+    "Not added, {reason}": "Không thêm, {reason}",
+    "Dropped but not added. {files}": "Đã thả nhưng không thêm. {files}",
+    "The sample data is closed first": "Dữ liệu mẫu được đóng trước",
+    "Open workspace {name}: it replaces what is on screen": "Mở workspace {name}: thay thế những gì đang hiển thị",
+    "Open log: {names}": "Mở log: {names}",
+    "Then only {name} is active; other logs are switched off, not closed":
+        "Sau đó chỉ {name} hoạt động; các log khác bị tắt, không bị đóng",
+    "Read again: {names}": "Đọc lại: {names}",
+    "Assign to All channels: {names}": "Gán vào Mọi channel: {names}",
+    "Already assigned, DBC files are read again: {names}": "Đã gán rồi, các file DBC được đọc lại: {names}",
+    "Add logs from folder {name}: confirm them in the next dialog":
+        "Thêm log từ thư mục {name}: xác nhận ở hộp thoại tiếp theo",
+    "Drop on All channels or a channel.": "Thả vào Mọi channel hoặc một channel.",
+    "Assign to {channel}: {names}": "Gán vào {channel}: {names}",
+    "Move to {channel}: {names}": "Chuyển sang {channel}: {names}",
+    "Already on {channel}: {names}": "Đã có trên {channel}: {names}",
+    "Add {count} signals of {message} as a group": "Thêm {count} signal của {message} thành một nhóm",
+    "Plot in this Graphics tab: {names}": "Vẽ trong tab đồ thị này: {names}",
+    "Plot in group {group}: {names}": "Vẽ trong nhóm {group}: {names}",
+    "Add to the signal list: {names}": "Thêm vào danh sách signal: {names}",
+    "Move in the list: {names}": "Chuyển chỗ trong danh sách: {names}",
+    "Already in the list: {names}": "Đã có trong danh sách: {names}",
+    "Listed but not drawn: {names}": "Có trong danh sách nhưng chưa vẽ: {names}",
+    "Only the signals selected in the list are drawn": "Chỉ vẽ các signal đang chọn trong danh sách",
+    "A Graphics tab draws at most {count} signals; {extra} will be listed, not drawn":
+        "Một tab đồ thị vẽ tối đa {count} signal; {extra} signal chỉ được liệt kê, không vẽ",
+    "Cannot plot {message}: not in this log": "Không vẽ được {message}: không có trong log này",
 }
 
 VI = {**COMPARE_VI, **SHELL_VI}

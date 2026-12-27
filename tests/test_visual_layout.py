@@ -9,7 +9,7 @@ import pytest
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 pytest.importorskip("PySide6")
 from PySide6.QtCore import QSettings, Qt  # noqa: E402
-from PySide6.QtWidgets import QApplication  # noqa: E402
+from PySide6.QtWidgets import QApplication, QLabel  # noqa: E402
 
 from can_toolbox.ui.logview.signal_panel import HEADER_KEY  # noqa: E402
 from can_toolbox.ui.logview.window import LogViewerWindow  # noqa: E402
@@ -32,6 +32,8 @@ def window(tmp_path):
 
 def test_signal_list_takes_a_share_of_the_graphics_tab_not_most_of_it(window):
     # The Trace is docked beside Graphics, so the tab is narrower than the window: the list keeps its own width.
+    window.signals.new_group("Speed")  # an empty list takes no width at all
+    QApplication.processEvents()
     sizes = window.pages.current.splitter.sizes()
     assert 0.15 <= sizes[0] / sum(sizes) <= 0.32
 
@@ -65,18 +67,24 @@ def test_a_tabbed_dock_shows_its_name_once(window):
         for _ in range(3):  # the title bars follow on a later pass of the event loop
             QApplication.processEvents()
 
-    assert window.logs_dock.titleBarWidget() is None  # alone: its own title
+    def named(dock):
+        title = dock.titleBarWidget().findChild(QLabel, "dockTitle")
+        return title.isVisibleTo(dock)
+
+    assert window.logs_dock.titleBarWidget() is None  # floating: the system title
     for dock in (window.statistics_dock, window.info_dock):
         window.open_panel(dock)
         dock.setFloating(False)
+    pump()
+    assert named(window.statistics_dock)  # alone: its own title
     window.tabifyDockWidget(window.statistics_dock, window.info_dock)
     pump()
-    assert window.statistics_dock.titleBarWidget() is not None
+    assert not named(window.statistics_dock)
     window.info_dock.setFloating(True)
     pump()
     assert window.info_dock.titleBarWidget() is None
-    assert window.statistics_dock.titleBarWidget() is None  # alone now
+    assert named(window.statistics_dock)  # alone now
     window.info_dock.setFloating(False)
     window.tabifyDockWidget(window.statistics_dock, window.info_dock)
     pump()
-    assert window.info_dock.titleBarWidget() is not None
+    assert not named(window.info_dock)

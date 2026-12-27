@@ -11,6 +11,7 @@ from functools import partial
 import numpy as np
 from PySide6.QtCore import QEvent, QModelIndex, QPointF, QRect, QSettings, QSize, QStringListModel, Qt, Signal
 from PySide6.QtGui import (
+    QAction,
     QActionGroup,
     QColor,
     QDrag,
@@ -37,6 +38,7 @@ from PySide6.QtWidgets import (
     QTableWidget,
     QTableWidgetItem,
     QToolButton,
+    QToolTip,
     QVBoxLayout,
     QWidget,
 )
@@ -91,6 +93,12 @@ ARROW_WIDTH = 20
 CHILD_INDENT = 16
 # The gap between a trace cell's text and its column's edges (the header pads its text the same).
 CELL_MARGIN = 8
+# Name is as wide as its names need up to NAME_WIDTHS[1], and gives way to the raw bytes down to NAME_WIDTHS[0].
+NAME_WIDTHS = (100, 200)  # at its least, eight data bytes still show on a 1366 px screen
+# What the Data column keeps in view: the eight bytes of a classic CAN frame.
+EIGHT_BYTES = "00 11 22 33 44 55 66 77"
+# The search field's least width: in a row that has moved all it can into its menu, and otherwise.
+SEARCH_WIDTHS = (120, 200)
 
 
 class _ChoiceButton(QPushButton):
@@ -114,12 +122,66 @@ class TraceView(QTableView):
     reference_clear_requested = Signal()
     # The press that may turn into a drag of the selection (see mousePressEvent).
     _drag_press = None
+    # The tooltip of a frame row's arrow; the window sets it in its language.
+    arrow_tip = ""
+    # False where another trace gives the columns their widths (the pinned strip).
+    fits_columns = True
+    _fitting = False
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         # The records of the rows drawn lately, at most two screens of them (row_record builds one).
         self._records: OrderedDict[int, RowRecord] = OrderedDict()
         app_theme.manager.changed.connect(self._drop_records)
+        self._user_columns: set[int] = set()  # resized by hand: those widths are the user's
+        self.horizontalHeader().sectionResized.connect(self._column_resized)
+
+    # -- column widths -------------------------------------------------------------
+
+    def fit_columns(self) -> None:
+        """Time and Name take what their cells need, Data the room that is left, never less than eight bytes.
+
+        With less room the table scrolls sideways. A column the user resized is not touched again.
+        """
+        model = self.model()
+        if model is None or not self.fits_columns or self._fitting:
+            return
+        mono = QFontMetrics(model.mono_font())
+        time = "00:00:00.000000" if model.absolute_time else "0000." + "0" * model.time_digits
+        wanted = {0: ARROW_WIDTH + mono.horizontalAdvance(time) + 2 * CELL_MARGIN}
+        eight = mono.horizontalAdvance(EIGHT_BYTES) + 2 * CELL_MARGIN
+        others = sum(wanted.get(column, self.columnWidth(column)) if column not in self._user_columns
+                     else self.columnWidth(column)
+                     for column in self.visible_columns() if column not in (NAME_COLUMN, DATA_COLUMN))
+        room = self.viewport().width() - others
+        if model.view is None or not model.view.database:  # no DBC: nothing to read there but "Error Frame"
+            wanted[NAME_COLUMN] = QFontMetrics(self.font()).horizontalAdvance("Error Frame") + 2 * CELL_MARGIN
+        else:
+            wanted[NAME_COLUMN] = min(max(room - eight, NAME_WIDTHS[0]), NAME_WIDTHS[1])
+        name = (self.columnWidth(NAME_COLUMN) if NAME_COLUMN in self._user_columns else wanted[NAME_COLUMN])
+        if self.isColumnHidden(NAME_COLUMN):
+            name = 0
+        wanted[DATA_COLUMN] = max(room - name, eight)
+        self._fitting = True
+        try:
+            for column, width in wanted.items():
+                if column not in self._user_columns and not self.isColumnHidden(column):
+                    self.setColumnWidth(column, width)
+        finally:
+            self._fitting = False
+
+    def _column_resized(self, column: int, old: int, new: int) -> None:
+        if self._fitting:
+            return
+        if old and new:
+            if self.fits_columns:
+                self._user_columns.add(column)
+        else:  # hidden or shown: the room for the others changed
+            self.fit_columns()
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        self.fit_columns()
 
     def selected_rows(self) -> np.ndarray:
         """Table rows of the selection, sorted, without building an index per row."""
@@ -140,11 +202,24 @@ class TraceView(QTableView):
             previous.children_removing.disconnect(self._select_frame_before_removal)
             for signal in self._change_signals(previous):
                 signal.disconnect(self._drop_records)
+            for signal in self._refit_signals(previous):
+                signal.disconnect(self._refit)
         super().setModel(model)
         self._records.clear()
         model.children_removing.connect(self._select_frame_before_removal)
         for signal in self._change_signals(model):
             signal.connect(self._drop_records)
+        for signal in self._refit_signals(model):
+            signal.connect(self._refit)
+
+    @staticmethod
+    def _refit_signals(model) -> tuple:
+        """What can change the widths: another log, DBC or time form."""
+        return model.modelReset, model.layoutChanged, model.dataChanged
+
+    def _refit(self, *_args) -> None:
+        # A bound method, not a lambda: a lambda holds the view alive past its widgets and crashes the exit.
+        self.fit_columns()
 
     @staticmethod
     def _change_signals(model) -> tuple:
@@ -312,14 +387,20 @@ class TraceView(QTableView):
         painter.restore()
 
 
-    def _arrow_hit(self, event) -> bool:
-        index = self.indexAt(event.position().toPoint())
+    def _arrow_hit(self, point) -> bool:
+        index = self.indexAt(point)
         return (index.isValid() and index.column() == 0 and index.data(EXPAND_ROLE) is not None
-                and event.position().x() - self.columnViewportPosition(0) < ARROW_WIDTH)
+                and point.x() - self.columnViewportPosition(0) < ARROW_WIDTH)
+
+    def viewportEvent(self, event) -> bool:
+        if event.type() == QEvent.Type.ToolTip and self.arrow_tip and self._arrow_hit(event.pos()):
+            QToolTip.showText(event.globalPos(), self.arrow_tip, self.viewport())
+            return True
+        return super().viewportEvent(event)
 
     def mousePressEvent(self, event) -> None:
         self._drag_press = None
-        if event.button() == Qt.MouseButton.LeftButton and self._arrow_hit(event):
+        if event.button() == Qt.MouseButton.LeftButton and self._arrow_hit(event.position().toPoint()):
             index = self.indexAt(event.position().toPoint())
             self.model().toggle(self.model().locate(index)[0])
             self.setFocus()
@@ -371,7 +452,7 @@ class TraceView(QTableView):
         if event.button() != Qt.MouseButton.LeftButton:
             super().mouseDoubleClickEvent(event)
             return
-        if not self._arrow_hit(event):  # a click on the arrow was a toggle already
+        if not self._arrow_hit(event.position().toPoint()):  # a click on the arrow was a toggle already
             index = self.indexAt(event.position().toPoint())
             if index.isValid() and self.model().marker_at(index) is None:
                 position, child = self.model().locate(index)
@@ -467,11 +548,12 @@ def build_trace_view(model) -> TraceView:
     header = trace.horizontalHeader()
     # The data column takes the width that is left; the Source column, when shown, sits after it.
     header.setStretchLastSection(False)
-    header.setSectionResizeMode(DATA_COLUMN, QHeaderView.ResizeMode.Stretch)
     header.setHighlightSections(False)
-    for column, width in enumerate((150, 44, 90, 200, 56, 90, 40, 100, 140)):
+    trace._fitting = True  # these are the starting widths, not the user's
+    for column, width in enumerate((112, 40, 80, 120, 36, 72, 40, 180, 140)):
         header.resizeSection(column, width)
     trace.setColumnHidden(SOURCE_COLUMN, True)
+    trace._fitting = False
     return trace
 
 
@@ -662,9 +744,17 @@ def fill_statistics(table: QTableWidget, stats) -> None:
     _fill_table(table, [(item.channel, item.key) for item in stats], rows)
 
 
-def wrap_filter_bar(bar: QWidget) -> QScrollArea:
-    """Keep the filter row one line: a narrow window scrolls it instead of growing."""
-    area = QScrollArea()
+class _FilterScroll(QScrollArea):
+    """Tells its filter bar how much room there is."""
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        self.widget().fit(self.viewport().width())
+
+
+def wrap_filter_bar(bar: FilterBar) -> QScrollArea:
+    """Keep the filter row one line: what does not fit goes into its "more" menu, and only then it scrolls."""
+    area = _FilterScroll()
     area.setObjectName("filterScroll")
     area.setWidget(bar)
     area.setWidgetResizable(True)
@@ -700,6 +790,7 @@ class FilterBar(QWidget):
     time_mode_changed = Signal()
     find_requested = Signal(bool)
     follow_toggled = Signal(bool)
+    error_changed = Signal()  # the field was marked invalid, or the mark was taken off
 
     def __init__(self, binder: TextBinder, parent: QWidget | None = None, *,
                  settings: QSettings | None = None) -> None:
@@ -708,6 +799,7 @@ class FilterBar(QWidget):
         self._settings = settings
         self._last_query = None  # the last frame query that parsed, kept while a new regex is invalid
         self._condition_error: str | None = None
+        self._field_error = ""  # what the search field is marked with
         self._enabled = True
         self._applied = ""  # the text last submitted: what filters the trace, whatever is typed since
         self._channels: list[int] = []
@@ -722,7 +814,7 @@ class FilterBar(QWidget):
         self.kind_label.setObjectName("hintLabel")
         # One find bar like a code editor's: Match case, Whole word and Regular expression inside the field.
         self.search_input = FindField(binder, clearable=True)
-        self.search_input.setMinimumWidth(240)
+        self.search_input.setMinimumWidth(SEARCH_WIDTHS[1])
         self.search_input.setMaximumWidth(420)
         self.regex_button = self.search_input.regex_button
         self.case_button = self.search_input.match_case_button
@@ -783,6 +875,22 @@ class FilterBar(QWidget):
         self.follow_button.setCheckable(True)
         self.follow_button.setMinimumWidth(58)
         self.follow_button.setVisible(False)
+        self._follow_available = False
+        # The controls a narrow row has no room for: the search, its mode and the trace mode always stay.
+        self.more_action = QAction(self)
+        self.more_action.setProperty("iconName", "overflow")
+        self.more_action.setIcon(app_theme.icon("overflow"))
+        self.more_menu = QMenu(self)
+        self.more_menu.aboutToShow.connect(self._fill_more_menu)
+        self.more_action.setMenu(self.more_menu)
+        self.more_button = QToolButton()
+        self.more_button.setObjectName("filterMoreButton")
+        self.more_button.setDefaultAction(self.more_action)
+        self.more_button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        self.more_button.setVisible(False)
+        self._time_menu = QMenu(self.more_menu)
+        self._hidden_steps = 0  # how many of _steps() are in the menu
+        self._room: int | None = None
 
         layout = QHBoxLayout(self)
         layout.setContentsMargins(6, 3, 6, 3)
@@ -802,6 +910,7 @@ class FilterBar(QWidget):
             layout.addWidget(widget)
         layout.addWidget(self.follow_button)
         layout.addStretch(1)
+        layout.addWidget(self.more_button)
 
         self.search_input.returnPressed.connect(self._submit)
         self.search_input.textChanged.connect(self._text_changed)
@@ -822,14 +931,98 @@ class FilterBar(QWidget):
         """One height for the whole bar: the search field's."""
         height = self.search_input.sizeHint().height()
         for widget in (self.filter_button, self.find_button, self.find_prev_button, self.find_next_button,
-                       self.filters_button, self.mode_input, self.time_input, self.follow_button):
+                       self.filters_button, self.mode_input, self.time_input, self.follow_button, self.more_button):
             widget.setFixedHeight(height)
+
+    # -- a narrow row --------------------------------------------------------------
+
+    def _steps(self) -> tuple:
+        """What moves into the menu, first to go first. A Show button with filters on is the last to go."""
+        show, how = (self.filters_button,), (self.filter_button, self.find_button)
+        return ((self.time_input,), (self.find_prev_button, self.find_next_button), (self.follow_button,),
+                *((how, show) if self.filters_button.property("active") else (show, how)))
+
+    def _show_steps(self, hidden: int) -> None:
+        for number, widgets in enumerate(self._steps()):
+            for widget in widgets:
+                available = widget is not self.follow_button or self._follow_available
+                widget.setVisible(available and number >= hidden)
+        self.more_button.setVisible(hidden > 0)
+        self._hidden_steps = hidden
+
+    def _too_wide(self) -> bool:
+        self.layout().invalidate()
+        return self.layout().minimumSize().width() > self._room
+
+    def fit(self, room: int | None = None) -> None:
+        """Show as many controls as ``room`` pixels hold (the last room given, without one)."""
+        if room is not None:
+            self._room = room
+        if self._room is None:
+            return
+        self.search_input.setMinimumWidth(SEARCH_WIDTHS[1])
+        self._show_steps(self._hidden_steps)
+        while self._too_wide() and self._hidden_steps < len(self._steps()):
+            self._show_steps(self._hidden_steps + 1)
+        while self._hidden_steps:  # more room: bring back what fits again
+            self._show_steps(self._hidden_steps - 1)
+            if self._too_wide():
+                self._show_steps(self._hidden_steps + 1)
+                break
+        if self._too_wide():
+            self.search_input.setMinimumWidth(SEARCH_WIDTHS[0])
+
+    def _fill_more_menu(self) -> None:
+        """The hidden controls as menu items, in the order the row shows them."""
+        tr = self._binder.tr
+        menu = self.more_menu
+        menu.clear()
+
+        def item(text: str, on: bool | None, enabled: bool, run) -> None:
+            action = menu.addAction(text)
+            if on is not None:
+                action.setCheckable(True)
+                action.setChecked(on)
+            action.setEnabled(enabled)
+            action.triggered.connect(run)
+
+        if self.filter_button.isHidden():
+            for button in (self.filter_button, self.find_button):
+                item(button.text(), button.isChecked(), button.isEnabled(), lambda _on, b=button: b.setChecked(True))
+        if self.find_next_button.isHidden():
+            for text, button in (("Find Previous", self.find_prev_button), ("Find Next", self.find_next_button)):
+                item(tr(text), None, button.isEnabled(), lambda _on, b=button: b.click())
+        if self._follow_available and self.follow_button.isHidden():
+            item(self.follow_button.text(), self.follow_button.isChecked(), True, self.follow_button.setChecked)
+        if self.filters_button.isHidden():
+            self.filters_menu.setTitle(self.filters_button.text())
+            self.filters_menu.setEnabled(self.filters_button.isEnabled())
+            menu.addMenu(self.filters_menu)
+        if self.time_input.isHidden():
+            times = self._time_menu
+            times.clear()
+            times.setTitle(tr("Time"))
+            times.setEnabled(self.time_input.isEnabled())
+            for index in range(self.time_input.count()):
+                action = times.addAction(self.time_input.itemText(index))
+                action.setCheckable(True)
+                action.setChecked(index == self.time_input.currentIndex())
+                action.setEnabled(self.time_input.model().item(index).isEnabled())
+                action.triggered.connect(lambda _on, i=index: self.time_input.setCurrentIndex(i))
+            menu.addMenu(times)
+
+    def set_follow_available(self, available: bool) -> None:
+        """Follow is offered only while a measurement runs."""
+        self._follow_available = available
+        self._show_steps(self._hidden_steps)
+        self.fit()
 
     def changeEvent(self, event) -> None:
         super().changeEvent(event)
         # The theme's style sheet changes the field's height after the bar was built.
-        if event.type() == QEvent.Type.StyleChange and hasattr(self, "follow_button"):
+        if event.type() == QEvent.Type.StyleChange and hasattr(self, "more_button"):
             self._level_heights()
+            self.fit()
 
     # -- the search text -------------------------------------------------------------
 
@@ -989,8 +1182,37 @@ class FilterBar(QWidget):
 
     def _show_errors(self) -> str | None:
         error = self._regex_error()
-        mark_invalid(self.search_input, error or self._condition_error)
+        shown = error or self._condition_error or ""
+        mark_invalid(self.search_input, shown or None)
+        if shown != self._field_error:
+            self._field_error = shown
+            self.error_changed.emit()
         return error
+
+    def field_error(self) -> str:
+        """Why the text in the search field cannot be used (``""`` when it can)."""
+        return self._field_error
+
+    def clear_search(self) -> None:
+        """Take the search, a query or a condition, off the Trace."""
+        self.search_input.setText("")  # an emptied field applies itself while Filter is on
+        if self._applied:
+            self._emit_filters()
+
+    def clear_filters(self) -> None:
+        """Every restriction off in one pass: the search (in Find mode it restricts nothing and stays) and the
+        Show menu."""
+        self._channel, self._source, self._direction, self._errors = 0, None, "all", True
+        self._rebuild_menu()
+        if self.filters_on():
+            self.search_input.blockSignals(True)
+            self.search_input.setText("")
+            self.search_input.blockSignals(False)
+            self._update_kind()
+            self._show_errors()
+            self._emit_filters()
+        else:
+            self.filter_changed.emit()
 
     def set_condition_error(self, message: str | None) -> None:
         """The signal condition controller reports why the condition cannot be used; ``None`` clears it."""
@@ -1087,6 +1309,7 @@ class FilterBar(QWidget):
         self.filters_button.setProperty("active", bool(changed))
         self.filters_button.style().unpolish(self.filters_button)
         self.filters_button.style().polish(self.filters_button)
+        self.fit()  # "Show (2)" is wider than "Show"
 
     def populate_channels(self, channels) -> None:
         self._channels = [int(channel) for channel in channels]
@@ -1119,7 +1342,7 @@ class FilterBar(QWidget):
 
     def set_controls_enabled(self, enabled: bool) -> None:
         widgets = (self.search_input, self.regex_button, self.filter_button, self.find_button,
-                   self.filters_button, self.mode_input, self.time_input)
+                   self.filters_button, self.mode_input, self.time_input, self.more_button)
         focused = self.window().focusWidget()
         if not enabled and focused in widgets:
             # Disabling the focused control would pass the focus along the row and scroll it out of place.
@@ -1209,8 +1432,9 @@ class FilterBar(QWidget):
         self.search_input.setAccessibleName(tr("Search"))
         self.follow_button.setText(tr("Follow"))
         self.follow_button.setToolTip(tr("Keep the newest frame in view while measuring"))
-        self.find_prev_button.setToolTip(tr("Find previous (Shift+F3)"))
-        self.find_next_button.setToolTip(tr("Find next (F3)"))
+        self.more_action.setText(tr("More controls"))
+        self.more_action.setToolTip(tr("More controls"))
+        self.more_button.setAccessibleName(tr("More controls"))
         self._update_kind()
         self._rebuild_menu()
 
@@ -1245,6 +1469,11 @@ class SignalBrowser(QWidget):
             combo.setMinimumWidth(130)
         self.regex_button = regex_toggle(binder)
         self.tree = SignalTree()
+        self.tree.translate = binder.tr
+        self.hint_label = binder.widget(
+            QLabel, "Double-click or drag a signal to plot it, or use the button on its row (Enter).")
+        self.hint_label.setObjectName("hintLabel")
+        self.hint_label.setWordWrap(True)
         binder.bind(lambda text: self.tree.headerItem().setText(0, text), "Signal")
         binder.bind(lambda text: self.tree.headerItem().setText(1, text), "Description")
         if settings is not None:
@@ -1269,6 +1498,7 @@ class SignalBrowser(QWidget):
         layout.addLayout(search)
         layout.addLayout(filters)
         layout.addWidget(self.tree, 1)
+        layout.addWidget(self.hint_label)
         layout.addWidget(self.add_button)
 
         self.search_input.textChanged.connect(lambda _text: self._apply_filters())

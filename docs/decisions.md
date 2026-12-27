@@ -34,6 +34,7 @@ Choices the owner has settled, with the reason. Do not reopen them or ask again;
 | A lane's name always runs up the left edge, cut with … in a low lane; never level beside the values (replaces 2.13) | Beside a value text it reads as one sentence |
 | One cursor or two, as exclusive buttons; the value label shows only near a cursor line | Fewer things moving on screen |
 | Panels other than Trace and Graphics float and can be docked | The graph keeps the space |
+| Show a float control on dockable panels, including the active panel in a tab group, and a dock control when floating | New users should discover separate windows without guessing a drag gesture |
 | Trace search and DBC Lookup share one VS Code style find bar (2.15) | One way to search, familiar to engineers |
 | DBC Lookup is its own window in Tools and searches the files in DBC Files, no log needed (2.15) | It is a separate task from reading a log |
 
@@ -49,5 +50,10 @@ Choices the owner has settled, with the reason. Do not reopen them or ask again;
 
 | Decision | Why |
 |---|---|
+| Guide users through opening a log, adding a DBC and plotting a signal in the empty graph | New users need to see that raw traffic loaded and what they can do next |
+| Show the load summary inline and keep Log Info available on demand | A popup can obscure the next step |
+| Bundle the sample BLF and DBC inside the single exe for Explore sample data | A first-time user can try plotting offline without downloading files |
+| Keep a clickable active measurement summary visible after plotting | Users need to know which logs contribute to the data |
+| Show existing shortcuts in localized tooltips | Users can learn keyboard actions while using the mouse |
 | Menus hold commands, options are in Settings; the Settings menu stays (2.14) | Options scattered over menus were hard to find |
 | No icon toolbar and no Start button; no View entry for the command palette (2.13) | They repeated what the menus or the menu bar already show |

@@ -21,7 +21,13 @@ CAN Toolbox mở ra với **Log Viewer**: **Trace** của log ở bên trái, **
    **Hiển thị → Danh sách signal**.
 4. **Công cụ → Export…** (Ctrl+E) ghi phần log cần dùng ra file.
 
-Khi đồ thị còn trống, nút ở giữa đồ thị dẫn bạn tới bước tiếp theo.
+Khi đồ thị còn trống, giữa đồ thị cho biết còn thiếu gì, và nút ở đó dẫn bạn tới bước tiếp theo.
+
+Chưa có log? **Xem thử dữ liệu mẫu** trên cửa sổ mới, còn trống, mở một log và DBC có sẵn với VehSpeed và EngSpeed đã
+được vẽ. **Dữ liệu mẫu — Đóng** trên thanh trạng thái làm trống lại cửa sổ; mở log của bạn cũng vậy.
+
+Thanh trạng thái hiện số log đang bật, các channel và số frame; bấm vào để mở **Danh sách log**. **Cảnh báo: N**
+xuất hiện ở đó khi có phần bị bỏ qua hoặc bị lỗi; bấm để đọc cảnh báo trong **Thông tin log**.
 
 ### Tìm mọi lệnh
 
@@ -35,18 +41,23 @@ signal. Danh sách mở ngay dưới ô. Enter để chạy, mở hoặc vẽ m�
 Cửa sổ chính chỉ hiện Trace và Graphics. **Hiển thị** mở các panel còn lại, mỗi panel là một cửa sổ riêng:
 
 - **Danh sách log**, **File DBC**, **Marker**, **Thống kê**, **Thông tin log** và **Danh sách signal**.
-- Kéo tiêu đề panel vào cửa sổ chính để gắn nó vào cạnh trái hoặc phải; kéo ra ngoài để cho nó nổi lại.
-  **Trace** lúc đầu được gắn vào cửa sổ chính: kéo ra để có cửa sổ riêng, và đưa về bằng **Hiển thị → Trace**.
+- Nút hai cửa sổ ở góc trên bên phải của một panel đã gắn tách nó thành cửa sổ riêng, và **Gắn lại** trong cửa sổ
+  đó đưa nó về; **Ctrl+Shift+D** làm cả hai cho panel đang làm việc. Khi nhiều panel chung một chỗ dưới dạng tab,
+  nút này tách panel đang hiện.
+- Cũng có thể kéo tiêu đề panel vào cửa sổ chính để gắn vào cạnh trái hoặc phải, kéo ra ngoài để tách, hoặc nhấp
+  đúp tiêu đề. **Trace** lúc đầu được gắn vào cửa sổ chính; sau khi đóng, đưa về bằng **Hiển thị → Trace**.
 - Cửa sổ hẹp tự thu các panel đã gắn (trừ Trace) và mở lại khi rộng ra.
-- **Thông tin log** tự hiện ở giữa cửa sổ sau mỗi lần nạp log mà không chiếm focus. Đóng bằng nút **×**; mở lại từ
-  **Hiển thị → Thông tin log**.
+- **Hiển thị → Đặt lại bố cục panel** đưa các panel và danh sách signal về như ở cửa sổ mới. Log, file DBC, tab, signal
+  và marker vẫn giữ nguyên.
 
 ## Mở log và file DBC
 
 - Có thể mở hoặc kéo thả nhiều file một lần. Các file được đọc lần lượt ở luồng nền; **Hủy** dừng
-  cả hàng đợi. **File → Log gần đây** mở lại tám log gần nhất, **Tải lại** (F5) đọc lại log đang hiện.
-- Log mở thêm chứ không thay thế nhau (xem *Nhiều log cùng lúc*). Log nạp mọi channel nó có; muốn thu hẹp,
-  dùng bộ lọc **Channel** của trace.
+  file đang đọc và cả hàng đợi, giữ lại các log đã đọc xong. **File → Log gần đây** mở lại tám log gần nhất, **Tải lại** (F5) đọc lại log đang hiện.
+- Log mới mở hoặc mới thả vào trở thành log duy nhất đang bật; các log trước vẫn nằm trong **Danh sách log**
+  (xem *Nhiều log cùng lúc*). Log nạp mọi channel nó có; muốn thu hẹp, dùng bộ lọc **Channel** của trace.
+- Khi đang kéo file, signal hoặc message, chỗ dưới con trỏ ghi rõ thả ra sẽ làm gì và phần nào bị bỏ qua. Nhấn
+  Esc để hủy.
 - Mỗi log đang mở giữ toàn bộ frame trong RAM, nên hãy đóng bớt log không dùng.
 
 ### File DBC
@@ -85,11 +96,13 @@ loại, DLC và dữ liệu. Error frame màu đỏ. **Hiển thị → Trace** 
 
 - **Chế độ:** **Vị trí cố định** (mặc định) có một dòng cho mỗi channel và ID, hiện frame mới nhất tại hoặc trước
   cursor, giống trace vị trí cố định của CANoe; message chưa xuất hiện hiện màu xám. **Theo thời gian** liệt kê
-  mọi frame theo thứ tự thời gian, và cursor đi theo frame đang chọn.
+  mọi frame theo thứ tự thời gian, và cursor đi theo frame đang chọn. Dòng chữ phía trên các dòng trace cho biết
+  đang ở chế độ nào; **Xem từng frame** ở đó chuyển sang Theo thời gian.
 - **Thời gian:** tương đối, **Tuyệt đối** (khi log ghi mốc bắt đầu) hoặc **Δt so với tham chiếu**.
 - **Mở rộng một frame** (mũi tên, nhấp đúp hoặc →) để xem signal đã decode. **Hiển thị → Mở hết** và **Thu hết**
   áp dụng cho mọi frame.
 - **Sắp xếp** bằng cách nhấp tiêu đề cột; nhấp lần nữa để đảo chiều, nhấp **Time** để về thứ tự thời gian.
+- Khi Trace hẹp, các điều khiển không còn chỗ trên hàng lọc nằm trong menu ở cuối hàng.
 - Nhấp chuột phải vào trace → **Hiển thị** đổi ID và dữ liệu giữa hex và thập phân, giá trị signal giữa ký hiệu và
   số; **Cài đặt → Cài đặt…** (nhóm **Trace**) có cùng các lựa chọn đó và chọn 3, 6 hoặc 9 chữ số thập phân cho thời
   gian (mặc định 3).
@@ -104,6 +117,10 @@ Một ô phía trên trace làm cả hai việc. Gõ ID, khoảng ID và một p
 `100, 200-2FF, 18FF00x, Engine`, hoặc một **điều kiện signal**; nhãn bên trái ô cho biết nó hiểu là
 loại nào (**ID** hay **ƒ**). Nhấn Enter để áp dụng. **Hiện** thu hẹp thêm theo **Channel**,
 **Hướng** và **Hiện error frame**.
+
+Các bộ lọc đang áp dụng được liệt kê phía trên các dòng trace: bấm một mục (**✕**) để bỏ nó, hoặc **Bỏ mọi bộ lọc**
+(cũng có ở **Hiển thị → Tìm → Bỏ mọi bộ lọc của trace**). Chỗ đó cũng báo khi không frame nào qua lọc, khi nội dung ô
+không dùng được (bộ lọc hợp lệ gần nhất vẫn giữ) và khi một log bị tắt hoặc không đọc được.
 
 Một phần tên khớp với tên message **hoặc tên một signal của nó**: `EngSpeed` tìm các frame của message chứa signal
 đó. Ba nút trong ô hoạt động như thanh tìm của trình soạn thảo code: **Aa** phân biệt hoa thường, **ab** chỉ khớp cả
@@ -147,10 +164,13 @@ Mở **Hiển thị → Danh sách signal**, có ô tìm kiếm và bộ lọc *
 
 | Để vẽ | Cách làm |
 |---|---|
-| Một signal | Nhấp đúp, hoặc chọn rồi bấm **Thêm vào đồ thị** |
+| Một signal | Bấm nút vẽ trên dòng của nó (bàn phím: **Enter**), nhấp đúp, hoặc kéo vào đồ thị |
 | Mọi signal của một message | Chọn dòng message rồi bấm **Thêm vào đồ thị** |
 | Từ trace | Nhấp đúp một dòng signal, hoặc chuột phải → **Vẽ signal này** |
 | Cả message từ trace | Kéo dòng message vào đồ thị hoặc danh sách signal: một nhóm mang tên message |
+
+Trong Danh sách signal, chấm tròn đánh dấu signal mà tab đồ thị đang mở đang vẽ, vòng tròn rỗng là signal có trong
+danh sách nhưng chưa được vẽ: tick nó trong danh sách cạnh đồ thị.
 
 Ctrl+C (hoặc chuột phải → **Sao chép tên**) chép tên các dòng đang chọn; **Sao chép** chép cả dòng. Mỗi signal có
 một plot riêng trên cùng trục thời gian và giữ giá trị cho tới frame kế tiếp. Một tab đồ thị vẽ tối đa 20 signal; danh
@@ -162,7 +182,8 @@ báo lại; gán DBC vào channel bạn muốn.
 
 ### Danh sách signal bên cạnh đồ thị
 
-Bảng bên cạnh đồ thị là những gì đang vẽ: tên signal theo màu đường vẽ, **Value** tại cursor (text theo value
+Bảng bên cạnh đồ thị hiện ra cùng signal đầu tiên (muốn mở khi còn trống, kéo cạnh trái của đồ thị). Đó là những
+gì đang vẽ: tên signal theo màu đường vẽ, **Value** tại cursor (text theo value
 table nếu có), **Value2** tại cursor thứ hai, cùng **Min**, **Max** và **Chênh lệch** — tính trên khoảng giữa hai
 cursor, còn lại tính trên khoảng thời gian đang hiển thị. Bỏ tick một dòng để giữ signal mà không vẽ. Signal không
 có trong log hiện tại hiện màu xám. Khi danh sách hẹp, **Min** và **Max** tạm ẩn để nhường chỗ cho tên. Chuột phải
@@ -172,14 +193,18 @@ Chuột phải danh sách để dùng **Sao chép tên**, **Sao chép**, **Thêm
 **Chuyển sang nhóm**, **Mở/Thu hết** và **Chế độ vẽ theo lựa chọn** (các dòng đang chọn chính là những gì đồ thị
 vẽ). Kéo dòng để sắp xếp lại hoặc chuyển giữa các nhóm.
 
+**Hiển thị → Hoàn tác xóa** (Ctrl+Z) đưa signal, nhóm và marker đã xóa về đúng chỗ cũ, lần xóa mới nhất trước, tối đa
+20 lần xóa. Workspace mới hoặc vừa mở không có gì để hoàn tác, và đóng một tab thì bỏ lịch sử xóa của tab đó. Trong ô
+nhập chữ, Ctrl+Z hoàn tác phần bạn gõ.
+
 ### Bố cục và trục Y
 
 - Một nhóm cho mỗi signal một lane riêng. **Bố cục → Một lane chung** (menu của nhóm) vẽ các signal đang tick chồng
   lên nhau trên một trục Y chung (tối đa 16 signal mỗi lane).
 - Trục Y đọc như CANoe: tên và đơn vị chạy dọc mép trục theo màu signal; signal có value table hiện text.
 - **Dải Y** (chuột phải signal hoặc lane): **Tự động**, hoặc **Cố định…** với min và max bạn nhập. **Lưu tỷ lệ
-  hiện tại** và **Khôi phục** đưa dải đã lưu trở lại sau khi zoom; **Hiển thị → Y tự động cho tất cả** đặt mọi lane
-  về Tự động.
+  hiện tại** và **Khôi phục** đưa dải đã lưu trở lại sau khi zoom; **Hiển thị → Đồ thị → Y tự động cho tất cả** đặt
+  mọi lane về Tự động.
 - **Độ dày đường** trong **Cài đặt → Cài đặt…** (nhóm **Đồ thị**) chọn độ dày đường vẽ cho mọi tab (1 đến 4 px).
 - Nút **+** sau tab Graphics cuối (Ctrl+T) thêm một tab với signal, nhóm và bố cục riêng. Nhấp đúp vào tab để đổi tên;
   **×** hoặc nhấp chuột giữa để đóng. Cursor, marker và khoảng thời gian dùng chung cho mọi tab.
@@ -192,7 +217,7 @@ vẽ). Kéo dòng để sắp xếp lại hoặc chuyển giữa các nhóm.
 
 | Nút | Tác dụng |
 |---|---|
-| **Vừa khung** / **Vừa trục X** / **Vừa trục Y** | Vừa cả hai trục, chỉ trục thời gian, hoặc chỉ các plot |
+| **Vừa khung** / **Vừa trục X** / **Vừa trục Y** | Vừa cả hai trục, chỉ trục thời gian, hoặc chỉ các plot (hai nút sau cũng có ở **Hiển thị → Đồ thị**) |
 | **Phóng to / Thu nhỏ** | Co giãn trục thời gian quanh cursor |
 | **Cursor** (Ctrl+.) | Hiện một cursor, t1 |
 | **2 Cursor** (Ctrl+,) | Hiện t1, t2 và Δt |
@@ -321,7 +346,9 @@ các frame đang chọn.
 4. **Đầu ra:** một thư mục và một tên file. Mỗi định dạng thêm đuôi riêng; khi tick từ hai trong số MAT frames, MAT
    signals và Simulink Dataset, mỗi loại thêm `_frames`, `_signals` hoặc `_dataset` vào tên. Export hỏi trước khi
    ghi đè file.
-5. Export xong, **Mở thư mục** ở thanh trạng thái mở nơi chứa các file.
+5. Export xong, **Mở thư mục** ở thanh trạng thái mở nơi chứa các file. Khi **Hủy** hoặc gặp lỗi, chỉ các file đã
+   ghi đầy đủ được giữ lại; thanh trạng thái và Log Info ghi tên chúng. Vài bước, như ghi file MAT, phải xong rồi
+   export mới dừng.
 
 | Định nghĩa signal | File của **MAT signals** / **Simulink Dataset** |
 |---|---|
@@ -436,6 +463,7 @@ sang message khác hiện là Added/Removed.
 | Ctrl+G | Đi tới thời điểm |
 | Ctrl+F / F3 / Shift+F3 | Tìm trong trace / kết quả kế tiếp / kết quả trước |
 | Ctrl+T | Đồ thị mới |
+| Ctrl+Z | Hoàn tác xóa (signal, nhóm, marker) |
 | Ctrl+0, Ctrl+Shift+X, Ctrl+Shift+Y | Vừa khung, vừa trục X, vừa trục Y |
 | Ctrl++ / Ctrl+- | Phóng to / thu nhỏ |
 | Ctrl+. / Ctrl+, | Cursor / 2 Cursor (nhấn lại để tắt) |

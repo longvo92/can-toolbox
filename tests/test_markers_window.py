@@ -265,6 +265,7 @@ def _bar_point(window, seconds):
 
 def test_the_mouse_on_the_strip_adds_and_drags_markers(window, log_files):
     _plotted(window, log_files)
+    window.resize(1280, 860)  # the first size follows the screen, which offscreen is only 800 wide
     window.show()
     wait_until(lambda: window.graph._bar.plot_width >= 100)
     viewport = window.graph.canvas.viewport()

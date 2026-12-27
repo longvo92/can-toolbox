@@ -144,7 +144,8 @@ def live_run(*, frames: int = FRAMES, messages: int = MESSAGES, signals: int = S
     from can_toolbox.ui.main_window import MainWindow
 
     app = QApplication.instance() or QApplication([])
-    saved = os.environ.get("CAN_TOOLBOX_VIRTUAL_BUS")
+    # SAVE_PROMPT=0: closing the window must not open the modal "Unsaved Workspace" box, which nobody answers
+    saved = {name: os.environ.get(name) for name in ("CAN_TOOLBOX_VIRTUAL_BUS", "CAN_TOOLBOX_SAVE_PROMPT")}
     original_start = Capture.__dict__["start"]
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temporary:
         folder = Path(temporary)
@@ -157,6 +158,7 @@ def live_run(*, frames: int = FRAMES, messages: int = MESSAGES, signals: int = S
         window = None
         try:
             os.environ["CAN_TOOLBOX_VIRTUAL_BUS"] = "1"
+            os.environ["CAN_TOOLBOX_SAVE_PROMPT"] = "0"
             Capture.start = classmethod(lambda cls, *args, **kwargs: capture)
             window = MainWindow(settings, legacy=legacy)
             window.resize(1600, 900)
@@ -183,10 +185,6 @@ def live_run(*, frames: int = FRAMES, messages: int = MESSAGES, signals: int = S
             yield run
         finally:
             Capture.start = original_start
-            if saved is None:
-                os.environ.pop("CAN_TOOLBOX_VIRTUAL_BUS", None)
-            else:
-                os.environ["CAN_TOOLBOX_VIRTUAL_BUS"] = saved
             if window is not None:
                 if window.is_online():
                     window._online.stop(open_log=False)
@@ -194,6 +192,11 @@ def live_run(*, frames: int = FRAMES, messages: int = MESSAGES, signals: int = S
                 window.close()
                 window.deleteLater()
                 app.processEvents()
+            for name, value in saved.items():  # after the close, which reads them
+                if value is None:
+                    os.environ.pop(name, None)
+                else:
+                    os.environ[name] = value
 
 
 def measure_round(run: LiveRun, ticks: int = 15, paint: bool = True) -> list[TickSample]:

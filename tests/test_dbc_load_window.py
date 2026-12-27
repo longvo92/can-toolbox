@@ -30,7 +30,7 @@ def _channels(window) -> list[int]:
 def _replace_loader(monkeypatch, behaviour) -> None:
     """``LogDatabase.load`` calls ``behaviour(real_load, assignments)`` instead."""
     real = LogDatabase.load.__func__
-    monkeypatch.setattr(LogDatabase, "load", classmethod(lambda cls, assignments: behaviour(
+    monkeypatch.setattr(LogDatabase, "load", classmethod(lambda cls, assignments, **_options: behaviour(
         lambda: real(cls, assignments), assignments)))
 
 

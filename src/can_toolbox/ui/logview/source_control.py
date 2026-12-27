@@ -17,9 +17,12 @@ from PySide6.QtWidgets import QDialog
 from can_toolbox.canlog.paths import path_key, same_path
 from can_toolbox.canlog.workspace import OFFSET_LIMIT_S
 from can_toolbox.ui.logview.dialogs import LOG_FILTER, SETTINGS_PREFIX
+from can_toolbox.ui.logview.guidance import Failure
 from can_toolbox.ui.logview.log_entries import LogEntry, MissingSource
 from can_toolbox.ui.logview.log_reads import LogReads, SourceRead
 from can_toolbox.ui.logview.tasks import Task, build_merged_view, load_view, rebuild_view
+
+_CANCELLING = "Cancelling…"  # until the cancelled worker is over
 
 
 class SourceController:
@@ -45,16 +48,39 @@ class SourceController:
         self.batch_status: tuple[str, dict] | None = None
         # True while the worker builds a merged view.
         self.building = False
+        self._cancel_note: tuple[str, dict] = ("Cancelled.", {})  # said once the cancelled worker is over
+        # The last read, when it failed or was cancelled and nothing has happened since (what the empty graph says),
+        # and whether it was to be added beside the others; ``read_failures`` keeps every unreadable file for the
+        # warnings until it is read after all: ``{path_key: (path, error)}``.
+        self.failure: Failure | None = None
+        self.failure_also = False
+        self.read_failures: dict[str, tuple[str, str]] = {}
 
     def reset(self) -> None:
         """Forget the pending reads, offsets and builds of the session (a new workspace)."""
         self.reads.clear()
         self.build_pending = False
         self.inherited = None
+        self.failure = None
+        self.read_failures.clear()
+
+    def forget_failure(self) -> None:
+        """Something else is on screen now: the last failure is no longer what to act on."""
+        self.failure = None
+
+    def retry(self) -> None:
+        """Read the file of the last failed or cancelled read again, beside the others if it was to be."""
+        failure = self.failure
+        if failure is None or not failure.retry or self.window._blocked_online():
+            return
+        if self.failure_also:
+            self.reads.ask_also([failure.retry])
+        self.open_log(failure.retry)
 
     def open_logs(self, paths) -> None:
         """Open several logs: one worker at a time, in the order they were given."""
-        if self.window._blocked_online():
+        paths = list(paths)
+        if self.window._blocked_online() or not self.window.sample_control.leave_for(paths):
             return
         queued: list[str] = []
         for path in paths:
@@ -66,27 +92,31 @@ class SourceController:
         if self.window.is_busy():
             # A load is running: the whole batch keeps its order behind it.
             self.reads.queue.extend(queued)
+            self.window._update_next_step()  # the queue position counts the new files
             return
         self.reads.queue.extend(queued[1:])
         self.open_log(queued[0])
 
     def open_log(self, path: str) -> None:
         """Read a log, or rebuild its view from what is in memory when only its offset changed."""
-        if not path:
+        if not path or not self.window.sample_control.leave_for([path]):
             return
         if self.window.is_busy():
             self.reads.queue.append(str(Path(path)))
+            self.window._update_next_step()
             return
         # A log that is open keeps its own spelling: one file has one path everywhere.
         known = self.window.logs.find(path)
         key = known.path if known is not None else str(Path(path))
         self.window.open_folder_button.hide()
         self.window.log_path = key  # what the window shows or opens; a result never reads it back
-        self.window._settings.setValue(SETTINGS_PREFIX + "last_log", key)
-        self.window._remember_log(key)
+        if not self.window.sample_control.is_sample(key):  # the sample is no log of the user's
+            self.window._settings.setValue(SETTINGS_PREFIX + "last_log", key)
+            self.window._remember_log(key)
         self.window._update_file_label()
         assignments = self.window._assignments()
         offset_ns = self.source_offset(key)
+        self.failure = None
         read = self.reads.begin(key, offset_ns=offset_ns, dbcs=self.window.dbc_assignments,
                                 rebuild=self.reads.wants_rebuild(key) and known is not None)
         if read.rebuild:
@@ -102,6 +132,7 @@ class SourceController:
         self.window.worker.progress.connect(self.window.progress.setValue)
         self.window.worker.succeeded.connect(partial(self.on_loaded, read))
         self.window.worker.failed.connect(partial(self.on_failed, read))
+        self.window.worker.stage.connect(partial(self.on_stage, read))
         self.window.worker.finished.connect(partial(self.on_worker_finished, self.window.worker))
         self.window.start_progress(known=not read.rebuild)
         self.window.cancel_button.show()
@@ -349,7 +380,8 @@ class SourceController:
     def choose_added_logs(self) -> None:
         from PySide6.QtWidgets import QFileDialog
 
-        start = str(Path(self.window.log_path).parent) if self.window.log_path else ""
+        log_path = self.window.sample_control.real_log_path()
+        start = str(Path(log_path).parent) if log_path else ""
         paths, _ = QFileDialog.getOpenFileNames(self.window, self.window._tr("Add Logs…"), start, LOG_FILTER)
         if paths:
             self.add_logs(paths)
@@ -358,7 +390,8 @@ class SourceController:
         """Ask for a folder of logs (pre-filled when one was dropped) and add what it holds."""
         from can_toolbox.ui.logview.dialogs import AddFolderDialog
 
-        start = str(Path(self.window.log_path).parent) if self.window.log_path else ""
+        log_path = self.window.sample_control.real_log_path()
+        start = str(Path(log_path).parent) if log_path else ""
         dialog = AddFolderDialog(self.window, self.window._binder, start, folder if isinstance(folder, str) else "")
         try:
             if dialog.exec() != QDialog.DialogCode.Accepted:
@@ -374,7 +407,8 @@ class SourceController:
         A ``batch`` (a folder) is reported as a whole when it is done: logs that could not be read are
         listed in Log Info, and the new logs are ordered by when they start.
         """
-        if self.window._blocked_online():
+        paths = list(paths)
+        if self.window._blocked_online() or not self.window.sample_control.leave_for(paths):
             return
         fresh = []
         for path in paths:
@@ -417,6 +451,8 @@ class SourceController:
             raise RuntimeError(f"The read of {read.path} returned the log {loaded.log.path}")
         intents = self.reads.settle(read)
         view = loaded.view
+        self.read_failures.pop(path_key(read.path), None)
+        self.window._dbc_load_error = ""  # this read loaded the assigned DBC files itself
         if self.window.logs.current is not None:
             # The window binds what is on screen again below; it keeps its zoom and
             # cursors whether it or another log was (re)loaded.
@@ -438,7 +474,7 @@ class SourceController:
             self.queue_build()
         if not self.reads.queue:
             self.window.workspace_control.finish_pending()
-        self.window.show_log_info()
+        self.window.sample_control.loaded(read.path)
 
     def relocated(self, missing: MissingSource, path: str) -> None:
         """A missing log was read from ``path``: it is no longer missing, and pins and the reference follow it."""
@@ -515,18 +551,37 @@ class SourceController:
         # An offset that was asked for but not applied: the Logs panel shows what the log really has.
         if path_key(read.path) in self.batch_paths:
             self.batch_failed.append((read.path, message))
+        # A missing log and a workspace's log are located from "Missing files" and the Logs panel, not read again.
+        retry = read.path if located is None and pending is None and Path(read.path).is_file() else ""
+        self.failure, self.failure_also = Failure(Path(read.path).name, message, retry), intents.also
+        self.read_failures[path_key(read.path)] = (read.path, message)
         self.window.logs_panel.refresh()
         self.window._set_status("Could not open the log: {error}", error=message)
+        self.window._update_next_step()
+
+    def on_stage(self, read: SourceRead, _stage) -> None:
+        """The file is in memory; what is left cannot say how far it is."""
+        worker = self.window.worker
+        if self.reads.running is not read or worker is None or worker.cancelled.is_set():
+            return
+        self.window.start_progress(known=False)
+        self.window._set_status("Preparing {name}…", name=Path(read.path).name)
 
     def on_worker_finished(self, worker=None) -> None:
         if worker is not None:
             worker.mark_delivered()
         if worker is not None and worker is not self.window.worker:
             return  # a worker that another one has already replaced; the newer one carries on
+        if self.window._closing:
+            return
+        if self.window._status[0] == _CANCELLING:
+            key, parameters = self._cancel_note
+            self.window._set_status(key, **parameters)
         self.reads.end()
         self.building = False
         self.window.progress.hide()
         self.window.cancel_button.hide()
+        self.window.cancel_button.setEnabled(True)
         self.window.busy_changed.emit(False)
         self.window._set_controls_enabled()
         if self.reads.queue:
@@ -568,8 +623,27 @@ class SourceController:
         if self.window.view is not None:
             self.window._show_info()
 
+    def drop_waiting(self) -> None:
+        """The window is closing: nothing waiting may start or be completed."""
+        self.reads.clear()
+        self.batch_paths.clear()
+        self.build_pending = False
+        self.window.workspace_control.pending = None
+        self.window.workspace_control.pending_path = None
+
     def cancel_load(self) -> None:
+        """Stop the running work. A load takes the files queued behind it along; an export does not."""
+        export = self.window.export_run
+        if export is not None and export.task is self.window.worker and export.task.active:
+            export.cancel()
+            return
+        waiting = len(self.reads.queue)
         was_building = self.building and bool(self.window.worker is not None and self.window.worker.active)
+        read = self.reads.running
+        if read is not None and not read.withdrawn:
+            retry = "" if read.locate or self.window.workspace_control.pending is not None else read.path
+            self.failure = Failure(Path(read.path).name, retry=retry)
+            self.failure_also = path_key(read.path) in self.reads.add_also
         self.reads.clear()
         self.batch_paths.clear()
         self.batch_failed = []
@@ -584,8 +658,16 @@ class SourceController:
         cancelled = self.window._tr("cancelled")
         if self.window.worker is not None and self.window.worker.active:
             self.window.worker.cancelled.set()
-            self.window._set_status("Cancelled.")
+            self._cancel_note = (("Cancelled. Queued files not opened: {count}", {"count": waiting}) if waiting
+                                 else ("Cancelled.", {}))
+            if self.window.worker.isRunning():
+                # The step under way (sorting, one DBC file) runs to its end; said until it has.
+                self.window.cancel_button.setEnabled(False)
+                self.window._set_status(_CANCELLING)
+            else:
+                self.window._set_status(self._cancel_note[0], **self._cancel_note[1])
             if was_building:
                 self.abandon_merge(cancelled)
         # A workspace still waiting for a merged view that is not being built (its status says so, after "Cancelled.").
         self.window.workspace_control.abandon_deferred(cancelled)
+        self.window._update_next_step()

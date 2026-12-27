@@ -348,6 +348,18 @@ QToolButton#graphAddButton:pressed, QToolButton#detailButton:pressed,
 QToolButton#detailButton:checked { background: $pressed; }
 QToolButton#graphAddButton:focus, QToolButton#detailButton:focus { border-color: $accent; }
 QToolButton#filterMenuButton { padding: 0 20px 0 8px; }
+QToolButton#filterMoreButton { padding: 0 6px; }
+QToolButton#filterMoreButton::menu-indicator { image: none; width: 0; }
+QLabel#dockTitle { color: $subtle; font-weight: 600; }
+QToolButton#dockFloatButton, QToolButton#dockCloseButton {
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    padding: 0 3px;
+}
+QToolButton#dockFloatButton:hover, QToolButton#dockCloseButton:hover { background: $hover; }
+QToolButton#dockFloatButton:pressed, QToolButton#dockCloseButton:pressed { background: $pressed; }
+QToolButton#dockFloatButton:focus, QToolButton#dockCloseButton:focus { border-color: $accent; }
 QPushButton#compactButton {
     padding: 4px 0;
 }
@@ -486,6 +498,22 @@ QComboBox QAbstractItemView {
 QLabel#hintLabel {
     color: $muted;
     font-size: 9pt;
+}
+/* What releasing a drag would do: framed in the accent, or the error colour when it would do nothing. */
+QFrame#dropPreview {
+    background: transparent;
+    border: 2px dashed $accent;
+    border-radius: 6px;
+}
+QFrame#dropPreview[rejected="true"] {
+    border-color: $error;
+}
+QLabel#dropPreviewText {
+    color: $text;
+    background: $surface;
+    border: 1px solid $border;
+    border-radius: 6px;
+    padding: 8px 12px;
 }
 QLabel#errorLabel {
     color: $error;

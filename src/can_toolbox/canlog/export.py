@@ -29,6 +29,8 @@ FRAME_FORMATS = ("blf", "asc", "mf4", "csv", "mat")
 # The formats whose files end in .mat, and the suffix each takes when two or more are ticked.
 MAT_SUFFIXES = {"mat": "_frames", "signals": "_signals", "dataset": "_dataset"}
 SIGNAL_FORMATS = ("signals", "dataset")
+# Written frame by frame, so ``progress`` can say how far they are; the others are one step.
+MEASURED_FORMATS = ("blf", "asc", "mf4", "csv")
 JOB_FORMATS = FRAME_FORMATS + SIGNAL_FORMATS
 EXTENSIONS = {"blf": ".blf", "asc": ".asc", "mf4": ".mf4", "csv": ".csv", "mat": ".mat",
               "signals": ".mat", "dataset": ".mat"}
@@ -207,9 +209,7 @@ def export_table(
     elif fmt == "csv":
         _write_csv(path, table, progress, cancel)
     else:
-        from scipy.io import savemat
-
-        savemat(path, {"Frames": frame_fields(table)}, do_compression=True, long_field_names=True, oned_as="column")
+        _write_mat(path, table, cancel)
     return ExportResult(path, len(table), tuple(warnings))
 
 
@@ -250,11 +250,18 @@ def run_export(
     progress: ProgressCallback | None = None,
     cancel: CancelCallback | None = None,
     log_callback=None,
+    stage=None,
+    file_callback=None,
 ) -> JobResult:
     """Cut once, then write every selected format from the same frames.
 
     Frame formats are written here; MAT signals and Simulink Dataset go through
     the converter, which decodes the cut table instead of reading the log again.
+
+    ``stage(fmt, index, count)`` names the format being written (``index`` from 1); ``progress(done, total)``
+    then counts the frames of that format, for :data:`MEASURED_FORMATS` only. ``file_callback(path)`` gets each
+    file as soon as it is complete, so a caller can name them when the run is cancelled or fails later: a file
+    is either complete or not there.
     """
     unknown = [fmt for fmt in job.formats if fmt not in JOB_FORMATS]
     if unknown:
@@ -280,32 +287,37 @@ def run_export(
         warnings += [f"Not in the DBC files, holds 0: {_unknown_text(item)}" for item in check.unknown]
     written: list[Path] = []
     steps = len(job.formats)
-    for index, fmt in enumerate(job.frame_formats):
+    for index, fmt in enumerate(job.frame_formats, start=1):
         if cancel is not None and cancel():
             raise ReadCancelled()
-        result = export_table(table, job.target(fmt), fmt, cancel=cancel)
+        if stage is not None:
+            stage(fmt, index, steps)
+        result = export_table(table, job.target(fmt), fmt, progress=progress, cancel=cancel)
         written.append(result.path)
-        if progress is not None:
-            progress(index + 1, steps)
+        if file_callback is not None:
+            file_callback(result.path)
     if job.signal_formats:
-        files, notes = _export_signals(table, job, definitions, log_callback, cancel)
+        files, notes = _export_signals(table, job, definitions, log_callback, cancel, stage, file_callback)
         written.extend(files)
         warnings.extend(notes)
-        if progress is not None:
-            progress(steps, steps)
     return JobResult(len(table), tuple(written), tuple(warnings))
 
 
 def _export_signals(table: FrameTable, job: ExportJob, definitions, log_callback,
-                    cancel: CancelCallback | None = None) -> tuple[list[Path], list[str]]:
+                    cancel: CancelCallback | None = None, stage=None,
+                    file_callback=None) -> tuple[list[Path], list[str]]:
     """Decode the cut through the signal converter, once per signal format: the files and the warnings."""
-    from can_toolbox.blf_mat.converter import PackagingCancelled, SignalExport, convert
+    from can_toolbox.blf_mat.converter import ConversionCancelled, SignalExport, convert
     from can_toolbox.blf_mat.options import find_matlab_executable
 
     dbcs = tuple((path.resolve(), channel) for path, channel in job.dbc_paths)
     written: list[Path] = []
     warnings: list[str] = []
-    for fmt in job.signal_formats:
+    for index, fmt in enumerate(job.signal_formats, start=len(job.frame_formats) + 1):
+        if cancel is not None and cancel():
+            raise ReadCancelled()
+        if stage is not None:
+            stage(fmt, index, len(job.formats))
         export = SignalExport(
             table=table,
             output_folder=job.folder,
@@ -315,10 +327,11 @@ def _export_signals(table: FrameTable, job: ExportJob, definitions, log_callback
             dbc_assignments=dbcs,
             definitions=definitions,
             matlab_exe=find_matlab_executable(job.matlab or None) if fmt == "dataset" else None,
+            on_file=file_callback,
         )
         try:
             written.extend(convert(export, log_callback=log_callback, cancel=cancel))
-        except PackagingCancelled as exc:
+        except ConversionCancelled as exc:
             raise ReadCancelled(str(exc)) from exc
         warnings.extend(export.warnings)
     return written, list(dict.fromkeys(warnings))
@@ -354,6 +367,22 @@ def _check(index: int, count: int, path: Path, progress, cancel) -> None:
         raise ReadCancelled(f"Export cancelled: {path}")
     if progress is not None:
         progress(index, count)
+
+
+def _write_mat(path: Path, table: FrameTable, cancel) -> None:
+    """Save the ``Frames`` struct beside ``path`` and move it there: a failed or cancelled save leaves no file."""
+    from scipy.io import savemat
+
+    temporary = path.with_name(path.name + ".tmp.mat")  # ends in .mat, or savemat appends it
+    try:
+        savemat(temporary, {"Frames": frame_fields(table)}, do_compression=True, long_field_names=True,
+                oned_as="column")
+        if cancel is not None and cancel():  # the save itself cannot be interrupted
+            raise ReadCancelled(f"Export cancelled: {path}")
+        temporary.replace(path)
+    except BaseException:
+        temporary.unlink(missing_ok=True)
+        raise
 
 
 def _write_python_can(path: Path, table: FrameTable, fmt: str, progress, cancel) -> None:

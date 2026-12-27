@@ -361,7 +361,7 @@ def test_add_folder_keeps_the_logs_already_open_and_includes_subfolders_on_reque
 
 def test_a_dropped_folder_is_accepted_and_opens_the_add_folder_dialog(window, log_files, tmp_path, monkeypatch):  # noqa: F811
     from PySide6.QtCore import QMimeData, QPoint, QPointF, Qt, QUrl
-    from PySide6.QtGui import QDragEnterEvent, QDropEvent
+    from PySide6.QtGui import QDragEnterEvent, QDragMoveEvent, QDropEvent
 
     folder = _folder_of_logs(tmp_path)
     mime = QMimeData()
@@ -374,9 +374,12 @@ def test_a_dropped_folder_is_accepted_and_opens_the_add_folder_dialog(window, lo
 
     elsewhere = QMimeData()
     elsewhere.setUrls([QUrl.fromLocalFile(str(folder / "notes.txt"))])
-    refused = QDragEnterEvent(QPoint(5, 5), Qt.DropAction.CopyAction, elsewhere, Qt.MouseButton.LeftButton,
+    entered = QDragEnterEvent(QPoint(5, 5), Qt.DropAction.CopyAction, elsewhere, Qt.MouseButton.LeftButton,
                               Qt.KeyboardModifier.NoModifier)
-    window.dragEnterEvent(refused)
+    window.dragEnterEvent(entered)  # taken, so the move below can be refused and the preview can leave
+    refused = QDragMoveEvent(QPoint(5, 5), Qt.DropAction.CopyAction, elsewhere, Qt.MouseButton.LeftButton,
+                             Qt.KeyboardModifier.NoModifier)
+    window.dragMoveEvent(refused)
     assert not refused.isAccepted()
 
     _answer_folder_dialog(monkeypatch, folder)

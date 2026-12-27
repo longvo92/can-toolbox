@@ -9,6 +9,7 @@ pytest.importorskip("PySide6.QtCore")
 from PySide6.QtCore import Qt  # noqa: E402
 
 from can_toolbox.canlog.trace_sort import CHANNEL, ID, TIME, TraceSort  # noqa: E402
+from can_toolbox.ui.logview.tasks import Task  # noqa: E402
 from tests.test_logview_window import (  # noqa: E402,F401
     _load,
     app,
@@ -172,3 +173,17 @@ def test_the_trace_is_listed_in_the_natural_order_until_the_sort_is_done(window,
     _settled(window)
     assert window.sort_control.order() is not None
     assert window.sort_control.trace_position(0) == int(window.sort_control.order().tolist().index(0))
+
+
+def test_closing_the_window_waits_for_a_running_sort(window):
+    """A QThread destroyed while it runs aborts the process, and a sort is not "busy" work."""
+    worker = Task(lambda task: task.cancelled.wait(30))
+    window.sort_control.worker = worker
+    worker.start()
+    try:
+        window.close()
+        assert worker.cancelled.is_set() and not worker.isRunning()
+    finally:
+        worker.cancelled.set()
+        worker.wait()
+        window.sort_control.worker = None

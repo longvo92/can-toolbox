@@ -173,6 +173,7 @@ def test_the_search_field_sits_in_the_middle_of_the_menu_row(app, window):
     assert field.x() > last_menu  # right of the last menu
     assert abs(field.geometry().center().x() - bar.width() // 2) <= 2  # and centred when the menus leave room
     assert field.placeholderText() == "Search commands (Ctrl+K)"
+    assert field.toolTip() == "Command Palette… (Ctrl+K)"
 
 
 def test_a_narrow_window_hides_the_field_and_ctrl_k_still_opens_under_the_menu_bar(app, window):

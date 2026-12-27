@@ -22,7 +22,13 @@ list on the right.
    **View → Signal Browser**.
 4. **Tools → Export…** (Ctrl+E) writes the part of the log you need.
 
-While the graph is empty, the button in the middle of it takes you to the next step.
+While the graph is empty, the middle of it says what is missing, and its button takes you to the next step.
+
+No log at hand? **Explore sample data** on a new, empty window opens a built-in log and DBC with VehSpeed and EngSpeed
+plotted. **Sample data — Close** in the status bar empties the window again, and so does opening your own log.
+
+The status bar shows the active logs, their channels and frame count; click it to open **Logs**. **Warnings: N**
+appears there when something was skipped or failed; click it to read the warnings in **Log Info**.
 
 ### Find any command
 
@@ -36,19 +42,25 @@ recent log or a signal. The list opens right under the field. Enter runs, opens 
 The main window shows only the Trace and Graphics. **View** opens the others, each as a window of its own:
 
 - **Logs**, **DBC Files**, **Markers**, **Statistics**, **Log Info** and **Signal Browser**.
-- Drag a panel's title into the main window to dock it on the left or right; drag it out to float it again.
-  The **Trace** is docked at the start: drag it out for a window of its own, and bring it back with **View → Trace**.
+- The two-window button at the top right of a docked panel floats it in a window of its own, and **Dock** in that
+  window puts it back; **Ctrl+Shift+D** does both for the panel you are working in. Where panels share one place
+  as tabs, the button floats the one on screen.
+- You can also drag a panel's title into the main window to dock it on the left or right, or out of it to float it,
+  or double-click the title. The **Trace** is docked at the start; after closing it, bring it back with
+  **View → Trace**.
 - A narrow window folds away the docked panels (not the Trace) and brings them back when widened.
-- **Log Info** pops up in the middle of the window after every load without taking the focus. Close it with its **×**; open it again from
-  **View → Log Info**.
+- **View → Reset Panel Layout** puts the panels and the signal list back as in a new window. Logs, DBC files, tabs,
+  signals and markers stay.
 
 ## Opening logs and DBC files
 
 - Several files can be opened or dropped at once. They are read one after another in the
-  background; **Cancel** stops the queue. **File → Recent Logs** reopens the last eight, and
+  background; **Cancel** stops the current file and the queue, and keeps the logs already read. **File → Recent Logs** reopens the last eight, and
   **Reload** (F5) reads the log on screen again.
-- Logs add up rather than replace each other (see *Several logs at once*). A log loads every channel it
-  holds; narrow down with the trace's **Channel** filter.
+- A newly opened or dropped log becomes the only active one; the earlier ones stay in **Logs** (see *Several logs
+  at once*). A log loads every channel it holds; narrow down with the trace's **Channel** filter.
+- While you drag files, signals or messages, the place under the mouse says what releasing them does and what is
+  left out. Press Esc to cancel.
 - Each open log keeps its frames in memory, so close the logs you are done with.
 
 ### DBC Files
@@ -88,11 +100,13 @@ and data. Error frames are red. **View → Trace** shows or hides it.
 
 - **Mode:** **Fixed position** (default) shows one row per channel and ID with its newest frame at or before the
   cursor, like CANoe's fixed-position trace; a message that has not appeared yet is greyed. **Chronological** lists
-  every frame in time order, and the cursor follows the selected frame.
+  every frame in time order, and the cursor follows the selected frame. The line above the rows names the mode;
+  **Show every frame** there switches to Chronological.
 - **Time:** relative, **Absolute** (when the log records its start) or **Δt to reference**.
 - **Expand a frame** (the arrow, double-click or →) to read its decoded signals. **View → Expand All** and
   **Collapse All** do it for every frame.
 - **Sort** by clicking a column header; click again to reverse, click **Time** to go back to time order.
+- In a narrow Trace, the filter row's controls that do not fit are in the menu at its right end.
 - Right-click the trace → **Display** switches IDs and data between hex and decimal, and signal values between
   symbolic and numeric; **Settings → Settings…** (**Trace**) has the same choices and sets 3, 6 or 9 decimals for
   times (3 by default).
@@ -107,6 +121,10 @@ One field above the trace does both jobs. Type IDs, ranges and name fragments, f
 `100, 200-2FF, 18FF00x, Engine`, or a **signal condition**; the label at its left shows which one
 it took (**ID** or **ƒ**). Press Enter to apply. **Show** narrows the trace by **Channel**,
 **Direction** and **Show error frames**.
+
+The filters in force are listed above the rows: click one (**✕**) to remove it, or **Clear all filters** (also
+**View → Find → Clear Trace Filters**). The same place says when no frame passes, when the text cannot be used (the
+last valid filter stays) and when a log is switched off or could not be read.
 
 A name fragment matches the name of a message **or of one of its signals**: `EngSpeed` finds the frames of the
 message that carries it. The three buttons inside the field work like a code editor's find bar: **Aa** matches
@@ -150,10 +168,13 @@ Open **View → Signal Browser**, which has a search box and **Channel** and **M
 
 | To plot | Do |
 |---|---|
-| One signal | Double-click it, or select it and click **Add to Graph** |
+| One signal | Click the plot button on its row (**Enter** from the keyboard), double-click it, or drag it onto the graph |
 | All signals of a message | Select the message row and click **Add to Graph** |
 | From the trace | Double-click a signal row, or right-click → **Plot this signal** |
 | A whole message from the trace | Drag its row onto the graph or the signal list: a group named after the message |
+
+In the Signal Browser a dot marks a signal the active Graphics tab draws, and a ring one that is in its list but
+not drawn: tick it in the signal list beside the graph.
 
 Ctrl+C (or right-click → **Copy Name**) copies the names of the selected rows; **Copy** copies the rows.
 Each signal gets its own plot on a shared time axis and holds its value until the next frame. A Graphics tab
@@ -166,7 +187,8 @@ the status bar says so; assign the DBC to the channel you want.
 
 ### The signal list
 
-The list beside the graph holds what is plotted: the signal in the colour of its curve, its **Value** at the
+The list beside the graph appears with the first signal (to open it empty, drag the left edge of the graph). It
+holds what is plotted: the signal in the colour of its curve, its **Value** at the
 cursor (the value-table text where there is one), **Value2** at the second cursor, and **Min**, **Max** and
 **Delta** over the span between the cursors, otherwise over the time on screen. Untick a row to keep a signal
 without drawing it. A signal the log does not carry is greyed out. In a narrow list **Min** and **Max** make way for
@@ -176,6 +198,10 @@ Right-click the list for **Copy Name**, **Copy**, **Add Signals…**, **New Grou
 **Move to Group**, **Expand/Collapse All** and **Ctrl+click plot mode** (the selected rows are exactly what the
 graph draws). Drag rows to reorder them or move them between groups.
 
+**View → Undo Remove** (Ctrl+Z) puts removed signals, groups and markers back where they were, newest first, up to
+20 removals. A new or opened workspace has nothing to undo, and closing a tab forgets its removals. In a text field
+Ctrl+Z undoes your typing.
+
 ### Layout and Y axis
 
 - A group gives each signal its own lane. **Layout → One Lane** (group menu) draws the ticked signals over each
@@ -183,8 +209,8 @@ graph draws). Drag rows to reorder them or move them between groups.
 - The Y axis reads like CANoe: name and unit run up its edge in the signal's colour; a signal with a value table
   shows its texts.
 - **Y Range** (right-click a signal or a lane): **Auto**, or **Fixed…** with the minimum and maximum you type.
-  **Store Current Scaling** and **Restore** bring a range back after zooming; **View → Default All Y** sets every
-  lane back to Auto.
+  **Store Current Scaling** and **Restore** bring a range back after zooming; **View → Graphics → Default All Y**
+  sets every lane back to Auto.
 - **Line Width** in **Settings → Settings…** (**Graph**) sets the curve thickness for every tab (1 to 4 px).
 - The **+** after the last Graphics tab (Ctrl+T) adds a tab with its own signals, groups and layout. Double-click a
   tab to rename it; **×** or a middle click closes it. Cursors, markers and the time range are shared by all tabs.
@@ -197,7 +223,7 @@ graph draws). Drag rows to reorder them or move them between groups.
 
 | Button | Does |
 |---|---|
-| **Fit** / **Fit X** / **Fit Y** | Fit both axes, the time axis only, or the plots only |
+| **Fit** / **Fit X** / **Fit Y** | Fit both axes, the time axis only, or the plots only (the last two are also in **View → Graphics**) |
 | **Zoom in / out** | Scale the time axis around the cursor |
 | **Cursor** (Ctrl+.) | Show one cursor, t1 |
 | **2 Cursors** (Ctrl+,) | Show t1, t2 and Δt |
@@ -327,7 +353,9 @@ selected frames.
    formats decode the cut, so they need a DBC file assigned in the viewer.
 4. **Output:** a folder and one file name. Each format adds its own extension; two or more of MAT frames, MAT
    signals and Simulink Dataset add `_frames`, `_signals` or `_dataset`. Export asks before it replaces a file.
-5. **Open folder** in the status bar shows the files afterwards.
+5. **Open folder** in the status bar shows the files afterwards. **Cancel**, or an error, keeps only the files that
+   are complete; the status bar and Log Info name them. Some steps, such as saving a MAT file, end before the export
+   stops.
 
 | Signal definitions | Files of **MAT signals** / **Simulink Dataset** |
 |---|---|
@@ -444,6 +472,7 @@ visible. **Summary** lists the pairs, how many routed messages were hidden and e
 | Ctrl+G | Go to Time |
 | Ctrl+F / F3 / Shift+F3 | Search the trace / next match / previous match |
 | Ctrl+T | New Graphics |
+| Ctrl+Z | Undo Remove (signals, groups, markers) |
 | Ctrl+0, Ctrl+Shift+X, Ctrl+Shift+Y | Fit, Fit X, Fit Y |
 | Ctrl++ / Ctrl+- | Zoom in / out |
 | Ctrl+. / Ctrl+, | Cursor / 2 Cursors (again to switch off) |

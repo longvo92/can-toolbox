@@ -183,7 +183,7 @@ class WorkspaceController:
             buttons.Save,
         )
 
-    def _has_content(self) -> bool:
+    def has_content(self) -> bool:
         """Signals or markers made by the user: they outlive the log they were made on."""
         return bool(self.window.markers.user()) or any(
             page.signals.groups or page.signals.entries() for page in self.window.pages.pages)
@@ -195,7 +195,7 @@ class WorkspaceController:
         """
         if os.environ.get(SAVE_PROMPT_ENV, "1") == "0":
             return True
-        if self.path is None and self.window.view is None and not self._has_content():
+        if self.path is None and self.window.view is None and not self.has_content():
             return True
         if self.pending is not None:
             return True  # a workspace is still loading: the window holds a half-built state, not worth saving
@@ -229,6 +229,7 @@ class WorkspaceController:
         self.window.logs.clear()
         self.window.logs.merge_mode = "date_time"
         self.window.source_control.reset()
+        self.window.sample_control.forget()
         self.deferred = None
         self.deferred_replaced = False
         self.window.merge_date_time_action.setChecked(True)
@@ -242,10 +243,13 @@ class WorkspaceController:
         self.window.condition.clear()
         self.window.graph.restore_cursors(0.0, 0.0, False)
         self.window.marker_control.clear()
+        self.window.undo_control.forget()  # nothing of the workspace that was left comes back
         self.window.pins = []
         self.window.reference = None
         self.window.log_path = ""
         self.window._session_notes = []
+        self.window._export_warnings = []
+        self.window._dbc_load_error = ""
         self.window.info.clear()
         self.window._update_file_label()
         self.window._show_current_view()
@@ -261,8 +265,9 @@ class WorkspaceController:
 
         start = str(self.path or "") or self.window._settings.value(
             SETTINGS_PREFIX + "last_workspace", "", type=str)
-        if not start and self.window.log_path:
-            start = str(Path(self.window.log_path).with_name(Path(self.window.log_path).stem + SUFFIX))
+        log_path = self.window.sample_control.real_log_path()
+        if not start and log_path:
+            start = str(Path(log_path).with_name(Path(log_path).stem + SUFFIX))
         path, _ = QFileDialog.getSaveFileName(self.window, self.window._tr("Save Workspace…"), start, WORKSPACE_FILTER)
         return bool(path) and self.save(Path(path))
 
@@ -309,6 +314,7 @@ class WorkspaceController:
             return
         replaced = False
         answer = []
+        sample_error = self.window.sample_control.restore_files(workspace)
         if missing_files := find_missing(workspace):
             answer = self.window._ask_missing_files(missing_files, opening=True)
             if answer is None:
@@ -326,6 +332,9 @@ class WorkspaceController:
         definitions = self.window.export_definitions
         use_definitions = self.window.export_use_definitions
         self.reset()
+        if sample_error:  # the files are listed as missing below; this says why
+            self.window._add_session_note(
+                f"[!] {self.window._tr('Cannot open the sample data: {error}', error=sample_error)}")
         self.window.dbc_assignments = list(workspace.dbcs)
         self.window.export_definitions = (definitions if workspace.export_definitions is None
                                           else workspace.export_definitions)
@@ -447,6 +456,7 @@ class WorkspaceController:
         self.window._refresh_graph()
         self.window.graph.restore_cursors(*workspace.cursors, workspace.measure)
         self.window.marker_control.restore(workspace.markers)
+        self.window.undo_control.forget()  # the lists and markers were replaced: older removals are stale
         self.window._cursor_moved(workspace.cursors[0])
         if missing:
             self.window._set_status("Workspace opened; not found in this log: {signals}", signals=", ".join(missing))

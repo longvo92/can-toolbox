@@ -59,6 +59,18 @@ class Lane:
         return self.owner.y_range
 
 
+@dataclass(frozen=True, eq=False)
+class Removal:
+    """What one :meth:`SignalSet.delete` took out: the objects themselves, with the places they had.
+
+    Positions ascend (per owner for the signals), so putting them back in order rebuilds the list.
+    """
+
+    groups: tuple[tuple[int, Group], ...]                    # a deleted group keeps the signals it had
+    entries: tuple[tuple[Group | None, int, Entry], ...]     # deleted on their own; None = no group
+    selected: tuple[Entry, ...]                              # those of either that were selected
+
+
 class SignalSet(QObject):
     """Groups and loose signals, in display order.
 
@@ -71,6 +83,7 @@ class SignalSet(QObject):
     changed = Signal()
     selection_changed = Signal()
     capped = Signal()  # something was not drawn because MAX_SIGNALS already are
+    deleted = Signal(object)  # the user deleted something: the Removal that restore() takes back
 
     def __init__(self, parent: QObject | None = None) -> None:
         super().__init__(parent)
@@ -172,13 +185,13 @@ class SignalSet(QObject):
     def __len__(self) -> int:
         return len(self.entries())
 
-    def _room(self) -> int:
+    def room(self) -> int:
         """How many more signals can be ticked."""
         return max(MAX_SIGNALS - sum(entry.visible for entry in self.entries()), 0)
 
     def is_full(self) -> bool:
         """Whether :data:`MAX_SIGNALS` signals are ticked: another is listed unticked."""
-        return not self._room()
+        return not self.room()
 
     # -- editing -------------------------------------------------------------------
 
@@ -219,7 +232,7 @@ class SignalSet(QObject):
         if group is None:
             group = Group(name)
             self.groups.append(group)
-        room = len(fresh) if self.plot_mode else self._room()
+        room = len(fresh) if self.plot_mode else self.room()
         added = []
         for index, ref in enumerate(fresh):
             entry = Entry(ref, self._free_color(), index < room)
@@ -248,6 +261,70 @@ class SignalSet(QObject):
         self._selected = []
         self.changed.emit()
 
+    def delete(self, entries=(), groups=()) -> Removal | None:
+        """The user's delete of signals and groups, as one change that :meth:`restore` can take back.
+
+        A group goes with all its signals. :meth:`remove` and :meth:`clear` are not undoable: the app uses them
+        when it replaces a list.
+        """
+        doomed = set(groups)
+        gone = tuple((index, group) for index, group in enumerate(self.groups) if group in doomed)
+        wanted = set(entries)
+        owners = [(group, group.entries) for group in self.groups if group not in doomed]
+        singles = tuple((owner, index, entry) for owner, members in (*owners, (None, self.root))
+                        for index, entry in enumerate(members) if entry in wanted)
+        if not gone and not singles:
+            return None
+        removed = {entry for _owner, _index, entry in singles}
+        removed.update(entry for _index, group in gone for entry in group.entries)
+        removal = Removal(gone, singles, tuple(entry for entry in self._selected if entry in removed))
+        for owner, members in owners:
+            owner.entries = [entry for entry in members if entry not in removed]
+        self.root = [entry for entry in self.root if entry not in removed]
+        self.groups = [group for group in self.groups if group not in doomed]
+        self._selected = [entry for entry in self._selected if entry not in removed]
+        self.changed.emit()
+        self.deleted.emit(removal)
+        return removal
+
+    def restore(self, removal: Removal) -> bool:
+        """Put a :class:`Removal` back where it was; ``False`` when nothing of it could come back.
+
+        A signal listed again since then stays where it is now. The cap on drawn signals still holds.
+        """
+        listed = {entry.ref for entry in self.entries()}
+        room = self.room()
+        back: list[Entry] = []
+        with self.batch():
+            for position, group in removal.groups:
+                members = [entry for entry in group.entries if entry.ref not in listed]
+                if group.entries and not members:
+                    continue  # every signal of it is listed elsewhere now: no empty shell
+                group.entries = members
+                group.name = self.unique_group_name(group.name)
+                self.groups.insert(position, group)
+                back.extend(members)
+            restored_groups = any(group in self.groups for _position, group in removal.groups)
+            for owner, position, entry in removal.entries:
+                if entry.ref not in listed:
+                    target = owner.entries if owner in self.groups else self.root
+                    target.insert(position, entry)
+                    back.append(entry)
+            returned = set(back)
+            for entry in self.entries():
+                if entry not in returned:
+                    continue
+                if self.plot_mode:
+                    entry.visible = True  # the selection decides
+                elif entry.visible:
+                    if room:
+                        room -= 1
+                    else:
+                        entry.visible = False
+                        self._report_cap()
+            self._selected += [entry for entry in removal.selected if entry in returned]
+        return bool(back) or restored_groups
+
     def set_visible(self, entry: Entry, visible: bool) -> None:
         if self.plot_mode:
             return  # the selection decides; every checkbox stays ticked
@@ -266,7 +343,7 @@ class SignalSet(QObject):
             # A partly ticked box only ever asks for "all": with no room left, the click unticks the group.
             visible = False
         wanted = [entry for entry in group.entries if entry.visible != visible]
-        room = self._room() if visible else len(wanted)
+        room = self.room() if visible else len(wanted)
         for entry in wanted[:room]:
             entry.visible = visible
         if wanted[:room]:

@@ -42,7 +42,7 @@ jobs:
       matrix:
         python-version: ["3.11", "3.13"]
     runs-on: windows-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     env:
       QT_QPA_PLATFORM: offscreen
     steps:

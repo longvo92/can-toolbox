@@ -33,6 +33,7 @@ from can_toolbox.canlog.bitrate import Bitrate, resolve_bitrates
 from can_toolbox.canlog.events import MAX_PINS, EventKey
 from can_toolbox.canlog.markers import MarkerSet
 from can_toolbox.canlog.workspace import TraceDisplay
+from can_toolbox.ui.drop_preview import DropPreview, name_list
 from can_toolbox.ui.logview.command_palette import (
     CommandPalette,
     MenuBarSearch,
@@ -47,14 +48,16 @@ from can_toolbox.ui.logview.dbc_set import DbcSet
 from can_toolbox.ui.logview.detail_panel import DetailPanel
 from can_toolbox.ui.logview.dialogs import (
     LOG_FILTER,
-    LOG_SUFFIXES,
     SETTINGS_PREFIX,
     GoToTimeDialog,
     MissingFilesDialog,
 )
+from can_toolbox.ui.logview.dock_chrome import PanelChrome
+from can_toolbox.ui.logview.drop_plan import BUSY, FileDrop, describe_files, local_paths, plan_files, rejected_text
 from can_toolbox.ui.logview.export_dialog import ExportDialog
-from can_toolbox.ui.logview.graph_pages import GraphPage, GraphPages
-from can_toolbox.ui.logview.log_entries import MissingSource
+from can_toolbox.ui.logview.graph_pages import SPLIT_SIZES, GraphPage, GraphPages, SignalListSpace
+from can_toolbox.ui.logview.guidance import Facts, Measured, Read, Signals, channel_list, guidance
+from can_toolbox.ui.logview.log_entries import LogEntry, MissingSource
 from can_toolbox.ui.logview.log_set import LogSet
 from can_toolbox.ui.logview.logs_panel import LogsPanel
 from can_toolbox.ui.logview.marker_control import MarkerController
@@ -74,26 +77,37 @@ from can_toolbox.ui.logview.panels import (
 )
 from can_toolbox.ui.logview.pins import PinnedPanel
 from can_toolbox.ui.logview.recent import RecentFiles
-from can_toolbox.ui.logview.signal_panel import SignalPanel, build_y_range_menu
-from can_toolbox.ui.logview.signal_set import SignalSet
+from can_toolbox.ui.logview.sample_control import SampleController
+from can_toolbox.ui.logview.signal_panel import SignalPanel, build_y_range_menu, draw_limit_lines
+from can_toolbox.ui.logview.signal_set import MAX_SIGNALS, SignalSet
 from can_toolbox.ui.logview.sort_control import TraceSortController
 from can_toolbox.ui.logview.source_control import SourceController
 from can_toolbox.ui.logview.tasks import Task, decode_series
 from can_toolbox.ui.logview.trace import COLUMNS, TraceModel
 from can_toolbox.ui.logview.trace_layout import MARKER_ROW
+from can_toolbox.ui.logview.trace_strip import TraceStrip
+from can_toolbox.ui.logview.trace_summary import TraceFacts, summarize
+from can_toolbox.ui.logview.undo_control import UndoController
 from can_toolbox.ui.logview.workspace_control import WorkspaceController
 from can_toolbox.ui.theme import icon as themed_icon
 from can_toolbox.ui.theme import manager as theme_manager
 from can_toolbox.ui.tool_windows import ToolWindow
-from can_toolbox.ui.widgets import TextBinder, add_menu_heading
+from can_toolbox.ui.widgets import TextBinder, add_menu_heading, with_shortcut
 
 _LOADING_DBC = "Loading the DBC files…"
 DETAIL_VISIBLE_KEY = "logview/trace/detail_visible"
 # 7: every panel is a dock; the Trace sits in the left column of the main window and the others start floating
 # and hidden, so an older saved layout (Trace as a window of its own, tab groups on the right) is not restored.
 STATE_VERSION = 7
-# The share of the main window the docked Trace takes at first.
-TRACE_SHARE = 0.4
+# The share of the main window the docked Trace takes at first: on a 1366 px screen it shows the raw bytes.
+# A narrower window gives it TRACE_LEAST (its columns up to eight bytes) where that is at most half.
+TRACE_SHARE = 0.48
+TRACE_LEAST = 640
+# The window's size on the first start, where the screen has the room, and the smallest it can be made: low
+# enough for a 1366×768 screen scaled to 150 %.
+DEFAULT_SIZE = (1280, 860)
+MINIMUM_SIZE = (800, 420)
+FRAME_HEIGHT = 40  # the system title bar, which the screen's available height must also hold
 # What a floating panel measures the first time it opens (width, height), by dock object name.
 PANEL_SIZES = {
     "logsDock": (360, 420), "dbcDock": (420, 420), "markersDock": (420, 360), "statisticsDock": (560, 460),
@@ -109,6 +123,12 @@ RECENT_LOGS = 8
 WARM_UP_ENV = "CAN_TOOLBOX_WARM_UP"
 # "0" opens a workspace without asking about the files it cannot find (tests set it; the question stays testable).
 MISSING_PROMPT_ENV = "CAN_TOOLBOX_MISSING_PROMPT"
+
+
+def initial_size(available: QSize) -> QSize:
+    """The window's first size on a screen with ``available`` room; a saved size replaces it."""
+    width, height = DEFAULT_SIZE
+    return QSize(min(width, available.width()), min(height, available.height() - FRAME_HEIGHT))
 
 
 class LogViewerWindow(QMainWindow):
@@ -140,6 +160,8 @@ class LogViewerWindow(QMainWindow):
         self.dbc_worker: Task | None = None
         self._dbc_generation = 0
         self._status_before_dbc: tuple[str, dict] = ("", {})
+        self._dbc_load_error = ""  # why the current DBC set could not be loaded at all
+        self._export_warnings: list[str] = []  # of the last export
         # Start-up notes (warm-up, old cache), kept so the info view still shows them after a log loads.
         # Like log_path, ``_session_notes`` is per-session state: a new workspace clears it in
         # WorkspaceController.reset() (the sources' own queues in SourceController.reset()).
@@ -152,6 +174,7 @@ class LogViewerWindow(QMainWindow):
         self._channels_dirty = True
         self._loaded_summary: dict[str, str] = {}
         self.last_export = None
+        self.export_run = None  # the ExportRun of the export under way
         # Background decoding of the signal list: one worker at a time.
         self.decode_worker: Task | None = None
         # Counts the signals of every frame for Expand All, off the GUI thread.
@@ -166,6 +189,7 @@ class LogViewerWindow(QMainWindow):
         self._closing = False
         self.workspace_control = WorkspaceController(self)
         self.source_control = SourceController(self)
+        self.sample_control = SampleController(self)
         # The bus bitrate the user typed per channel; a DBC's own are read from the DBC (effective_bitrates).
         self.bitrates: dict[int, Bitrate] = {}
         self._engine_log: list[str] = []
@@ -177,9 +201,11 @@ class LogViewerWindow(QMainWindow):
         self.dbcs = DbcSet(self._load_assignments(), self)
 
         self.workspace_control.update_title()
-        self.resize(1280, 860)
-        self.setMinimumSize(880, 600)
+        self.resize(initial_size((self.screen() or QApplication.primaryScreen()).availableGeometry().size()))
+        self.setMinimumSize(*MINIMUM_SIZE)
         self.setAcceptDrops(True)
+        self._drop_overlay = DropPreview(self)
+        self._takes_files = False  # whether the files dragged over the window would do anything
         self._build_actions()
         self._build_widgets()
         self._build_docks()
@@ -221,10 +247,14 @@ class LogViewerWindow(QMainWindow):
         self.pins: list[EventKey] = []
         self.reference: EventKey | None = None
         self.pinned_panel = PinnedPanel(self._binder)
+        self.trace.horizontalHeader().sectionResized.connect(
+            lambda column, _old, width: width and self.pinned_panel.trace.setColumnWidth(column, width))
         self.detail_panel = DetailPanel(self._binder)
         self.marker_control = MarkerController(self)
+        self.undo_control = UndoController(self)
         self.logs_panel.notes = self.merge_entry_notes
         self.filters = FilterBar(self._binder, settings=self._settings)
+        self._bind_shortcut_tips()
         self.condition = ConditionController(self)
         self._online = None  # the OnlineMeasurement, created on the first Start
         self.sort_control = TraceSortController(self)
@@ -256,6 +286,10 @@ class LogViewerWindow(QMainWindow):
         self.detail_button.setFixedSize(28, 28)
         filter_row.addWidget(self.detail_button)
         trace_layout.addLayout(filter_row)
+        # What a row is and what restricts the Trace, under the search that restricts it.
+        self.trace_strip = TraceStrip(self._binder)
+        self.trace_strip.requested.connect(self._trace_request)
+        trace_layout.addWidget(self.trace_strip)
         # The pinned events sit above the trace and show only while something is pinned.
         self.trace_splitter = QSplitter(Qt.Orientation.Vertical)
         self.trace_splitter.setObjectName("traceSplitter")
@@ -291,17 +325,15 @@ class LogViewerWindow(QMainWindow):
         self.add_logs_action = self._action("Add Logs…")
         self.add_folder_action = self._action("Add Folder…")
         self.start_action = self._action("Start Measurement", "F9", icon="start")
-        self.stop_action = self._action("Stop Measurement", icon="stop")
+        self.stop_action = self._action("Stop Measurement", "Esc", icon="stop", alternate="Shift+F9")
         self._binder.bind(self.start_action.setIconText, "Start")
         self._binder.bind(self.stop_action.setIconText, "Stop")
-        self.stop_action.setShortcuts([QKeySequence(Qt.Key.Key_Escape), QKeySequence("Shift+F9")])
         self.stop_action.setEnabled(False)
         self.fit_action = self._action("Fit", "Ctrl+0", icon="fit")
         self.fit_x_action = self._action("Fit X", "Ctrl+Shift+X", icon="fit-x")
         self.fit_y_action = self._action("Fit Y", "Ctrl+Shift+Y", icon="fit-y")
-        self.zoom_in_action = self._action("Zoom In", "Ctrl++", icon="zoom-in")
         # Ctrl+= is the same key without Shift; the first one is what menus show.
-        self.zoom_in_action.setShortcuts([QKeySequence("Ctrl++"), QKeySequence("Ctrl+=")])
+        self.zoom_in_action = self._action("Zoom In", "Ctrl++", icon="zoom-in", alternate="Ctrl+=")
         self.zoom_out_action = self._action("Zoom Out", "Ctrl+-", icon="zoom-out")
         # Cursor (t1) and 2 Cursors (t1, t2, Δt) exclude each other; switching the one on shows the other's
         # state off, and switching the one that is on off leaves no cursor. Ctrl+. and Ctrl+, are the same buttons.
@@ -314,11 +346,14 @@ class LogViewerWindow(QMainWindow):
         self._cursor_group.addAction(self.cursors_action)
         self.go_to_time_action = self._action("Go to Time…", "Ctrl+G")
         self.default_all_y_action = self._action("Default All Y")
+        self.clear_filters_action = self._action("Clear Trace Filters")
+        self.reset_layout_action = self._action("Reset Panel Layout")
+        # A text field takes Ctrl+Z before this does, so typing is undone there and nothing comes back here.
+        self.undo_action = self._action("Undo Remove", "Ctrl+Z")
         self.statistics_action = self._action("Statistics", icon="statistics")
         self.info_action = self._action("Log Info", icon="info")
         self.signal_search_action = self._action("Signal search…", icon="search")
         self.new_graphics_action = self._action("New Graphics", "Ctrl+T", icon="graph-add")
-        self._binder.bind(self.new_graphics_action.setToolTip, "New Graphics (Ctrl+T)")
         self.detail_action = self._action("Detail View", icon="detail", checkable=True)
         self.palette_action = self._action("Command Palette…", "Ctrl+K")
         self.expand_all_action = self._action("Expand All")
@@ -340,17 +375,35 @@ class LogViewerWindow(QMainWindow):
         for action in self.graph_actions:
             self.addAction(action)
 
-    def _action(self, key: str, shortcut: str = "", *, icon: str = "", checkable: bool = False) -> QAction:
+    def _action(self, key: str, shortcut: str = "", *, icon: str = "", checkable: bool = False,
+                alternate: str = "") -> QAction:
         action = QAction(self)
         self._binder.bind(action.setText, key)
-        self._binder.bind(action.setToolTip, key)
-        if shortcut:
-            action.setShortcut(shortcut)
+        if shortcut:  # the first is what menus and tooltips show
+            action.setShortcuts([QKeySequence(keys) for keys in (shortcut, alternate) if keys])
+        self._binder.bind(lambda text: action.setToolTip(with_shortcut(text, action)), key)
         if icon:
             action.setProperty("iconName", icon)
             action.setIcon(themed_icon(icon))
         action.setCheckable(checkable)
         return action
+
+    def _bind_shortcut_tips(self) -> None:
+        """The trace's arrow and search controls say their keys, as the actions that hold them do."""
+        self._binder.bind(lambda text: setattr(self.trace, "arrow_tip", text), "Show signals (→ or double-click)")
+        bar = self.filters
+        # Each key is the action's own, so this runs after the action has its new text in a language switch.
+        for widget, action, key in ((bar.find_prev_button, self.find_previous_action, "Find Previous"),
+                                    (bar.find_next_button, self.find_next_action, "Find Next"),
+                                    (bar.search_input, self.find_action, "Find in Trace")):
+            def tip(_text, widget=widget, action=action) -> None:
+                # A search field that shows an error gets the hint back once the error is gone.
+                if widget.property("invalid") is True:
+                    widget.setProperty("normalToolTip", action.toolTip())
+                else:
+                    widget.setToolTip(action.toolTip())
+
+            self._binder.bind(tip, key)
 
     # -- Graphics pages --------------------------------------------------------------
 
@@ -377,7 +430,7 @@ class LogViewerWindow(QMainWindow):
         from can_toolbox.ui.settings_dialog import cursor_width, line_width, show_samples
 
         signals = SignalSet(self)
-        graph = GraphPanel(self._binder, actions=self.graph_actions)
+        graph = GraphPanel(self._binder, actions=self.graph_actions, step_actions={"open_log": self.open_action})
         graph.set_line_width(line_width(self._settings))
         graph.set_time_digits(self.model.time_digits)
         graph.set_cursor_width(cursor_width(self._settings))
@@ -391,7 +444,8 @@ class LogViewerWindow(QMainWindow):
         splitter.addWidget(graph)
         splitter.setStretchFactor(0, 1)
         splitter.setStretchFactor(1, 4)
-        splitter.setSizes([240, 960])
+        splitter.setSizes(list(SPLIT_SIZES))
+        SignalListSpace(splitter, signals)
         page = GraphPage(signals, panel, graph, splitter)
         self._wire_page(page)
         return page
@@ -405,14 +459,16 @@ class LogViewerWindow(QMainWindow):
         # A selection change redraws the graph but must never rebuild the panel.
         page.signals.selection_changed.connect(lambda: self._signals_changed(page))
         page.signals.capped.connect(partial(self._signals_capped, page))
+        page.signals.deleted.connect(lambda removal: self.undo_control.signals_removed(page, removal))
         page.panel.add_requested.connect(self._open_signal_browser)
         graph.next_step_requested.connect(self._next_step)
         page.panel.focus_changed.connect(graph.set_focus_ref)
         graph.remove_requested.connect(self._remove_selected_signals)
-        graph.clear_requested.connect(page.signals.clear)
+        graph.clear_requested.connect(lambda: page.signals.delete(page.signals.root, page.signals.groups))
         graph.range_changed.connect(page.panel.set_range)
         graph.signal_dropped.connect(self._plot_refs)
         graph.messages_dropped.connect(self._plot_messages)
+        graph.drop_preview = self._describe_signal_drop
         graph.cursor_moved.connect(self._cursor_moved)
         graph.cursors_changed.connect(self._update_signal_values)
         graph.cursor_mode_changed.connect(lambda mode, shown=graph: self._cursor_mode_changed(shown, mode))
@@ -425,8 +481,7 @@ class LogViewerWindow(QMainWindow):
         control = getattr(self, "marker_control", None)
         if control is not None:
             graph.set_markers(control._marks())
-        if getattr(self, "dbcs", None) is not None and hasattr(self, "logs"):
-            graph.set_next_step(self._next_step_name())
+        self._update_next_step()
 
     def _samples_toggled(self, shown: bool) -> None:
         from can_toolbox.ui.settings_dialog import SHOW_SAMPLES_KEY
@@ -467,7 +522,9 @@ class LogViewerWindow(QMainWindow):
         dock = QDockWidget(self)
         dock.setObjectName(object_name)
         self._binder.bind(dock.setWindowTitle, key)
-        dock.setWidget(widget)
+        chrome = PanelChrome(dock, widget, self._binder.tr)
+        self._binder.bind(lambda _text, chrome=chrome: chrome.retranslate(), "Close panel")
+        self.panel_chrome[dock] = chrome
         # Docks sit beside the graph or float; below it they would take the height its lanes share.
         dock.setAllowedAreas(Qt.DockWidgetArea.LeftDockWidgetArea | Qt.DockWidgetArea.RightDockWidgetArea)
         self.addDockWidget(area, dock)
@@ -483,6 +540,7 @@ class LogViewerWindow(QMainWindow):
             self.setCorner(corner, Qt.DockWidgetArea.LeftDockWidgetArea)
         for corner in (Qt.Corner.TopRightCorner, Qt.Corner.BottomRightCorner):
             self.setCorner(corner, Qt.DockWidgetArea.RightDockWidgetArea)
+        self.panel_chrome: dict[QDockWidget, PanelChrome] = {}
         left, right = Qt.DockWidgetArea.LeftDockWidgetArea, Qt.DockWidgetArea.RightDockWidgetArea
         self.trace_dock = self._dock("Trace", self.trace_panel, left, "traceDock")
         self.trace_action = self.trace_dock.toggleViewAction()
@@ -519,8 +577,7 @@ class LogViewerWindow(QMainWindow):
         self._sync_dock_titles()
 
     def _panel_visibility(self, dock: QDockWidget, shown: bool) -> None:
-        """A floating panel opens beside the main window (Log Info: over its middle) the first time, not wherever Qt
-        dropped it."""
+        """A floating panel opens in the middle of the main window the first time, not wherever Qt dropped it."""
         if shown and dock.isFloating() and not dock.property("placed"):
             self._place_panel(dock)
 
@@ -552,18 +609,13 @@ class LogViewerWindow(QMainWindow):
         self._titles_timer.start(0)
 
     def _sync_dock_titles(self) -> None:
-        """A tabbed dock has its name on the tab: hide its title bar so the name shows once."""
+        """Give each dock the title controls of its state (see :mod:`~can_toolbox.ui.logview.dock_chrome`)."""
         if QApplication.mouseButtons() != Qt.MouseButton.NoButton:
             self._titles_timer.start(100)  # a dock is being dragged: wait for the drop
             return
-        for dock in self.findChildren(QDockWidget):
-            tabbed = not dock.isFloating() and any(not other.isHidden() for other in self.tabifiedDockWidgets(dock))
-            bar = dock.titleBarWidget()
-            if tabbed and bar is None:
-                dock.setTitleBarWidget(QWidget(dock))
-            elif not tabbed and bar is not None:
-                dock.setTitleBarWidget(None)
-                bar.deleteLater()
+        for dock, chrome in self.panel_chrome.items():
+            chrome.sync(not dock.isFloating()
+                        and any(not other.isHidden() for other in self.tabifiedDockWidgets(dock)))
 
     def _apply_default_dock_sizes(self) -> None:
         """Graphics keeps the centre; the docked Trace takes a share of the width on its left.
@@ -571,7 +623,10 @@ class LogViewerWindow(QMainWindow):
         Dock sizes only stick once the window has a size of its own, so this runs
         again from :meth:`showEvent` unless a saved layout was restored.
         """
-        self.resizeDocks([self.trace_dock], [int(self.width() * TRACE_SHARE)], Qt.Orientation.Horizontal)
+        width = int(self.width() * TRACE_SHARE)
+        if TRACE_LEAST <= self.width() // 2:
+            width = max(width, TRACE_LEAST)
+        self.resizeDocks([self.trace_dock], [width], Qt.Orientation.Horizontal)
 
     def _dock_chosen(self, name: str, _shown: bool = False) -> None:
         """The user showed or hid a side dock: it is theirs now, widening must not undo that."""
@@ -644,8 +699,30 @@ class LogViewerWindow(QMainWindow):
         self.progress.hide()
         self.cancel_button = self._binder.widget(QPushButton, "Cancel")
         self.cancel_button.hide()
+        # What is open (a click opens Logs), and what went wrong while Log Info is closed (a click opens it).
+        self.summary_button = QPushButton()
+        self.summary_button.setObjectName("linkButton")
+        self.summary_button.clicked.connect(lambda: self.open_panel(self.logs_dock))
+        self.warnings_button = QPushButton()
+        self.warnings_button.setObjectName("missingButton")
+        self.warnings_button.clicked.connect(self._show_warnings)
+        for button in (self.summary_button, self.warnings_button):
+            button.setFlat(True)
+            button.setAutoDefault(True)  # Enter works as well as Space
+            button.setCursor(Qt.CursorShape.PointingHandCursor)
+            button.hide()
+        # Says that what is on screen is the shipped sample, and closes it.
+        self.sample_button = QPushButton()
+        self.sample_button.setObjectName("missingButton")
+        self.sample_button.setFlat(True)
+        self.sample_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.sample_button.hide()
+        self.sample_button.clicked.connect(lambda: self.sample_control.close())
         bar = self.statusBar()
         bar.addWidget(self.status_label, 1)
+        bar.addPermanentWidget(self.sample_button)
+        bar.addPermanentWidget(self.summary_button)
+        bar.addPermanentWidget(self.warnings_button)
         bar.addPermanentWidget(self.undescribed_button)
         bar.addPermanentWidget(self.missing_button)
         bar.addPermanentWidget(self.dbc_errors_button)
@@ -712,20 +789,138 @@ class LogViewerWindow(QMainWindow):
         else:
             self._search_frames(term)
 
-    def _next_step_name(self) -> str:
-        return "open_log" if self.view is None else "add_dbc" if not self.dbc_assignments else "add_signals"
-
     def _update_next_step(self) -> None:
-        """The empty graph offers the one thing to do next."""
-        step = self._next_step_name()
-        for page in self.pages.pages:
-            page.graph.set_next_step(step)
+        """The empty graph on screen offers the one thing to do next; the status bar sums up what is open and what
+        went wrong. A hint reads nothing and decodes nothing."""
+        if not hasattr(self, "warnings_button"):
+            return  # still being built
+        self.graph.set_guidance(guidance(self._guidance_facts()))
+        self.sample_button.setText(self._tr("Sample data — Close"))
+        self.sample_button.setVisible(self.sample_control.active())
+        self._update_trace_strip()
+        self._update_summary()
+        lines = self._warning_lines()
+        self.warnings_button.setVisible(bool(lines))
+        self.warnings_button.setText(self._tr("Warnings: {count}", count=len(lines)))
+        self.warnings_button.setToolTip("\n".join(lines[:20]))
+
+    def _guidance_facts(self) -> Facts:
+        """What is known now, from the measurement and the results the workers have delivered."""
+        control = self.source_control
+        online = self.is_online()
+        working = bool(self.worker is not None and self.worker.active and not self.worker.cancelled.is_set())
+        reading = None
+        read = control.reads.running
+        if working and read is not None:
+            position, total = control.reads.position()
+            reading = Read("offset" if read.rebuild else "read", Path(read.path).name, position, total)
+        elif working and control.building:
+            reading = Read("merge", count=len(self.logs.enabled_entries()))
+        state = self.logs.current
+        measured, matches, data_frames = None, False, True
+        if state is not None and not online:
+            view = state.view
+            merged = not isinstance(state, LogEntry)
+            measured = Measured("" if merged else state.name,
+                                sum(source.enabled for source in view.log.measurement.sources) if merged else 1,
+                                len(view.frames), self.duration(), tuple(state.channels()), tuple(view.log.warnings))
+            data_frames = bool(view.message_counts())
+            matches = view.has_described_messages()
+        failed = state.view.database.failed if state is not None else {}
+        return Facts(
+            online=online, reading=reading, failure=control.failure, open_logs=len(self.logs), measured=measured,
+            dbc_files=len(self.dbc_assignments), dbc_loading=self.dbc_worker is not None,
+            dbc_error=self._dbc_load_error,
+            dbc_failed=tuple(dict.fromkeys(Path(path).name for path, _channel in self.dbc_assignments
+                                           if Path(path) in failed)),
+            data_frames=data_frames, matches=matches, signals=self._signal_facts(),
+            fresh=self.sample_control.fresh())
+
+    def _signal_facts(self) -> Signals:
+        state = self.logs.current
+        shown = self.signals.visible_entries()
+        pending = available = False
+        for entry in shown if state is not None else ():
+            series = state.series.get(entry.ref)
+            if series is not None and len(series.time):
+                available = True
+            elif self._is_pending(entry.ref) or (
+                    not state.live and entry.ref not in state.series and self._in_log(entry.ref)):
+                pending = True  # queued, being decoded or about to be
+        return Signals(len(self.signals.entries()), len(shown), pending, available, self.signals.plot_mode)
+
+    def _update_summary(self) -> None:
+        """Active logs, channels and frames of the measurement the Trace shows, whatever its filters."""
+        self.summary_button.setVisible(bool(len(self.logs)) and not self.is_online())
+        if self.is_online():
+            return  # a capture has its own readout; counting its channels on every tick would cost
+        enabled = len(self.logs.enabled_entries())
+        state = self.logs.current
+        if state is None or not enabled:
+            text = self._tr("0 logs active")
+        elif enabled >= 2 and not self._merged_is_current():
+            text = self._tr("{count} logs · merging…", count=enabled)
+        else:
+            key = "1 log · {channels} · {frames} frames" if enabled == 1 else "{count} logs · {channels} · {frames} frames"
+            text = self._tr(key, count=enabled, channels=channel_list(state.channels()),
+                            frames=f"{len(state.view.frames):,}")
+        self.summary_button.setText(text)
+
+    def _merged_is_current(self) -> bool:
+        """The merged view on screen was built from the open logs as they are now."""
+        state = self.logs.merged
+        if state is None or self.logs.current is not state:
+            return False
+        built = {(id(source.log), source.enabled, source.offset_ns) for source in state.view.log.measurement.sources}
+        return built == {(id(entry.log), entry.enabled, entry.offset_ns) for entry in self.logs.entries}
+
+    def _bitrate_notes(self, view) -> list[str]:
+        return [f"[!] {item.path}: {item.note}; " + self._tr("enter it in Measurement → Bitrates…")
+                for item in view.database.bitrates if item.note]
+
+    def _warning_lines(self) -> list[str]:
+        """What went wrong or was left out, as Log Info words it: the status bar says so while Log Info is closed.
+        DBC files that are not read and the notes on a merge have their own place in the status bar."""
+        view = self.view
+        online = self.is_online()
+        lines = []
+        if view is not None:
+            lines += [f"[!] {warning}" for warning in view.log.warnings]
+            if not online:
+                lines += self._bitrate_notes(view)
+        lines += [note for note in self._session_notes if note.startswith("[!]")]
+        lines += [f"[!] {self._tr('Could not read {path}: {error}', path=path, error=error)}"
+                  for path, error in self.source_control.read_failures.values()]
+        lines += [f"[!] {warning}" for warning in self._export_warnings]
+        if view is not None and not online and view.database and self.dbc_worker is None:
+            # Listed signals a replacement log does not carry, on every Graphics tab.
+            refs = dict.fromkeys(entry.ref for page in self.pages.pages for entry in page.signals.entries())
+            missing = list(dict.fromkeys(ref.label for ref in refs if not self._in_log(ref)))
+            if missing:
+                names = ", ".join(missing[:5]) + (" …" if len(missing) > 5 else "")
+                lines.append(f"[!] {self._tr('Not in this log: {names}', names=names)}")
+        return list(dict.fromkeys(lines))
+
+    def _show_warnings(self) -> None:
+        shown = self.info.toPlainText()
+        for line in self._warning_lines():
+            if line not in shown:
+                self.info.appendPlainText(line)
+        self.open_panel(self.info_dock)
 
     def _next_step(self, step: str) -> None:
         if step == "open_log":
             self._choose_log()
+        elif step == "retry":
+            self.source_control.retry()
+        elif step == "explore_sample":
+            self.sample_control.explore()
+        elif step == "show_logs":
+            self.open_panel(self.logs_dock)
         elif step == "add_dbc":
             self._add_dbc_dialog(0)
+        elif step == "dbc_files":
+            self.show_dbc_panel()
         else:
             self._open_signal_browser()
 
@@ -767,13 +962,18 @@ class LogViewerWindow(QMainWindow):
             self.view_menu.addAction(action)
         # No icon: a menu draws it in place of the tick the other panels show.
         self.signal_browser_action = self.browser_dock.toggleViewAction()
+        self.view_menu.addAction(self.reset_layout_action)
         self.view_menu.addSeparator()
         for action in (self.expand_all_action, self.collapse_all_action):
             self.view_menu.addAction(action)
         self.view_menu.addSeparator()
         self.view_menu.addAction(self.cursor_action)
         self.view_menu.addAction(self.cursors_action)
-        self.view_menu.addAction(self.default_all_y_action)
+        # What it acts on is in its name: these fit the plots, never the trace or the panels.
+        self.graphics_menu = self.view_menu.addMenu("")
+        self._binder.bind(self.graphics_menu.setTitle, "Graphics")
+        for action in (self.fit_x_action, self.fit_y_action, self.default_all_y_action):
+            self.graphics_menu.addAction(action)
         self.view_menu.addSeparator()
         self.find_menu = self.view_menu.addMenu("")
         self._binder.bind(self.find_menu.setTitle, "Find")
@@ -781,18 +981,24 @@ class LogViewerWindow(QMainWindow):
             self.find_menu.addAction(action)
         self.find_menu.addSeparator()
         self.find_menu.addAction(self.go_to_time_action)
+        self.find_menu.addAction(self.clear_filters_action)
         self.marker_menu = self.view_menu.addMenu("")
         self._binder.bind(self.marker_menu.setTitle, "Marker Actions")
         for action in (self.new_marker_action, self.add_marker_action, self.next_marker_action,
                        self.previous_marker_action):
             self.marker_menu.addAction(action)
+        self.view_menu.addSeparator()
+        self.view_menu.addAction(self.undo_action)
         # Options live in Settings. The trace's own menu keeps Display; the command search lists them all.
         self._build_display_menu()
         self._build_option_actions()
         # The search field in the middle of the menu row: a click on it, or Ctrl+K, opens the command list below it.
         self.command_search = MenuBarSearch(self.menuBar())
-        self._binder.bind(self.command_search.field.setPlaceholderText, "Search commands (Ctrl+K)")
-        self.command_search.field.activated.connect(self.open_command_palette)
+        field = self.command_search.field
+        self._binder.bind(lambda text: field.setPlaceholderText(with_shortcut(text, self.palette_action)),
+                          "Search commands")
+        self._binder.bind(lambda _text: field.setToolTip(self.palette_action.toolTip()), "Command Palette…")
+        field.activated.connect(self.open_command_palette)
 
         self.measurement_menu = self.menuBar().addMenu("")
         self._binder.bind(self.measurement_menu.setTitle, "Measurement")
@@ -892,6 +1098,7 @@ class LogViewerWindow(QMainWindow):
         self.hardware_action.triggered.connect(self.edit_hardware)
         self.cancel_button.clicked.connect(self.source_control.cancel_load)
         self.filters.filter_changed.connect(self._apply_filter)
+        self.filters.error_changed.connect(self._update_trace_strip)
         self.filters.mode_changed.connect(self._apply_filter)
         self.filters.time_mode_changed.connect(self._apply_time_mode)
         self.filters.find_requested.connect(self._find)
@@ -904,7 +1111,9 @@ class LogViewerWindow(QMainWindow):
             dock.addActions(shortcuts)
         self.find_next_action.triggered.connect(lambda: self._find(True))
         self.find_previous_action.triggered.connect(lambda: self._find(False))
+        self.logs.view_changed.connect(self.source_control.forget_failure)  # before the view is bound
         self.logs.view_changed.connect(self._show_current_view)
+        self.logs.changed.connect(self._update_summary)
         self.logs.view_changing.connect(self._remember_graph_state)
         self.add_logs_action.triggered.connect(self.source_control.choose_added_logs)
         self.start_action.triggered.connect(self.start_measurement)
@@ -946,6 +1155,9 @@ class LogViewerWindow(QMainWindow):
         self.dbc_lookup.plot_requested.connect(self.plot_signal)
         self.dbc_lookup.add_requested.connect(lambda: self._add_dbc_dialog(0))
         self.dbc_lookup.files_dropped.connect(self.add_dbcs)
+        self.dbc_lookup.describe_drop = lambda files, others: self.dbc_panel.describe_drop(0, files, others, [])
+        for panel in (self.dbc_panel, self.dbc_lookup):
+            panel.files_refused.connect(self._report_not_dbc)
         self.lookup_window.visibility_changed.connect(lambda shown: shown and self.dbc_lookup.activate())
         self.signal_browser.add_selected.connect(self._plot_selected)
         # Ticking the panel also brings it to the front, as the search buttons do.
@@ -963,6 +1175,10 @@ class LogViewerWindow(QMainWindow):
         for action in (self.cursor_action, self.cursors_action):
             action.toggled.connect(self._cursor_button_toggled)
         self.go_to_time_action.triggered.connect(self._choose_go_to_time)
+        self.clear_filters_action.triggered.connect(lambda: self.filters.clear_filters())
+        self.reset_layout_action.triggered.connect(lambda: self.reset_panel_layout())
+        self.undo_action.triggered.connect(lambda: self.undo_control.undo())
+        self.pages.page_removed.connect(self.undo_control.forget_page)
         self._wire_markers()
         self._wire_pins()
         self.statistics_action.triggered.connect(lambda: self.open_panel(self.statistics_dock))
@@ -1204,6 +1420,7 @@ class LogViewerWindow(QMainWindow):
         key, parameters = self._status
         self._set_status(key, **parameters)
         self._update_extra_language()
+        self._update_next_step()
 
     # -- state ---------------------------------------------------------------------
 
@@ -1246,13 +1463,13 @@ class LogViewerWindow(QMainWindow):
         self.filters.follow_button.blockSignals(True)
         self.filters.follow_button.setChecked(True)
         self.filters.follow_button.blockSignals(False)
-        self.filters.follow_button.setVisible(True)
+        self.filters.set_follow_available(True)
         self.busy_changed.emit(True)
         self._set_controls_enabled()
 
     def _online_stopped(self) -> None:
         self.logs.set_live(None)
-        self.filters.follow_button.setVisible(False)
+        self.filters.set_follow_available(False)
         self.busy_changed.emit(self.is_busy())
         self._set_controls_enabled()
 
@@ -1280,6 +1497,8 @@ class LogViewerWindow(QMainWindow):
             self.filters.follow_button.blockSignals(False)
 
     def stop_workers(self) -> None:
+        # Nothing waiting may start while the running work winds down: its ``finished`` is still to be handled.
+        self.source_control.drop_waiting()
         self._cancel_dbc_load()
         if self.is_online():
             self._online.stop(open_log=False)
@@ -1288,7 +1507,12 @@ class LogViewerWindow(QMainWindow):
                        *self.dbc_lookup.workers(), *self._retired):
             if worker and worker.isRunning():
                 worker.cancelled.set()
-                worker.wait(5000)
+                if worker is self.worker:
+                    # A step that cannot be interrupted (a MAT save) may take long: destroying a running
+                    # QThread aborts the process, with the file half written.
+                    worker.wait()
+                else:
+                    worker.wait(5000)
 
     def wait_for_workers(self, timeout_ms: int = 5000) -> None:
         for worker in (self.worker, self.stats_worker, self.channel_worker, self.warm_worker, self.cleanup_worker,
@@ -1307,9 +1531,11 @@ class LogViewerWindow(QMainWindow):
         if enabled >= 2:
             name = self._tr("{count} logs merged", count=enabled)
         else:
-            name = Path(self.log_path).name if self.log_path else self._tr("No log loaded")
+            # ``log_path`` also remembers the last session's log for Reload: it is named only once something is open.
+            shown = self.log_path if len(self.logs) or self.is_online() else ""
+            name = Path(shown).name if shown else self._tr("No log loaded")
         self.file_label.setText(self._tr("{log}  ·  {count} DBC file(s)", log=name, count=dbcs))
-        self.file_label.setToolTip(self.log_path)
+        self.file_label.setToolTip("" if name == self._tr("No log loaded") else self.log_path)
         self._refresh_missing_button()
         self._refresh_dbc_errors()
 
@@ -1407,14 +1633,16 @@ class LogViewerWindow(QMainWindow):
         self.save_workspace_action.setEnabled(not busy)
         # While a measurement runs the search, the signal list and the graph stay usable: they act on the capture.
         self.filters.set_controls_enabled(loaded and not working)
+        self.trace_strip.setEnabled(not working)
         self.signal_browser.set_controls_enabled(loaded and not working)
         for action in self.graph_actions:
             action.setEnabled(loaded and not working)
         self.signal_panel.setEnabled(not working)
         self.info_action.setEnabled(not working)
         for action in (self.statistics_action, self.signal_search_action, self.go_to_time_action,
-                       self.default_all_y_action):
+                       self.default_all_y_action, self.clear_filters_action):
             action.setEnabled(loaded and not working)
+        self.undo_control.update_action()
         self.start_action.setEnabled(not busy)
         self.stop_action.setEnabled(online)
         self.add_dbc_action.setEnabled(not working)
@@ -1424,6 +1652,7 @@ class LogViewerWindow(QMainWindow):
         for action in (self.hardware_action, self.add_logs_action, self.add_folder_action, self.merge_date_time_action,
                        self.merge_timestamp_action, self.expand_all_action, self.collapse_all_action):
             action.setEnabled(not online)
+        self._update_next_step()
 
     # -- recent logs ---------------------------------------------------------------
 
@@ -1529,13 +1758,16 @@ class LogViewerWindow(QMainWindow):
             return []
 
     def _save_assignments(self) -> None:
-        self._settings.setValue(SETTINGS_PREFIX + "dbc_assignments", json.dumps(self.dbc_assignments))
+        stored = [item for item in self.dbc_assignments if not self.sample_control.is_sample(item[0])]
+        self._settings.setValue(SETTINGS_PREFIX + "dbc_assignments", json.dumps(stored))
 
     def _restore_window_state(self) -> None:
         geometry = self._settings.value("window/geometry")
         if geometry:
             self.restoreGeometry(geometry)
         state = self._settings.value("window/state")
+        for dock in self.panel_chrome:
+            dock.setTitleBarWidget(None)  # a panel saved floating comes back in the system frame, where it was
         self._restored_layout = bool(state) and self.restoreState(state, STATE_VERSION)
         if self._restored_layout:
             for dock in (self.trace_dock, *self.panel_docks):
@@ -1589,6 +1821,7 @@ class LogViewerWindow(QMainWindow):
         """Show a start-up note now and keep it for every later refresh of the info view."""
         self._session_notes.append(note)
         self.info.appendPlainText(note)
+        self._update_next_step()
 
     def _save_window_state(self) -> None:
         self._settings.setValue("window/geometry", self.saveGeometry())
@@ -1602,15 +1835,6 @@ class LogViewerWindow(QMainWindow):
         if dock.isFloating():
             dock.activateWindow()
         return dock
-
-    def show_log_info(self) -> None:
-        """Every load brings Log Info up on its own: a small window that never takes the focus, closed with its x
-        and opened again from View → Log Info. Not into a docked column a narrow window has collapsed."""
-        dock = self.info_dock
-        if not dock.isHidden() or (self._compact and not dock.isFloating()):
-            return
-        dock.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, True)
-        dock.show()
 
     def _open_signal_search(self) -> None:
         self._open_signal_browser()
@@ -1905,7 +2129,8 @@ class LogViewerWindow(QMainWindow):
     def _choose_log(self) -> None:
         from PySide6.QtWidgets import QFileDialog
 
-        start = str(Path(self.log_path).parent) if self.log_path else ""
+        log_path = self.sample_control.real_log_path()
+        start = str(Path(log_path).parent) if log_path else ""
         paths, _ = QFileDialog.getOpenFileNames(self, self._tr("Open CAN log"), start, LOG_FILTER)
         if paths:
             self.open_logs(paths)
@@ -2085,7 +2310,6 @@ class LogViewerWindow(QMainWindow):
     def _show_current_view(self) -> None:
         """Bind the trace, the graph and the panels to what is on screen: one log, or the merged logs."""
         view = self.view
-        self._update_next_step()
         if view is None:
             self._loaded_summary = {}
             self.sort_control.request(None, ())
@@ -2126,6 +2350,7 @@ class LogViewerWindow(QMainWindow):
         self._refresh_reference()
         self._refresh_detail()
         self._update_search_help()
+        self._update_next_step()
 
     def _show_graph_state(self, entry) -> None:
         """Bounds of the log on the time axis, then what the graph showed for it last, or its end.
@@ -2311,8 +2536,7 @@ class LogViewerWindow(QMainWindow):
         lines += [f"[!] {warning}" for warning in view.log.warnings]
         lines += [f"[!] {text}" for _kind, text in self.merge_notes()]
         lines += [f"[DBC] {error}" for error in view.database.errors]
-        lines += [f"[!] {item.path}: {item.note}; " + self._tr("enter it in Measurement → Bitrates…")
-                  for item in view.database.bitrates if item.note]
+        lines += self._bitrate_notes(view)
         lines += self._session_notes
         self.info.setPlainText("\n".join(lines))
 
@@ -2401,7 +2625,9 @@ class LogViewerWindow(QMainWindow):
         """
         # A change always supersedes a load in progress, also when no log is open to show the result.
         self._cancel_dbc_load()
+        self._dbc_load_error = ""
         if not len(self.logs) and not self.is_online():
+            self._update_next_step()
             return
         from can_toolbox.canlog.database import LogDatabase, is_parsed
 
@@ -2410,13 +2636,14 @@ class LogViewerWindow(QMainWindow):
             self._use_database(LogDatabase.load(assignments))
             return
         generation = self._dbc_generation
-        worker = Task(lambda _task: LogDatabase.load(assignments))
+        worker = Task(lambda task: LogDatabase.load(assignments, cancel=task.cancelled.is_set))
         worker.succeeded.connect(lambda database: self._on_dbc_loaded(worker, generation, database))
         worker.failed.connect(lambda message: self._on_dbc_failed(worker, generation, message))
         self.dbc_worker = worker
         self._status_before_dbc = self._status
         self._set_status(_LOADING_DBC)
         worker.start()
+        self._update_next_step()
 
     def _use_database(self, database) -> None:
         # One database for every open log; a DBC scoped to a channel still
@@ -2443,7 +2670,9 @@ class LogViewerWindow(QMainWindow):
         if self._closing or worker is not self.dbc_worker or generation != self._dbc_generation:
             return
         self._release_dbc_worker(worker)
+        self._dbc_load_error = message
         self._set_status("Cannot load the DBC files: {error}", error=message)
+        self._update_next_step()
 
     def _cancel_dbc_load(self) -> None:
         """Supersede a DBC load in progress; its thread is kept until it ends."""
@@ -2495,7 +2724,9 @@ class LogViewerWindow(QMainWindow):
             self, self._binder, settings=self._settings, duration=duration,
             cursors=cursors,
             filtered_count=len(view.rows), total_count=len(view.order),
-            folder=folder or str(log_path.parent), base_name="merged_cut" if merged else f"{log_path.stem}_cut",
+            # The sample's own folder is the app's, not a place to leave exports in.
+            folder=folder or str(Path.home() if self.sample_control.is_sample(log_path) else log_path.parent),
+            base_name="merged_cut" if merged else f"{log_path.stem}_cut",
             dbc_paths=tuple((Path(path), int(channel)) for path, channel in self.dbc_assignments),
             definitions=self.export_definitions, use_definitions=self.export_use_definitions,
             selection=selection,
@@ -2518,21 +2749,17 @@ class LogViewerWindow(QMainWindow):
 
     def start_export(self, job, view=None) -> None:
         """Run one export job off the GUI thread; the engine log goes to Log Info."""
-        from can_toolbox.canlog.export import run_export
+        from can_toolbox.ui.logview.export_run import ExportRun
 
-        view = self.view if view is None else view
         self._retire_worker()
-        self.worker = Task(lambda task: run_export(
-            view, job, progress=task.report, cancel=task.cancelled.is_set,
-            log_callback=self._engine_log.append,
-        ))
-        self._engine_log = []
+        self.export_run = ExportRun(self, job, self.view if view is None else view)
+        self.worker = self.export_run.task
+        self._engine_log = self.export_run.log
+        self._export_warnings = []  # those of an earlier export are no longer what to act on
         self.open_folder_button.hide()
-        self.worker.progress.connect(self.progress.setValue)
-        self.worker.succeeded.connect(self._on_exported)
-        self.worker.failed.connect(lambda message: self._set_status("Export failed: {error}", error=message))
+        # After the run's own report, so a read queued behind the export says what it is doing last.
         self.worker.finished.connect(partial(self.source_control.on_worker_finished, self.worker))
-        self.start_progress()
+        self.start_progress(known=False)  # cutting the frames cannot say how far it is
         self.cancel_button.show()
         self._set_status("Exporting {name}…", name=job.base_name)
         self.worker.start()
@@ -2554,6 +2781,8 @@ class LogViewerWindow(QMainWindow):
         lines = [*self._engine_log, *(f"[!] {warning}" for warning in result.warnings)]
         if lines:
             self.info.appendPlainText("\n".join(str(line) for line in lines))
+        self._export_warnings = list(result.warnings)
+        self._update_next_step()
 
     def _open_export_folder(self) -> None:
         from PySide6.QtCore import QUrl
@@ -2654,6 +2883,7 @@ class LogViewerWindow(QMainWindow):
         self.view.apply(self.current_filter())
         if self.is_online():
             self._show_online_trace()
+            self._update_trace_strip()
             return
         if self.filters.mode() == "fixed":
             # One row per channel and ID, showing its newest frame at cursor 1, as CANoe's
@@ -2673,7 +2903,52 @@ class LogViewerWindow(QMainWindow):
         self._stats_dirty = True
         self._refresh_statistics()
         self._show_filter_status()
+        self._update_trace_strip()
         self.sort_control.request(self.view, sort_rows, sort_present)
+
+    def _update_trace_strip(self) -> None:
+        if hasattr(self, "trace_strip"):
+            self.trace_strip.show_summary(summarize(self._trace_facts()))
+
+    def _trace_facts(self) -> TraceFacts:
+        online = self.is_online()
+        failure = self.source_control.failure
+        failed = (failure.name, failure.error) if failure is not None and failure.error and not online else None
+        logs_off = 0 if online else len(self.logs) - len(self.logs.enabled_entries())
+        view = self.view
+        if view is None:
+            return TraceFacts(logs_off=logs_off, failure=failed)
+        filters, condition = self.filters, self.condition
+        names, source = self.model.source_names, filters.source()
+        pending = bool(condition.text) and condition.mask is None
+        return TraceFacts(
+            shown=True, fixed=filters.mode() == "fixed", online=online, rows=self.model.top_count(),
+            matched=len(view.rows), total=len(view.frames), query=filters.frame_text(), condition=condition.text,
+            channel=filters.channel(), source=names[source] if source is not None and source < len(names) else "",
+            direction=filters.direction(), errors=filters.errors(), field_error=filters.field_error(),
+            condition_busy=pending and condition.worker is not None,
+            condition_error=condition.error if pending and condition.worker is None else "",
+            logs_off=logs_off, failure=failed)
+
+    def _trace_request(self, request: str) -> None:
+        """A link of the Trace strip: switch the mode, open Logs, or take one restriction (or all) off."""
+        filters = self.filters
+        if request == "chronological":
+            filters.mode_input.setCurrentIndex(filters.mode_input.findData("chronological"))
+        elif request == "show_logs":
+            self.open_panel(self.logs_dock)
+        elif request == "clear_all":
+            filters.clear_filters()
+        elif request in ("query", "condition"):
+            filters.clear_search()
+        elif request == "channel":
+            filters.set_channel(0)
+        elif request == "source":
+            filters.set_source(None)
+        elif request == "direction":
+            filters.set_direction("all")
+        elif request == "errors":
+            filters.set_errors(True)
 
     def _show_online_trace(self) -> None:
         """The capture's trace: every frame so far, or the newest frame of each message (no sort, no markers)."""
@@ -2990,10 +3265,16 @@ class LogViewerWindow(QMainWindow):
             if members:
                 plans.append(LanePlan(lane.owner, members, lane.y_range))
         self.graph.show_lanes(plans)
+        self._mark_listed_signals()
         self.signal_panel.set_view_state(self.series_for, self._is_pending, tuple(self.graph.cursor_time),
                                          self.graph.measuring, self.graph.x_range())
         self._set_controls_enabled()
         self._request_decode()
+
+    def _mark_listed_signals(self) -> None:
+        """Tell the Signal Browser what the active Graphics tab lists, so a row is marked without searching it."""
+        drawn = set(self.signals.visible_entries())
+        self.signal_browser.tree.set_membership({entry.ref: entry in drawn for entry in self.signals.entries()})
 
     def _is_pending(self, ref) -> bool:
         """No samples yet, which is not the same as not being in the log: queued or being decoded."""
@@ -3004,12 +3285,30 @@ class LogViewerWindow(QMainWindow):
                                          tuple(self.graph.cursor_time), self.graph.measuring, self.graph.x_range())
 
     def _remove_selected_signals(self) -> None:
-        entries = self.signal_panel.selected_entries()
-        groups = self.signal_panel.selected_groups()
-        if entries:
-            self.signals.remove(entries)
-        for group in groups:
-            self.signals.delete_group(group)
+        self.signals.delete(self.signal_panel.selected_entries(), self.signal_panel.selected_groups())
+
+    def reset_panel_layout(self) -> None:
+        """View → Reset Panel Layout: the panels and splitters as a new window has them. Only the layout: logs,
+        DBCs, tabs, signals, markers and column widths stay."""
+        floating_area = dict.fromkeys((self.logs_dock, self.dbc_dock, self.browser_dock),
+                                      Qt.DockWidgetArea.LeftDockWidgetArea)
+        for dock in self.panel_docks:
+            dock.hide()
+            dock.setFloating(False)  # addDockWidget also takes it out of a tab group
+            self.addDockWidget(floating_area.get(dock, Qt.DockWidgetArea.RightDockWidgetArea), dock)
+            dock.setFloating(True)
+            dock.resize(*PANEL_SIZES[dock.objectName()])
+            dock.setProperty("placed", False)  # opens in the middle of the window again
+        self.trace_dock.setFloating(False)
+        self.addDockWidget(Qt.DockWidgetArea.LeftDockWidgetArea, self.trace_dock)
+        self.trace_dock.show()
+        self._auto_hidden.clear()
+        self._apply_default_dock_sizes()
+        for page in self.pages.pages:
+            space = page.splitter.findChild(SignalListSpace)
+            space.reset()
+        self._queue_dock_titles()
+        self._set_status("Panel layout reset.")
 
     def _menu_shortcut_actions(self) -> list[QAction]:
         """Every menu action with a window-wide shortcut, menus and submenus of the menu bar."""
@@ -3059,23 +3358,31 @@ class LogViewerWindow(QMainWindow):
 
     def _signals_capped(self, page) -> None:
         """Say that not every signal asked for is drawn: in the status bar and beside the graph's buttons."""
-        from can_toolbox.ui.logview.signal_set import MAX_SIGNALS
-
         message = "A Graphics tab draws at most {count} signals; the others stay in the list, unticked."
         self._set_status(message, count=MAX_SIGNALS)
         page.graph.show_notice(message, count=MAX_SIGNALS)
 
+    def _plot_state(self, ref) -> str:
+        """What plotting ``ref`` would do: "no_log", "drawn" or "hidden" (listed already), "missing" or "add"."""
+        if self.view is None:
+            return "no_log"
+        entry = self.signals.entry_for(ref)
+        if entry is not None:
+            return "drawn" if entry in self.signals.visible_entries() else "hidden"
+        return "add" if self._in_log(ref) else "missing"
+
     def plot_signal(self, ref, quiet: bool = False) -> None:
         """Add ``ref`` to the signal list, in the group the panel has selected."""
-        if self.view is None:
-            return
-        if self.signals.entry_for(ref) is not None:
+        state = self._plot_state(ref)
+        if state != "add":
             if not quiet:
-                self._set_status("{signal} is already in the list.", signal=ref.signal)
-            return
-        if not self._in_log(ref):
-            if not quiet:
-                self._set_status("Cannot plot {signal}: not in this log", signal=ref.signal)
+                if state == "drawn":
+                    self._set_status("{signal} is already in the list.", signal=ref.signal)
+                elif state == "hidden":
+                    self._set_status("{signal} is listed but not drawn: tick or select it in the signal list "
+                                     "(at most {count} per tab).", signal=ref.signal, count=MAX_SIGNALS)
+                elif state == "missing":
+                    self._set_status("Cannot plot {signal}: not in this log", signal=ref.signal)
             return
         # The row shows at once; its lane follows when the worker has decoded it.
         self.signals.add(ref, self.signal_panel.current_group())
@@ -3085,18 +3392,24 @@ class LogViewerWindow(QMainWindow):
             for ref in refs:
                 self.plot_signal(ref)
 
-    def _plot_messages(self, drops) -> None:
-        """Messages dragged from the trace: each one's signals go into a group named after it."""
+    def _message_refs(self, drop) -> list:
+        """The signals of a dragged message that the log on screen has."""
         from can_toolbox.canlog.refs import SignalRef
 
+        refs = [SignalRef(drop.channel, drop.key, drop.message, name).follow() for name in drop.signals]
+        return [ref for ref in refs if self._in_log(ref)]
+
+    def _plot_messages(self, drops) -> None:
+        """Messages dragged from the trace: each one's signals go into a group named after it."""
         if self.view is None:
             return
         with self.signals.batch():
             for drop in drops:
-                refs = [SignalRef(drop.channel, drop.key, drop.message, name).follow() for name in drop.signals]
-                wanted = [ref for ref in refs if self._in_log(ref)]
+                wanted = self._message_refs(drop)
                 _group, added = self.signals.add_message(drop.message, wanted)
-                if not added:
+                if not wanted:
+                    self._set_status("Cannot plot {message}: not in this log", message=drop.message)
+                elif not added:
                     self._set_status("All signals of {message} are already in the list.", message=drop.message)
                 elif all(entry.visible for entry in added):  # otherwise the status says how many can be drawn
                     self._set_status("Added {count} signals of {message}.", count=len(added), message=drop.message)
@@ -3207,39 +3520,118 @@ class LogViewerWindow(QMainWindow):
 
     # -- drag & drop ---------------------------------------------------------------
 
+    def _file_drop(self, paths) -> FileDrop:
+        """What dropping ``paths`` would do now; the preview and the drop both read it."""
+        drop = plan_files(paths, online=self.is_online(), busy=self.is_busy(),
+                          assigned=[path for path, _channel in self.dbc_assignments])
+        if drop.logs and self.sample_control.would_leave(drop.logs) and self.sample_control.leave_blocked():
+            drop = drop.refuse_logs(BUSY)
+        return drop
+
+    def _preview_files(self, paths) -> bool:
+        """Show over the window what dropping ``paths`` would do; ``False`` when it would do nothing."""
+        drop = self._file_drop(paths)
+        added = (*drop.logs, drop.folder) if drop.folder else drop.logs
+        lines = describe_files(
+            drop, self._tr, is_open=lambda path: self.logs.find(path) is not None,
+            others_open=bool(len(self.logs)) or self.source_control.reads.running is not None,
+            leaves_sample=self.sample_control.would_leave(added))
+        self._drop_overlay.show_lines(lines, not drop.accepted)
+        return drop.accepted
+
     def dragEnterEvent(self, event) -> None:
-        urls = event.mimeData().urls() if event.mimeData().hasUrls() else []
-        paths = [Path(url.toLocalFile()) for url in urls if url.isLocalFile()]
-        if any(path.is_dir() or path.suffix.lower() in LOG_SUFFIXES + (".dbc",)
-               or path.name.endswith(".cantoolbox.json") for path in paths):
+        paths = local_paths(event.mimeData())
+        if not paths:
+            event.ignore()
+            return
+        self._takes_files = self._preview_files(paths)
+        # Accepted even when nothing would be taken: only then do the moves come here to be refused.
+        event.acceptProposedAction()
+
+    def dragMoveEvent(self, event) -> None:
+        if local_paths(event.mimeData()) and self._takes_files:
             event.acceptProposedAction()
         else:
             event.ignore()
 
     def dropEvent(self, event) -> None:
-        paths = [Path(url.toLocalFile()) for url in event.mimeData().urls() if url.isLocalFile()]
-        workspaces = [path for path in paths if path.name.endswith(".cantoolbox.json")]
-        if workspaces:
-            self.open_workspace(workspaces[0])
-            event.acceptProposedAction()
+        self._drop_overlay.clear()
+        paths = local_paths(event.mimeData())
+        if not paths:
+            event.ignore()
             return
-        dbcs = [str(path) for path in paths if path.suffix.lower() == ".dbc"]
-        logs = [str(path) for path in paths if path.suffix.lower() in LOG_SUFFIXES]
-        folders = [str(path) for path in paths if path.is_dir()]
-        if dbcs:
-            known = {path for path, _ in self.dbc_assignments}
-            self.dbcs.add([path for path in dbcs if path not in known], 0)
-        if logs:
-            self.open_logs(logs)
-        elif dbcs:
-            self.apply_databases()
-        if folders:
-            event.acceptProposedAction()
-            # The dialog asks about subfolders and counts the logs; it opens once the drop has ended, so
-            # the program that dragged the folder is not held up by a modal dialog.
-            QTimer.singleShot(0, lambda folder=folders[0]: self.source_control.choose_added_folder(folder))
+        drop = self._file_drop(paths)
+        if not drop.accepted:
+            self._report_rejected(drop.rejected)
+            event.ignore()
             return
         event.acceptProposedAction()
+        if drop.workspace:
+            self.open_workspace(Path(drop.workspace))
+        else:
+            # A sample session is closed before the DBC files are added, so they are not assigned to it.
+            if drop.logs and not self.sample_control.leave_for(drop.logs):
+                return
+            if drop.dbcs:
+                self.dbcs.add(drop.dbcs, 0)
+            if drop.logs:
+                self.open_logs(drop.logs)
+            elif drop.dbcs or drop.reread:
+                self.apply_databases()
+            if drop.folder:
+                # The dialog asks about subfolders and counts the logs; it opens once the drop has ended, so
+                # the program that dragged the folder is not held up by a modal dialog.
+                QTimer.singleShot(0, lambda folder=drop.folder: self.source_control.choose_added_folder(folder))
+        self._report_rejected(drop.rejected)
+
+    def _report_rejected(self, rejected) -> None:
+        """Keep what a drop left out in the status bar and, past the next status, in Log Info."""
+        if not rejected:
+            return
+        files = "; ".join(rejected_text(rejected, self._tr))
+        self._add_session_note("[!] " + self._tr("Dropped but not added. {files}", files=files))
+        self._set_status("Dropped but not added. {files}", files=files)
+
+    def _report_not_dbc(self, names) -> None:
+        """Files dropped with DBC files on a place that only takes DBC files."""
+        self._report_rejected([(name, "only DBC files here") for name in names])
+
+    def _describe_signal_drop(self, mime) -> tuple[list[str], bool]:
+        """The preview of signals and messages dragged onto the graph, and whether the drop would add any."""
+        from can_toolbox.ui.graphics import messages_from_mime, refs_from_mime
+
+        tr = self._tr
+        if self.view is None:
+            return [tr("Open a log first.")], False
+        lines = []
+        planned: set = set()  # messages are added first: their signals are listed when the single ones follow
+        for drop in messages_from_mime(mime):
+            wanted = self._message_refs(drop)
+            fresh = [ref for ref in wanted if ref not in planned and self.signals.entry_for(ref) is None]
+            planned.update(fresh)
+            if fresh:
+                lines.append(tr("Add {count} signals of {message} as a group", count=len(fresh), message=drop.message))
+            elif wanted:
+                lines.append(tr("All signals of {message} are already in the list.", message=drop.message))
+            else:
+                lines.append(tr("Cannot plot {message}: not in this log", message=drop.message))
+        states: dict[str, list[str]] = {}
+        for ref in dict.fromkeys(refs_from_mime(mime)):
+            if ref not in planned:
+                states.setdefault(self._plot_state(ref), []).append(ref.signal)
+        single = states.get("add", [])
+        if single:
+            group = self.signal_panel.current_group()
+            names = name_list(single, tr)
+            lines.append(tr("Plot in this Graphics tab: {names}", names=names) if group is None
+                         else tr("Plot in group {group}: {names}", group=group.name, names=names))
+        total = len(planned) + len(single)
+        lines += draw_limit_lines(self.signals, total, tr)
+        for state, key in (("drawn", "Already in the list: {names}"), ("hidden", "Listed but not drawn: {names}"),
+                           ("missing", "Not in this log: {names}")):
+            if state in states:
+                lines.append(tr(key, names=name_list(states[state], tr)))
+        return lines, bool(total)
 
     # -- shutdown ------------------------------------------------------------------
 
@@ -3254,7 +3646,8 @@ class LogViewerWindow(QMainWindow):
         # The condition's evaluation and the ones it retired are not "busy" work, but a QThread
         # destroyed while it runs aborts the process too.
         for worker in (self.decode_worker, self.stats_worker, self.channel_worker, self.expand_worker,
-                       self.condition.worker, self.dbc_worker, *self.dbc_lookup.workers(), *self._retired):
+                       self.condition.worker, self.sort_control.worker, self.dbc_worker,
+                       *self.dbc_lookup.workers(), *self._retired):
             if worker is not None and worker.isRunning():
                 worker.cancelled.set()
                 worker.wait()

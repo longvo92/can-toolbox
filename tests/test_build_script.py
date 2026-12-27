@@ -5,6 +5,8 @@ from __future__ import annotations
 import importlib.util
 from pathlib import Path
 
+import pytest
+
 _SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "build.py"
 _spec = importlib.util.spec_from_file_location("build_script", _SCRIPT)
 build = importlib.util.module_from_spec(_spec)
@@ -77,6 +79,20 @@ def test_build_exe_passes_the_version_file_and_leaves_the_plain_exe(tmp_path, mo
     assert command[command.index("--version-file") + 1] == str(version_file)
     assert command[command.index("--distpath") + 1] == str(dist)
     assert version_file.read_text(encoding="ascii") == build.version_info_text("2.7.0")
+    data = [command[index + 1] for index, argument in enumerate(command) if argument == "--add-data"]
+    bundled = sorted(Path(item.rpartition(build._ADD_DATA_SEP)[0]).name
+                     for item in data if item.endswith(build._ADD_DATA_SEP + "sample"))
+    assert bundled == ["city_drive.blf", "vehicle.dbc"]
+
+
+@pytest.mark.parametrize("present", ["city_drive.blf", "vehicle.dbc"])
+def test_the_build_stops_when_a_sample_file_is_missing(tmp_path, monkeypatch, present):
+    (tmp_path / present).write_bytes(b"x")
+    monkeypatch.setattr(build, "SAMPLE_DIR", tmp_path)
+    monkeypatch.setattr(build.subprocess, "run", lambda *args, **kwargs: pytest.fail("PyInstaller was run"))
+
+    with pytest.raises(SystemExit, match="Sample data missing"):
+        build.build_exe("2.7.0", dist=tmp_path / "dist", work=tmp_path / "work")
 
 
 def test_a_build_environment_missing_a_declared_dependency_is_found(tmp_path):

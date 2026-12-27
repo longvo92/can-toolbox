@@ -54,19 +54,24 @@ class DbcSet(QObject):
             self._items = items
             self.changed.emit()
 
-    def add(self, paths: Iterable[str], channel: int) -> list[str]:
-        """Assign ``paths`` to ``channel``; the paths already assigned to it are refused and returned."""
+    def split(self, paths: Iterable[str], channel: int) -> tuple[list[str], list[str]]:
+        """What :meth:`add` would do with ``paths``: the ones it assigns and the ones it refuses."""
+        added: list[str] = []
         refused: list[str] = []
-        added: list[Assignment] = []
-        for path in paths:
-            path = str(path)
-            taken = [item for item in (*self._items, *added) if item[1] == channel]
-            if any(same_path(path, other) for other, _channel in taken):
+        taken = [path for path, _channel in self.of_channel(channel)]
+        for path in map(str, paths):
+            if any(same_path(path, other) for other in taken):
                 refused.append(path)
             else:
-                added.append((path, int(channel)))
+                added.append(path)
+                taken.append(path)
+        return added, refused
+
+    def add(self, paths: Iterable[str], channel: int) -> list[str]:
+        """Assign ``paths`` to ``channel``; the paths already assigned to it are refused and returned."""
+        added, refused = self.split(paths, channel)
         if added:
-            self._items += tuple(added)
+            self._items += tuple((path, int(channel)) for path in added)
             self.changed.emit()
         return refused
 
@@ -83,13 +88,18 @@ class DbcSet(QObject):
             self._items = tuple(remaining)
             self.changed.emit()
 
-    def assign(self, item: Assignment, channel: int) -> bool:
-        """Move ``item`` to ``channel`` keeping its place in the list. False when the file is already on it."""
+    def can_assign(self, item: Assignment, channel: int) -> bool:
+        """Whether :meth:`assign` would move ``item`` to ``channel``."""
         key = (str(item[0]), int(item[1]))
         if key not in self._items or key[1] == channel:
             return False
-        if any(same_path(key[0], other) for other, target in self._items if target == channel):
+        return not any(same_path(key[0], other) for other, _channel in self.of_channel(channel))
+
+    def assign(self, item: Assignment, channel: int) -> bool:
+        """Move ``item`` to ``channel`` keeping its place in the list. False when the file is already on it."""
+        if not self.can_assign(item, channel):
             return False
+        key = (str(item[0]), int(item[1]))
         items = list(self._items)
         items[items.index(key)] = (key[0], int(channel))
         self._items = tuple(items)
