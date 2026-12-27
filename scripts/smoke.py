@@ -185,9 +185,10 @@ def stage_gui(workdir: Path) -> None:
             raise AssertionError("Graphics is not the central widget")
         if window.graph_splitter.widget(0) is not window.signal_panel:
             raise AssertionError("the signal panel is not beside the graph")
-        if not window.browser_dock.windowTitle() or window.browser_dock.widget() is not window.signal_browser:
+        # A dock's widget is the panel wrapped with its float and dock controls.
+        if not window.browser_dock.windowTitle() or not window.browser_dock.isAncestorOf(window.signal_browser):
             raise AssertionError("the signal browser dock has no title")
-        if window.trace_dock.widget() is not window.trace_panel or not window.trace_dock.windowTitle():
+        if not window.trace_dock.isAncestorOf(window.trace_panel) or not window.trace_dock.windowTitle():
             raise AssertionError("the trace is not in its own titled dock")
         if any(action.icon().isNull() for action in window.graph_actions):
             raise AssertionError("a toolbar action lost its icon")
