@@ -11,6 +11,8 @@ for the procedure.
 
 ## [Unreleased]
 
+## [2.16.0] - 2026-12-28
+
 ### Added
 
 - **Explore sample data** on the empty screen opens a built-in log and DBC with VehSpeed and EngSpeed plotted, offline.
@@ -53,6 +55,8 @@ for the procedure.
 - **Cancel** now stops a MAT signals or Dataset export while it decodes.
 - A Dataset export to another drive than the temporary folder no longer fails.
 - Quitting during a task no longer starts the next queued log, and waits for an export step that cannot be interrupted.
+- The status bar no longer names the last session's log before anything is open.
+- Closing the window while a long Trace sorts waits for the sort instead of risking a crash.
 
 ## [2.15.2] - 2026-12-25
 
