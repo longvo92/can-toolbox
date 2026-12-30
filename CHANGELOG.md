@@ -11,6 +11,11 @@ for the procedure.
 
 ## [Unreleased]
 
+### Fixed
+
+- BLF export now stops if a recovery file already uses the temporary name. Recover or move that file before retrying.
+- DBC Compare marks empty folders incomplete and keeps gateway changes with no visible matching original.
+
 ## [2.17.0] - 2026-12-30
 
 ### Added

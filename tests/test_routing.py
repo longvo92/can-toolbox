@@ -183,7 +183,29 @@ class IgnoreRoutedComparisonTests(unittest.TestCase):
         self.assertIn(("DiagCAN.dbc", "VehSpeed", "Speed"), _signal_rows(result))
         self.assertEqual(result.routed_messages_ignored, 0)
 
-    def test_added_routed_message_is_hidden(self):
+    def test_empty_baseline_is_incomplete(self):
+        self.old.mkdir()
+        self.new.mkdir()
+        result = compare_inputs(self.old, self.new)
+        self.assertEqual([d.side for d in result.diagnostics], ["OLD", "NEW"])
+
+    def test_distinct_value_tables_with_the_same_display_are_not_duplicates(self):
+        _write_side(self.old, 8)
+        _write_side(self.new, 8)
+        for bus, message_id, values in (('PCAN.dbc', 256, '0 "A, 1=B"'), ('DiagCAN.dbc', 512, '0 "A" 1 "B"')):
+            with (self.new / bus).open('a', encoding='utf-8') as stream:
+                stream.write(f'VAL_ {message_id} Speed {values} ;\n')
+        result = compare_inputs(self.old, self.new, ignore_routed=True, routing_pairs=[("IVC_P", "IVC_D")])
+        self.assertEqual(len(result.signal_changes), 2)
+
+    def test_copy_only_changes_remain_visible(self):
+        _write_side(self.old, 8)
+        _write_side(self.new, 8, diag=_DIAG.replace("512", "514").replace("(1,0)", "(2,0)", 1))
+        result = compare_inputs(self.old, self.new, ignore_routed=True, routing_pairs=[("IVC_P", "IVC_D")])
+        self.assertTrue(result.message_changes)
+        self.assertIn(("DiagCAN.dbc", "VehSpeed", "Speed"), _signal_rows(result))
+
+    def test_added_routed_message_without_matching_addition_stays(self):
         _write_side(self.old, 8, diag='''VERSION ""
 BU_: {sender} Tester
 BO_ 513 IvcStatus: 8 {sender}
@@ -194,10 +216,9 @@ BO_ 513 IvcStatus: 8 {sender}
         self.assertEqual([(_path(c), c.change_type, c.new_name) for c in full.message_changes],
                          [("DiagCAN.dbc", "Added", "VehSpeed")])
         result = compare_inputs(self.old, self.new, ignore_routed=True, routing_pairs=[("IVC_P", "IVC_D")])
-        self.assertEqual(result.message_changes, [])
-        self.assertEqual(result.signal_changes, [])
-        self.assertEqual(result.summary()["Total Changes"], 0)
-        self.assertEqual(result.routed_messages_ignored, 1)
+        self.assertEqual(result.message_changes, full.message_changes)
+        self.assertEqual(result.signal_changes, full.signal_changes)
+        self.assertEqual(result.routed_messages_ignored, 0)
 
     def test_manual_pairing_also_ignores_routed_messages(self):
         _write_side(self.old, 8)
@@ -219,13 +240,15 @@ BO_ 513 IvcStatus: 8 {sender}
         self.assertFalse(result.ignore_routed)
         self.assertEqual(len(result.signal_changes), 2)
 
-    def test_ecu_focus_applies_after_the_routing_filter(self):
+    def test_ecu_focus_keeps_the_only_visible_copy(self):
         _write_side(self.old, 8)
         _write_side(self.new, 6)
         result = compare_inputs(
             self.old, self.new, ignore_routed=True, routing_pairs=[("IVC_P", "IVC_D")], focus_nodes={"IVC_D"},
         )
-        self.assertEqual(_signal_rows(result), [("DiagCAN.dbc", "IvcStatus", "Status")])
+        self.assertEqual(_signal_rows(result), [
+            ("DiagCAN.dbc", "IvcStatus", "Status"), ("DiagCAN.dbc", "VehSpeed", "Speed"),
+        ])
 
     def test_include_unchanged_hides_unchanged_copies_without_counting_them(self):
         _write_side(self.old, 8)

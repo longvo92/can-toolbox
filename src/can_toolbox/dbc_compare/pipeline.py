@@ -6,7 +6,6 @@ from collections.abc import Callable, Iterable
 from pathlib import Path
 
 from .core.comparator import DbcComparator
-from .core.focus import apply_ecu_focus
 from .core.models import ComparisonResult
 from .report.excel import default_report_path, write_excel_report
 
@@ -32,15 +31,14 @@ def compare_inputs(
     """
     comparator = DbcComparator(
         include_unchanged=include_unchanged, ecu_map=ecu_map,
-        ignore_routed=ignore_routed, routing_pairs=routing_pairs,
+        ignore_routed=ignore_routed, routing_pairs=routing_pairs, focus_nodes=focus_nodes,
     )
     old_path, new_path = Path(old_path), Path(new_path)
     if pair_map is None:
         result = comparator.compare_paths(old_path, new_path, progress_callback=progress)
     else:
         result = comparator.compare_manual(old_path, new_path, pair_map, progress_callback=progress)
-    nodes = set(focus_nodes)
-    return apply_ecu_focus(result, nodes) if nodes else result
+    return result
 
 
 def resolve_report_path(old_path: Path, new_path: Path, output_path: Path | None = None) -> Path:

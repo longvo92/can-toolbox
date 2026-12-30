@@ -51,6 +51,27 @@ def test_any_batch_split_is_byte_identical_to_write_blf(table, tmp_path, seed):
     assert streamed.read_bytes() == whole.read_bytes()
 
 
+def test_finished_writer_cannot_touch_a_later_recording(tmp_path):
+    target = tmp_path / "recording.blf"
+    writer = BlfWriter(target)
+    writer.abort()
+    recovery = tmp_path / "recording.blf.tmp"
+    recovery.write_bytes(b"next session")
+    writer.detach()
+    writer.abort()
+    assert recovery.read_bytes() == b"next session"
+
+
+def test_export_preserves_unfinished_capture(table, tmp_path):
+    recovery = tmp_path / "capture.blf.tmp"
+    recovery.write_bytes(b"recording")
+    target = tmp_path / "capture.blf"
+    with pytest.raises(FileExistsError):
+        write_blf(target, table)
+    assert recovery.read_bytes() == b"recording"
+    assert not target.exists()
+
+
 def test_one_frame_per_batch_and_an_empty_batch_change_nothing(table, tmp_path):
     small = table.take(np.arange(300))
     small = FrameTable(**{**small.__dict__, "start_time": table.start_time})

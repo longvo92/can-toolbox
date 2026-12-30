@@ -98,21 +98,34 @@ def apply_routing_filter(
     new_routed: Mapping[tuple[str, str], RoutedMessage],
     pairs: tuple[RoutingPair, ...],
 ) -> ComparisonResult:
-    """Drop message and signal rows whose parent message is a routed copy on every side it exists.
-
-    A row stays when only one side is routed: the routing changed and the user must see it.
-    """
+    """Hide a duplicate only when its original is still visible after ECU focus."""
+    duplicates = set()
+    for rows in (result.message_changes, result.signal_changes):
+        originals = set()
+        copies = []
+        for row in rows:
+            if not row.file_pair_paths or not row.old_message or not row.new_message:
+                continue
+            old_path, new_path = row.file_pair_paths
+            old = old_routed.get((old_path, row.old_message.name))
+            new = new_routed.get((new_path, row.new_message.name))
+            if row.change_type not in ("Modified", "Unchanged"):
+                continue
+            # Formatted cells are lossy, for example labels may contain commas and '='.
+            before = (row.old_signal or row.old_message).comparable_properties()
+            after = (row.new_signal or row.new_message).comparable_properties()
+            delta = tuple((key, before[key], after[key]) for key in before if before[key] != after[key])
+            signature = (row.old_message.name, row.new_message.name, row.old_name, row.new_name,
+                         row.change_type, delta)
+            if not old and not new:
+                originals.add((old_path, new_path, signature))
+            elif old and new and (row.change_type == "Unchanged" or
+                                  (row.change_type == "Modified" and row.property_diffs)):
+                copies.append((row, (old.source_path, new.source_path, signature)))
+        duplicates.update(id(row) for row, key in copies if key in originals)
 
     def routed(change: Change) -> bool:
-        if change.file_pair_paths is None:
-            return False
-        old_path, new_path = change.file_pair_paths
-        sides = [
-            (old_routed, old_path, change.old_message),
-            (new_routed, new_path, change.new_message),
-        ]
-        present = [(table, path, message) for table, path, message in sides if message is not None]
-        return bool(present) and all((path, message.name) in table for table, path, message in present)
+        return id(change) in duplicates
 
     hidden = {
         (change.file_pair_paths, _name(change.old_message), _name(change.new_message))
