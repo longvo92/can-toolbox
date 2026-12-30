@@ -6,8 +6,9 @@ and nothing here imports a widget.
 
 from __future__ import annotations
 
+import sys
 from contextlib import contextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from PySide6.QtCore import QObject, Signal
 
@@ -15,8 +16,8 @@ from can_toolbox.canlog.refs import SignalRef
 from can_toolbox.canlog.workspace import LAYOUT_ONE_LANE, LAYOUT_SEPARATE, LAYOUTS, YRange
 
 MAX_COLORS = 16
-# A Graphics page draws at most this many signals (groups included): its lanes share the window's height, never
-# scrolled. The list takes more; what is past the cap is listed unticked and ``capped`` says so.
+# While a measurement runs, a Graphics page draws at most this many signals (see SignalSet.limit): every tick is
+# decoded and drawn on the GUI thread. A log that is open has no cap; its lanes scroll.
 MAX_SIGNALS = 20
 
 
@@ -94,6 +95,8 @@ class SignalSet(QObject):
         self.plot_mode = False
         self._selected: list[Entry] = []
         self._cap_reported = False  # something was capped since the running batch began
+        # How many signals may be drawn: None for no cap, MAX_SIGNALS while a measurement runs.
+        self.limit: int | None = None
 
     def _report_cap(self) -> None:
         self._cap_reported = True
@@ -126,15 +129,26 @@ class SignalSet(QObject):
         ordered.extend(self.root)
         return ordered
 
-    def visible_entries(self) -> list[Entry]:
-        """What the graph draws, in display order.
-
-        In plot mode that is the selection; otherwise the ticked signals. At most :data:`MAX_SIGNALS`.
-        """
+    def chosen_entries(self) -> list[Entry]:
+        """What the user asked to see, in display order: the selection in plot mode, else the ticked signals."""
         if self.plot_mode:
             chosen = set(self._selected)
-            return [entry for entry in self.entries() if entry in chosen][:MAX_SIGNALS]
-        return [entry for entry in self.entries() if entry.visible][:MAX_SIGNALS]
+            return [entry for entry in self.entries() if entry in chosen]
+        return [entry for entry in self.entries() if entry.visible]
+
+    def visible_entries(self) -> list[Entry]:
+        """What the graph draws: :meth:`chosen_entries`, cut at :attr:`limit` while there is one."""
+        return self.chosen_entries()[:self.limit]
+
+    def set_limit(self, limit: int | None) -> None:
+        """Cap what is drawn (a running measurement) or lift the cap. No signal is unticked by it."""
+        if limit == self.limit:
+            return
+        over = limit is not None and len(self.chosen_entries()) > limit
+        self.limit = limit
+        self.changed.emit()
+        if over:
+            self._report_cap()
 
     def lanes(self) -> list[Lane]:
         """The graph's lanes in display order, from :meth:`visible_entries` (plot mode included).
@@ -187,10 +201,12 @@ class SignalSet(QObject):
 
     def room(self) -> int:
         """How many more signals can be ticked."""
-        return max(MAX_SIGNALS - sum(entry.visible for entry in self.entries()), 0)
+        if self.limit is None:
+            return sys.maxsize
+        return max(self.limit - sum(entry.visible for entry in self.entries()), 0)
 
     def is_full(self) -> bool:
-        """Whether :data:`MAX_SIGNALS` signals are ticked: another is listed unticked."""
+        """Whether :attr:`limit` signals are ticked: another is listed unticked."""
         return not self.room()
 
     # -- editing -------------------------------------------------------------------
@@ -220,7 +236,7 @@ class SignalSet(QObject):
     def add_message(self, name: str, refs) -> tuple[Group | None, list[Entry]]:
         """Add ``refs`` (the signals of one message) to the group named ``name``, created at the end when
         there is none; signals already listed anywhere stay where they are, and those past
-        :data:`MAX_SIGNALS` are listed unticked. One ``changed`` signal.
+        :attr:`limit` are listed unticked. One ``changed`` signal.
 
         Returns the group and the entries added; nothing new means no group is created (the existing
         group of that name, or ``None``, comes back with an empty list) and no ``changed``.
@@ -342,7 +358,13 @@ class SignalSet(QObject):
         if visible and self.is_full() and any(entry.visible for entry in group.entries):
             # A partly ticked box only ever asks for "all": with no room left, the click unticks the group.
             visible = False
-        wanted = [entry for entry in group.entries if entry.visible != visible]
+        self.set_entries_visible(group.entries, visible)
+
+    def set_entries_visible(self, entries, visible: bool) -> None:
+        """Tick or untick ``entries`` as one change; ticking stops at the cap. No effect in plot mode."""
+        if self.plot_mode:
+            return
+        wanted = [entry for entry in entries if entry.visible != visible]
         room = self.room() if visible else len(wanted)
         for entry in wanted[:room]:
             entry.visible = visible
@@ -385,15 +407,15 @@ class SignalSet(QObject):
 
         Entering it ticks every signal, because the checkboxes stop deciding
         anything: from then on the selection is what the graph draws. Leaving
-        it hands the decision back to the checkboxes, the first :data:`MAX_SIGNALS` of them on.
+        it hands the decision back to the checkboxes, all of them on (the first :attr:`limit` while there is one).
         """
         self._selected = [entry for entry in self.entries() if entry in set(selection)]
         if enabled or self.plot_mode:
             for index, entry in enumerate(self.entries()):
-                entry.visible = enabled or index < MAX_SIGNALS
+                entry.visible = enabled or self.limit is None or index < self.limit
         self.plot_mode = enabled
         self.changed.emit()
-        if enabled and len(self._selected) > MAX_SIGNALS:
+        if enabled and self.limit is not None and len(self._selected) > self.limit:
             self._report_cap()
 
     def set_selection(self, entries) -> None:
@@ -404,8 +426,70 @@ class SignalSet(QObject):
         self._selected = selected
         if self.plot_mode:
             self.selection_changed.emit()
-            if len(selected) > MAX_SIGNALS:
+            if self.limit is not None and len(selected) > self.limit:
                 self._report_cap()
+
+    # -- between lists ----------------------------------------------------------------
+
+    def copy_from(self, other: SignalSet) -> None:
+        """Replace this list with a copy of ``other``: groups, order, colours, ticks, Y ranges and plot mode."""
+        copies: dict[Entry, Entry] = {}
+
+        def copy(entry: Entry) -> Entry:
+            copies[entry] = replace(entry)
+            return copies[entry]
+
+        with self.batch():
+            self.groups = [replace(group, entries=[copy(entry) for entry in group.entries]) for group in other.groups]
+            self.root = [copy(entry) for entry in other.root]
+            self.plot_mode = other.plot_mode
+            self._selected = [copies[entry] for entry in other.selection()]
+
+    def take(self, source: SignalSet, entries=(), groups=(), *, move: bool = False) -> tuple[int, int]:
+        """Copy (or move) signals of ``source`` into this list: ``(taken, already listed here)``.
+
+        A signal goes into the group of the same name as its own, created like it when there is none, and keeps its
+        ticks, Y range and, when it is free here, colour. A signal listed here already is left alone, and a move
+        leaves it in ``source`` too, so nothing is lost.
+        """
+        chosen_groups = [group for group in source.groups if group in set(groups)]
+        wanted = set(entries).union(*(group.entries for group in chosen_groups))
+        moving = [entry for entry in source.entries() if entry in wanted]
+        listed = {entry.ref for entry in self.entries()}
+        taken: list[Entry] = []
+        capped = False
+
+        def target_of(group: Group) -> Group:
+            found = self.group_named(group.name)
+            if found is None:
+                found = replace(group, entries=[])
+                self.groups.append(found)
+            return found
+
+        with self.batch():
+            for group in chosen_groups:
+                target_of(group)  # an empty group is something too
+            for entry in moving:
+                if entry.ref in listed:
+                    continue
+                owner = source.group_of(entry)
+                used = {other.color_index for other in self.entries()}
+                color = entry.color_index if entry.color_index not in used else self._free_color()
+                ticked = entry.visible and (self.plot_mode or not self.is_full())
+                capped |= entry.visible and not ticked
+                copy = replace(entry, color_index=color, visible=ticked or self.plot_mode)
+                (target_of(owner).entries if owner is not None else self.root).append(copy)
+                taken.append(entry)
+            if capped:
+                self._report_cap()
+        if move:
+            gone = set(taken)
+            emptied = [group for group in chosen_groups if all(entry in gone for entry in group.entries)]
+            with source.batch():
+                source.remove(gone)
+                for group in emptied:
+                    source.delete_group(group)
+        return len(taken), len(moving) - len(taken)
 
     def unique_group_name(self, base: str) -> str:
         if self.group_named(base) is None:

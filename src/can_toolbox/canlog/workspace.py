@@ -132,6 +132,9 @@ class GraphicsPage:
     signals: tuple[PlottedSignal, ...] = ()
     groups: tuple[SignalGroup, ...] = ()
     plot_mode: bool = False
+    # The tab's own cursors and whether both are on; kept only while the tabs are not synchronized.
+    cursors: tuple[float, float] | None = None
+    measure: bool = False
 
 
 @dataclass(frozen=True)
@@ -151,6 +154,8 @@ class Workspace:
     active_graphics: int = 0
     cursors: tuple[float, float] = (0.0, 0.0)
     measure: bool = False
+    # Whether every Graphics tab shows the same time range and cursors (files without the key: yes).
+    sync_tabs: bool = True
     display: TraceDisplay = TraceDisplay()
     # Whether the trace filter text is a regular expression (files before this had none: plain text).
     filter_regex: bool = False
@@ -341,6 +346,8 @@ def _page_data(page: GraphicsPage) -> dict:
         ],
         "signals": [_signal_data(plotted) for plotted in page.signals],
         "plot_mode": page.plot_mode,
+        # Written only for tabs with cursors of their own, so a workspace without them stays as it was.
+        **({"cursors": list(page.cursors), "measure": page.measure} if page.cursors is not None else {}),
     }
 
 
@@ -361,7 +368,14 @@ def _read_page(item: dict) -> GraphicsPage:
             for group in item.get("groups", [])
         ),
         plot_mode=bool(item.get("plot_mode", False)),
+        cursors=_read_cursors(item["cursors"]) if item.get("cursors") is not None else None,
+        measure=bool(item.get("measure", False)),
     )
+
+
+def _read_cursors(values) -> tuple[float, float]:
+    first, second = ([float(value) for value in values] + [0.0, 0.0])[:2]
+    return first, second
 
 
 def _read_graphics(graph: dict, version: int) -> tuple[tuple[GraphicsPage, ...], int]:
@@ -428,6 +442,7 @@ def save_workspace(path: Path, workspace: Workspace) -> Path:
             "active": workspace.active_graphics,
             "cursors": list(workspace.cursors),
             "measure": workspace.measure,
+            **({} if workspace.sync_tabs else {"sync": False}),
         },
     }
     temporary = path.with_name(path.name + ".tmp")
@@ -596,6 +611,7 @@ def load_workspace(path: Path) -> Workspace:
             active_graphics=active_graphics,
             cursors=tuple((cursors + [0.0, 0.0])[:2]),
             measure=bool(graph.get("measure", False)),
+            sync_tabs=bool(graph.get("sync", True)),
             display=display,
             markers=_read_markers(data["markers"]) if version >= 7 and "markers" in data
             else MarkerSet(),

@@ -68,16 +68,28 @@ SHELL_VI = {
     "Pick signals from the open log and add them to the graph.":
         "Chọn signal trong log đang mở và thêm vào đồ thị.",
     "{signal} is already in the list.": "{signal} đã có trong danh sách.",
-    "{signal} is listed but not drawn: tick or select it in the signal list (at most {count} per tab).":
+    "{signal} is listed but not drawn: tick or select it in the signal list (at most {count} per tab while measuring).":
         "{signal} có trong danh sách nhưng chưa được vẽ: tick hoặc chọn nó trong danh sách cạnh đồ thị "
-        "(mỗi tab tối đa {count}).",
+        "(khi đang đo, mỗi tab tối đa {count}).",
+    "{signal} is listed but not drawn: tick or select it in the signal list.":
+        "{signal} có trong danh sách nhưng chưa được vẽ: tick hoặc chọn nó trong danh sách cạnh đồ thị.",
     "Double-click or drag a signal to plot it, or use the button on its row (Enter).":
         "Nhấp đúp hoặc kéo một signal để vẽ, hoặc dùng nút trên dòng của nó (Enter).",
     "Plot in this Graphics tab (Enter)": "Vẽ trong tab đồ thị này (Enter)",
     "In the active Graphics tab": "Đã có trong tab đồ thị đang mở",
-    "Listed in this tab but not drawn: tick or select it in the signal list (at most {count} per tab).":
-        "Có trong danh sách của tab này nhưng chưa được vẽ: tick hoặc chọn nó trong danh sách cạnh đồ thị "
-        "(mỗi tab tối đa {count}).",
+    "Listed in this tab but not drawn: tick or select it in the signal list.":
+        "Có trong danh sách của tab này nhưng chưa được vẽ: tick hoặc chọn nó trong danh sách cạnh đồ thị.",
+    "Lanes {first}–{last} of {count}": "Lane {first}–{last} / {count}",
+    "Normal": "Bình thường",
+    "Unit": "Đơn vị",
+    "Value at cursor 1": "Giá trị tại cursor 1",
+    "Value at cursor 2": "Giá trị tại cursor 2",
+    "Value at cursor 2 minus value at cursor 1": "Giá trị tại cursor 2 trừ giá trị tại cursor 1",
+    "Graphics Focus": "Tập trung đồ thị",
+    "{count} more signals of this group are not drawn in this lane":
+        "Còn {count} signal của nhóm này không được vẽ trong lane",
+    "mixed units": "khác đơn vị",
+    "+{count} not drawn": "+{count} chưa vẽ",
     "Show signals (→ or double-click)": "Xem signal (→ hoặc nhấp đúp)",
     "Cannot plot {signal}: not in this log": "Không vẽ được {signal}: không có trong log này",
     "Previous change": "Lần đổi giá trị trước",
@@ -120,6 +132,27 @@ SHELL_VI = {
     "Close": "Đóng",
     "Rename…": "Đổi tên…",
     "Details": "Chi tiết",
+    "Search signals and groups": "Tìm signal hoặc group",
+    "{count} of {total} signals match": "Khớp {count}/{total} signal",
+    "No signal matches": "Không có signal nào khớp",
+    "Show Matching": "Hiện các signal khớp",
+    "Hide Matching": "Ẩn các signal khớp",
+    "Copy to Tab": "Chép sang tab",
+    "Move to Tab": "Chuyển sang tab",
+    "New Tab": "Tab mới",
+    "Copy Here": "Chép vào đây",
+    "Move Here": "Chuyển vào đây",
+    "Cancel": "Hủy",
+    "Duplicate": "Nhân đôi",
+    "Duplicate Graphics Tab": "Nhân đôi tab đồ thị",
+    "{name} copy": "{name} (bản sao)",
+    "Sync Time and Cursors Between Tabs": "Đồng bộ thời gian và cursor giữa các tab",
+    "Copied {count} signals to {tab}.": "Đã chép {count} signal sang {tab}.",
+    "Moved {count} signals to {tab}.": "Đã chuyển {count} signal sang {tab}.",
+    "Copied {count} signals to {tab}; {listed} are listed there already.":
+        "Đã chép {count} signal sang {tab}; {listed} signal đã có sẵn ở đó.",
+    "Moved {count} signals to {tab}; {listed} listed there already stay here.":
+        "Đã chuyển {count} signal sang {tab}; {listed} signal đã có ở đó nên được giữ lại đây.",
     "Signal Browser": "Danh sách signal",
     "DBC Compare…": "So sánh DBC…",
     "BLF → MAT…": "BLF → MAT…",
@@ -375,6 +408,15 @@ SHELL_VI = {
     "Copy Name": "Sao chép tên",
     "Export Selection…": "Xuất phần đã chọn…",
     "{count} selected frames": "{count} frame đã chọn",
+    "Whole log": "Toàn bộ log",
+    "{start} – {end} s": "{start} – {end} s",
+    "trace filter applied": "theo bộ lọc Trace",
+    "{count} frames": "{count} frame",
+    "counting channels…": "đang đếm channel…",
+    "{count} frames on unknown channel": "{count} frame không rõ channel",
+    "channels not counted: {error}": "không đếm được channel: {error}",
+    "no format chosen": "chưa chọn định dạng",
+    "Export: {summary}": "Sẽ xuất: {summary}",
     "Select rows in the trace first.": "Hãy chọn các dòng trong Trace trước.",
     "Select frames in the trace first.": "Hãy chọn các frame trong Trace trước.",
     "Copied {count} rows.": "Đã sao chép {count} dòng.",
@@ -628,8 +670,8 @@ SHELL_VI = {
     "Initial time window": "Khoảng thời gian ban đầu",
     "Fit shows at most": "Fit hiển thị tối đa",
     "Mean and Std decimals": "Số thập phân của Mean và Std",
-    "A Graphics tab draws at most {count} signals; the others stay in the list, unticked.":
-        "Mỗi tab Graphics vẽ tối đa {count} signal; các signal còn lại nằm trong danh sách, chưa tick.",
+    "While measuring, a Graphics tab draws at most {count} signals; the others stay in the list.":
+        "Khi đang đo, mỗi tab Graphics vẽ tối đa {count} signal; các signal còn lại nằm trong danh sách.",
     "A log opens on its last seconds; Fit and zooming out stop at the limit, so a long log never draws all at once.":
         "Log mở ở những giây cuối; Fit và zoom out dừng ở giới hạn này nên log dài không bao giờ vẽ hết một lượt.",
     "Cannot decode signals: {error}": "Không decode được signal: {error}",
@@ -868,8 +910,8 @@ SHELL_VI = {
     "Already in the list: {names}": "Đã có trong danh sách: {names}",
     "Listed but not drawn: {names}": "Có trong danh sách nhưng chưa vẽ: {names}",
     "Only the signals selected in the list are drawn": "Chỉ vẽ các signal đang chọn trong danh sách",
-    "A Graphics tab draws at most {count} signals; {extra} will be listed, not drawn":
-        "Một tab đồ thị vẽ tối đa {count} signal; {extra} signal chỉ được liệt kê, không vẽ",
+    "While measuring, a Graphics tab draws at most {count} signals; {extra} will be listed, not drawn":
+        "Khi đang đo, một tab đồ thị vẽ tối đa {count} signal; {extra} signal chỉ được liệt kê, không vẽ",
     "Cannot plot {message}: not in this log": "Không vẽ được {message}: không có trong log này",
 }
 

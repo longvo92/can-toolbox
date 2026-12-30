@@ -47,15 +47,14 @@ def _dock(window, dock, area=None):
     _pump()
 
 
-def test_the_main_window_shows_the_trace_and_every_other_panel_floats_hidden(tmp_path):
+def test_every_panel_floats_at_first_the_trace_shown_the_others_hidden(tmp_path):
     from PySide6.QtWidgets import QDockWidget
 
     window = _open(tmp_path / "s.ini")
     left, right = Qt.DockWidgetArea.LeftDockWidgetArea, Qt.DockWidgetArea.RightDockWidgetArea
     assert window.dockWidgetArea(window.trace_dock) == left and window.trace_dock.isVisible()
     assert window.trace_dock.isAncestorOf(window.trace_panel) and window.trace_dock.windowTitle() == "Trace"
-    assert not window.trace_dock.isFloating() and window.trace_action in window.view_menu.actions()
-    assert window.trace_dock.width() > window.width() * 0.3  # a share of the window, not a sliver
+    assert window.trace_dock.isFloating() and window.trace_action in window.view_menu.actions()
     assert set(window.panel_docks) == {window.logs_dock, window.dbc_dock, window.markers_dock,
                                        window.statistics_dock, window.info_dock, window.browser_dock}
     for dock in window.panel_docks:
@@ -239,13 +238,12 @@ def test_a_panel_opened_from_the_view_menu_comes_up_in_the_middle_of_the_window(
     window.close()
 
 
-def test_the_trace_floated_with_its_button_comes_up_in_the_middle_of_the_window(tmp_path):
+def test_the_trace_docked_for_the_first_time_gets_a_share_of_the_window(tmp_path):
     window = _open(tmp_path / "s.ini")
-    _small(window)
-    window.trace_dock.setFloating(True)
+    window.trace_dock.setFloating(False)
     _pump()
-    x, y = _centre_off(window, window.trace_dock)
-    assert x <= 12 and y <= 12
+    assert not window.trace_dock.isFloating() and window.trace_dock.isVisible()
+    assert window.trace_dock.width() > window.width() * 0.3  # not a sliver
     window.close()
 
 

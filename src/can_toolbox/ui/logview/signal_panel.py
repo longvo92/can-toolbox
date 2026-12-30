@@ -13,17 +13,21 @@ from PySide6.QtCore import (
     QMimeData,
     QModelIndex,
     QSettings,
+    QSize,
     Qt,
     Signal,
 )
-from PySide6.QtGui import QBrush, QColor, QFont, QFontMetrics, QKeySequence
+from PySide6.QtGui import QBrush, QColor, QFont, QFontMetrics, QIcon, QKeySequence, QPixmap, QStandardItemModel
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
     QDialog,
     QHeaderView,
     QInputDialog,
+    QLabel,
+    QLineEdit,
     QMenu,
+    QStyledItemDelegate,
     QTreeView,
     QVBoxLayout,
     QWidget,
@@ -35,24 +39,35 @@ from can_toolbox.ui import theme as app_theme
 from can_toolbox.ui.drop_preview import DropPreview, name_list
 from can_toolbox.ui.graphics import MESSAGE_MIME, messages_from_mime, refs_from_mime, refs_to_mime
 from can_toolbox.ui.logview.dialogs import YRangeDialog
-from can_toolbox.ui.logview.signal_set import MAX_SIGNALS, Entry, Group, SignalSet
+from can_toolbox.ui.logview.signal_set import Entry, Group, SignalSet
 from can_toolbox.ui.settings_dialog import stat_digits
 from can_toolbox.ui.widgets import TextBinder
 
-COLUMNS = ("Signal", "Value", "y", "Value2", "Min", "Max", "Delta", "Mean", "Std")
+COLUMNS = ("Signal", "C1", "y", "C2", "Min", "Max", "Δ", "Mean", "Std", "Unit")
 CURSOR2_COLUMN = 3
 DELTA_COLUMN = 6
-# Off until the header menu turns them on: y (it mostly repeats Value) and the measured range's statistics.
-OPTIONAL_COLUMNS = (2, 7, 8)
-# The column set grew in 2.5; a layout saved for an older one cannot be restored.
-HEADER_KEY = "graph/signal_header_v4"
+UNIT_COLUMN = 9
+# The order the columns show in until the user moves them: the two cursors, their difference and the unit first.
+VISUAL_ORDER = (0, 1, 2, 3, DELTA_COLUMN, UNIT_COLUMN, 4, 5, 7, 8)
+COLUMN_TIPS = {"C1": "Value at cursor 1", "C2": "Value at cursor 2", "Δ": "Value at cursor 2 minus value at cursor 1"}
+# Off until the header menu turns them on: y (it mostly repeats C1) and the statistics of the measured range.
+OPTIONAL_COLUMNS = (2, 4, 5, 7, 8)
+# The column set grew in 2.5 and again with the Unit column; a layout saved before 2.5 cannot be restored.
+HEADER_KEY = "graph/signal_header_v5"
+PREVIOUS_HEADER_KEY = "graph/signal_header_v4"  # nine columns, without Unit: its choice carries over
 LEGACY_HEADER_KEYS = ("graph/signal_header", "graph/signal_header_v2", "graph/signal_header_v3")
 NAME_WIDTH = 200
+# What a value cell holds when there is nothing to show, never to be taken for zero.
+NO_VALUE = "—"
+PENDING = "…"
+# A row at the usual font and scaling, in logical pixels; a larger font makes it taller.
+ROW_HEIGHT = 23
+SWATCH_PX = 10
 # Set when the user drags the name column: that width wins over the automatic one.
 USER_WIDTH_KEY = "graph/signal_name_user"
 # The columns that give way, hidden in this order (each step at once) while the panel cannot show their numbers
 # whole and keep the name readable. The values at the cursors are not here: they stay however narrow the panel is.
-GIVE_WAY = ((4, 5), (8,), (7,), (2,), (DELTA_COLUMN,))
+GIVE_WAY = ((4, 5), (8,), (7,), (2,), (UNIT_COLUMN,), (DELTA_COLUMN,))
 # The name keeps room for this many characters before a column gives way, and never less than NAME_HARD pixels.
 NAME_CHARS = 12
 NAME_HARD = 64
@@ -60,7 +75,25 @@ CHECK_WIDTH = 24
 CELL_MARGIN = 12
 MIME = "application/x-can-toolbox-signal"
 GROUP_MIME = "application/x-can-toolbox-group"
-EMPTY_VALUES = ("",) * 8
+EMPTY_VALUES = ("",) * (len(COLUMNS) - 1)
+
+
+class _DenseRows(QStyledItemDelegate):
+    """Rows as low as the font allows, so a long list shows many signals."""
+
+    def sizeHint(self, option, index):
+        hint = super().sizeHint(option, index)
+        hint.setHeight(max(ROW_HEIGHT, option.fontMetrics.height() + 4))
+        return hint
+
+
+def _value_cell(series, seconds: float) -> str:
+    """The value at ``seconds`` without its unit (the Unit column has it): a value-table name, else the number."""
+    value = series.value_at(seconds)
+    if value is None:
+        return NO_VALUE
+    text = series.text_at(seconds)
+    return f"{value:.6g}" if text == f"{value:.6g} {series.unit}".rstrip() else text
 
 
 def _ask_y_range(parent, binder: TextBinder, low: float | None, high: float | None):
@@ -140,8 +173,8 @@ def draw_limit_lines(signals: SignalSet, added: int, tr) -> list[str]:
     extra = added - signals.room()
     if extra <= 0:
         return []
-    return [tr("A Graphics tab draws at most {count} signals; {extra} will be listed, not drawn",
-               count=MAX_SIGNALS, extra=extra)]
+    return [tr("While measuring, a Graphics tab draws at most {count} signals; {extra} will be listed, not drawn",
+               count=signals.limit, extra=extra)]
 
 
 class SignalTreeModel(QAbstractItemModel):
@@ -150,8 +183,9 @@ class SignalTreeModel(QAbstractItemModel):
     def __init__(self, signals: SignalSet, parent=None) -> None:
         super().__init__(parent)
         self.signals = signals
-        self.headers = list(COLUMNS)
-        # (value, y, value2, min, max, delta, mean, std) per entry, filled by the panel.
+        self.headers: list[str] = list(COLUMNS)
+        self._swatches: dict[str, QIcon] = {}
+        # (C1, y, C2, min, max, delta, mean, std, unit) per entry, filled by the panel.
         self.values: dict[int, tuple[str, ...]] = {}
         self.missing: set[int] = set()
         # The tooltip of each entry with a series: the channel drawn and the other channels of its message.
@@ -208,11 +242,26 @@ class SignalTreeModel(QAbstractItemModel):
     # -- data ----------------------------------------------------------------------
 
     def headerData(self, section: int, orientation, role=Qt.ItemDataRole.DisplayRole):
-        if orientation == Qt.Orientation.Horizontal and role == Qt.ItemDataRole.DisplayRole:
+        if orientation != Qt.Orientation.Horizontal:
+            return None
+        if role == Qt.ItemDataRole.DisplayRole:
             return self.headers[section]
-        if orientation == Qt.Orientation.Horizontal and role == Qt.ItemDataRole.TextAlignmentRole and section:
+        if role == Qt.ItemDataRole.ToolTipRole and (tip := COLUMN_TIPS.get(COLUMNS[section])):
+            return self.translate(tip)
+        if role == Qt.ItemDataRole.TextAlignmentRole and section and section != UNIT_COLUMN:
             return int(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         return None
+
+    def _swatch(self, color: str) -> QIcon:
+        """A small square of the curve's colour: the name itself stays in the text colour, always readable."""
+        icon = self._swatches.get(color)
+        if icon is None:
+            pixmap = QPixmap(SWATCH_PX, SWATCH_PX)
+            pixmap.fill(QColor(color))
+            icon = self._swatches[color] = QIcon()
+            for mode in (QIcon.Mode.Normal, QIcon.Mode.Selected):  # a selected row keeps the colour
+                icon.addPixmap(pixmap, mode)
+        return icon
 
     def data(self, index: QModelIndex, role=Qt.ItemDataRole.DisplayRole):
         if not index.isValid():
@@ -244,21 +293,23 @@ class SignalTreeModel(QAbstractItemModel):
             if self.signals.plot_mode:
                 return Qt.CheckState.Checked  # the selection decides instead
             return Qt.CheckState.Checked if item.visible else Qt.CheckState.Unchecked
-        if role == Qt.ItemDataRole.ForegroundRole and column == 0:
-            if id(item) in self.missing:
-                return QColor(self._theme.disabled_text)
+        if role == Qt.ItemDataRole.DecorationRole and column == 0:
             curves = self._theme.curves
-            return QColor(curves[item.color_index % len(curves)])
+            return self._swatch(curves[item.color_index % len(curves)])
+        if role == Qt.ItemDataRole.ForegroundRole and id(item) in self.missing:
+            return QColor(self._theme.disabled_text)
         if role == Qt.ItemDataRole.ToolTipRole:
             if id(item) in self.missing:
                 return f"{item.ref.label} — not in this log"
             label = self.labels.get(id(item), item.ref.label)
             value = self.values.get(id(item), EMPTY_VALUES)[column - 1] if column else ""
+            if value == NO_VALUE:
+                value = self.translate("no sample")
             # A narrow panel cuts the value: the whole one is here.
             return f"{item.ref.signal}: {value}\n{label}" if value else label
-        if role == Qt.ItemDataRole.TextAlignmentRole and column:
+        if role == Qt.ItemDataRole.TextAlignmentRole and column and column != UNIT_COLUMN:
             return int(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-        if role == Qt.ItemDataRole.FontRole and column:
+        if role == Qt.ItemDataRole.FontRole and column and column != UNIT_COLUMN:
             return self.mono
         if role == Qt.ItemDataRole.UserRole:
             return item.ref
@@ -413,6 +464,7 @@ class SignalPanel(QWidget):
 
     add_requested = Signal()
     focus_changed = Signal(object)
+    transfer_requested = Signal(object, bool)  # the target Graphics tab (None: a new one) and whether to move
 
     def __init__(self, signals: SignalSet, binder: TextBinder, settings: QSettings,
                  parent: QWidget | None = None) -> None:
@@ -423,6 +475,9 @@ class SignalPanel(QWidget):
         self.series_for: Callable[[object], object] | None = None
         self.pending: Callable[[object], bool] | None = None
         self.graph = None  # the GraphPanel, set by the window: the Y Range menu reads the lane's view
+        # The other Graphics tabs as (title, tab), set by the window.
+        self.tab_targets: Callable[[], list[tuple[str, object]]] | None = None
+        self._filtered_out: set[int] = set()  # the rows the search hides, by id of their group or entry
         self._cursors = (0.0, 0.0)
         self._measuring = False
         self._range = (0.0, 0.0)
@@ -430,6 +485,10 @@ class SignalPanel(QWidget):
         self.model = SignalTreeModel(signals, self)
         self.model.translate = binder.tr
         self.view = QTreeView(self)
+        self.view.setObjectName("signalTree")
+        self.view.setItemDelegate(_DenseRows(self.view))
+        self.view.setIconSize(QSize(SWATCH_PX, SWATCH_PX))
+        self.view.setIndentation(14)
         self.view.setModel(self.model)
         self.view.setUniformRowHeights(True)
         self.view.setAlternatingRowColors(True)
@@ -463,8 +522,23 @@ class SignalPanel(QWidget):
         header.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         header.customContextMenuRequested.connect(self._show_header_menu)
 
+        # Each tab has its own search: what it shows of its list.
+        self.search = QLineEdit(self)
+        self.search.setObjectName("signalSearch")
+        self.search.setClearButtonEnabled(True)
+        self.search.textChanged.connect(self._apply_search)
+        self.search.installEventFilter(self)
+        self.match_label = QLabel(self)
+        self.match_label.setObjectName("hintLabel")
+        self.match_label.setWordWrap(True)
+        self.match_label.setContentsMargins(6, 0, 6, 2)
+        self.match_label.hide()
+
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(2)
+        layout.addWidget(self.search)
+        layout.addWidget(self.match_label)
         layout.addWidget(self.view)
 
         signals.changed.connect(self._rebuild)
@@ -521,14 +595,65 @@ class SignalPanel(QWidget):
                 self.view.setExpanded(self.model.index(row, 0), group.expanded)
         finally:
             self._restoring = False
+        self._filtered_out = set()  # a reset shows every row again
+        if self.search.text():
+            self._apply_search()
 
     def _expanded_by_user(self, index, expanded: bool) -> None:
         owner = index.internalPointer() if index.isValid() else None
-        if not self._restoring and isinstance(owner, Group):
+        # A search opens the groups it finds something in: that is not the user's choice to remember.
+        if not self._restoring and not self.search.text() and isinstance(owner, Group):
             owner.expanded = expanded
+
+    # -- search ------------------------------------------------------------------------
+
+    def _apply_search(self, _text: str = "") -> None:
+        """Show the signals whose name, or whose group's name, contains the search text."""
+        term = self.search.text().strip().casefold()
+        hidden: set[int] = set()
+        found = total = 0
+        shown_groups = 0
+
+        def show(entry: Entry, row: int, parent: QModelIndex, whole: bool) -> bool:
+            nonlocal found, total
+            hit = not term or whole or term in entry.ref.signal.casefold()
+            self.view.setRowHidden(row, parent, not hit)
+            total += 1
+            found += hit
+            if not hit:
+                hidden.add(id(entry))
+            return hit
+
+        self._restoring = True
+        try:
+            for row, group in enumerate(self.signals.groups):
+                index = self.model.index(row, 0)
+                whole = bool(term) and term in group.name.casefold()
+                hits = sum(show(entry, child, index, whole) for child, entry in enumerate(group.entries))
+                gone = bool(term) and not whole and not hits
+                self.view.setRowHidden(row, QModelIndex(), gone)
+                if gone:
+                    hidden.add(id(group))
+                shown_groups += not gone
+                self.view.setExpanded(index, (bool(term) and not gone) or group.expanded)
+            for offset, entry in enumerate(self.signals.root):
+                show(entry, len(self.signals.groups) + offset, QModelIndex(), False)
+        finally:
+            self._restoring = False
+        self._filtered_out = hidden
+        self.match_label.setVisible(bool(term))
+        if term:
+            tr = self._binder.tr
+            self.match_label.setText(tr("{count} of {total} signals match", count=found, total=total)
+                                     if found or shown_groups else tr("No signal matches"))
+
+    def matching_entries(self) -> list[Entry]:
+        """The signals the search shows: every one while there is no search."""
+        return [entry for entry in self.signals.entries() if id(entry) not in self._filtered_out]
 
     def _rebuild(self) -> None:
         self._widest.clear()
+        scrolled = self.view.verticalScrollBar().value()
         self.model.beginResetModel()
         self.model.endResetModel()  # modelReset puts the groups back open or closed
         # Resetting the model clears the view's selection without saying so, which
@@ -542,6 +667,9 @@ class SignalPanel(QWidget):
             finally:
                 selection_model.blockSignals(blocked)
         self.refresh_values()
+        if scrolled:  # a changed list stays where it was read
+            self.view.doItemsLayout()
+            self.view.verticalScrollBar().setValue(scrolled)
 
     def refresh_values(self) -> None:
         """Recompute the value columns; min and max follow the cursors or the view."""
@@ -554,30 +682,34 @@ class SignalPanel(QWidget):
             series = self.series_for(entry.ref) if self.series_for else None
             # No samples means the active log does not carry this signal.
             if series is None or not len(series.time):
-                if series is not None or not (self.pending and self.pending(entry.ref)):
+                waiting = series is None and bool(self.pending and self.pending(entry.ref))
+                if not waiting:
                     missing.add(id(entry))
-                values[id(entry)] = EMPTY_VALUES
+                values[id(entry)] = (PENDING if waiting else NO_VALUE,) * (len(COLUMNS) - 2) + ("",)
                 continue
             labels[id(entry)] = series_tooltip(series, self._binder.tr)
             start = series.value_at(first)
             delta = ""
             if self._measuring:
                 stop = series.value_at(second)
+                delta = NO_VALUE
                 if start is not None and stop is not None:
-                    delta = f"{stop - start:.6g}"
+                    difference = stop - start
+                    delta = f"{difference:+.6g}" if difference else "0"
             extrema = series.extrema(low, high) if high > low else None
             statistics = series.mean_std(low, high) if high > low else None
             digits = stat_digits(self._settings)
             values[id(entry)] = (
-                series.text_at(first),
-                # y is the plain number behind Value, which may read as a named value.
-                f"{start:.6g}" if start is not None else "",
-                series.text_at(second) if self._measuring else "",
-                f"{extrema[0]:.6g}" if extrema else "",
-                f"{extrema[1]:.6g}" if extrema else "",
+                _value_cell(series, first),
+                # y is the plain number behind C1, which may read as a named value.
+                f"{start:.6g}" if start is not None else NO_VALUE,
+                _value_cell(series, second) if self._measuring else "",
+                f"{extrema[0]:.6g}" if extrema else NO_VALUE,
+                f"{extrema[1]:.6g}" if extrema else NO_VALUE,
                 delta,
-                f"{statistics[0]:.{digits}f}" if statistics else "",
-                f"{statistics[1]:.{digits}f}" if statistics else "",
+                f"{statistics[0]:.{digits}f}" if statistics else NO_VALUE,
+                f"{statistics[1]:.{digits}f}" if statistics else NO_VALUE,
+                series.unit,
             )
         self.model.values = values
         self.model.missing = missing
@@ -662,20 +794,46 @@ class SignalPanel(QWidget):
     def update_language(self) -> None:
         self.model.headers = [self._binder.tr(column) for column in COLUMNS]
         self.model.headerDataChanged.emit(Qt.Orientation.Horizontal, 0, len(COLUMNS) - 1)
+        self.search.setPlaceholderText(self._binder.tr("Search signals and groups"))
+        self.search.setAccessibleName(self._binder.tr("Search signals and groups"))
+        if self.search.text():
+            self._apply_search()
 
     # -- selection -----------------------------------------------------------------
 
-    def selected_entries(self) -> list[Entry]:
+    def _selected_items(self) -> list:
+        """The selected rows the search shows: a command never acts on a row that is not on screen."""
         items = [self.model.item(index) for index in self.view.selectedIndexes() if index.column() == 0]
-        return [item for item in items if isinstance(item, Entry)]
+        return [item for item in items if id(item) not in self._filtered_out]
+
+    def selected_entries(self) -> list[Entry]:
+        return [item for item in self._selected_items() if isinstance(item, Entry)]
 
     def selected_groups(self) -> list[Group]:
-        items = [self.model.item(index) for index in self.view.selectedIndexes() if index.column() == 0]
-        return [item for item in items if isinstance(item, Group)]
+        return [item for item in self._selected_items() if isinstance(item, Group)]
+
+    def bulk_selection(self) -> tuple[list[Entry], list[Group]]:
+        """What a command that moves, copies or deletes acts on: ``(signals, whole groups)``.
+
+        A selected group the search shows only in part stands for the signals shown of it, so no hidden
+        signal is taken along.
+        """
+        chosen: set[int] = set()
+        groups: list[Group] = []
+        for item in self._selected_items():
+            if isinstance(item, Entry):
+                chosen.add(id(item))
+                continue
+            shown = [id(entry) for entry in item.entries if id(entry) not in self._filtered_out]
+            if len(shown) == len(item.entries):
+                groups.append(item)
+            else:
+                chosen.update(shown)
+        return [entry for entry in self.signals.entries() if id(entry) in chosen], groups
 
     def _selected_in_order(self) -> list[Entry | Group]:
         """The selected rows as the list shows them: each group, then its signals, then the loose signals."""
-        chosen = {id(self.model.item(index)) for index in self.view.selectedIndexes() if index.column() == 0}
+        chosen = {id(item) for item in self._selected_items()}
         rows: list[Entry | Group] = []
         for group in self.signals.groups:
             rows.extend(item for item in (group, *group.entries) if id(item) in chosen)
@@ -717,6 +875,10 @@ class SignalPanel(QWidget):
         if watched is self.view.viewport() and event.type() == QEvent.Type.DragEnter \
                 and event.source() is not self.view and (lines := self.model.describe_drop(event.mimeData())):
             self._drop_overlay.show_lines(lines)
+        if watched is self.search and event.type() == QEvent.Type.KeyPress and event.key() == Qt.Key.Key_Escape \
+                and self.search.text():
+            self.search.clear()
+            return True
         if watched is self.view and event.type() == QEvent.Type.KeyPress \
                 and event.matches(QKeySequence.StandardKey.Copy):
             self.copy_names()
@@ -732,7 +894,9 @@ class SignalPanel(QWidget):
         return self.signals.group_of(entries[0]) if entries else None
 
     def _selection_changed(self, *_args) -> None:
-        entries = self.selected_entries()
+        # Every selected row, searched away or not: in plot mode they are what is drawn.
+        items = [self.model.item(index) for index in self.view.selectedIndexes() if index.column() == 0]
+        entries = [item for item in items if isinstance(item, Entry)]
         self.signals.set_selection(entries)
         self.focus_changed.emit(entries[0].ref if entries else None)
 
@@ -791,6 +955,8 @@ class SignalPanel(QWidget):
         tr = self._binder.tr
         entries = self.selected_entries()
         groups = self.selected_groups()
+        # Move to Group, New Group and Delete leave what a search hides; the group's own commands do not need to.
+        bulk_entries, bulk_groups = self.bulk_selection()
         menu = QMenu(self)
         copy_names_action = menu.addAction(tr("Copy Name"))
         copy_names_action.setShortcut(QKeySequence(QKeySequence.StandardKey.Copy))  # shown only: the view takes it
@@ -798,6 +964,23 @@ class SignalPanel(QWidget):
         copy_rows_action = menu.addAction(tr("Copy"))
         for action in (copy_names_action, copy_rows_action):
             action.setEnabled(bool(entries or groups))
+        targets = {}
+        for title, move in (("Copy to Tab", False), ("Move to Tab", True)):
+            if self.tab_targets is None:
+                break
+            submenu = menu.addMenu(tr(title))
+            submenu.setEnabled(bool(entries or groups))
+            for name, tab in self.tab_targets():
+                targets[submenu.addAction(name)] = (tab, move)
+            submenu.addSeparator()
+            targets[submenu.addAction(tr("New Tab"))] = (None, move)
+        show_matching = hide_matching = None
+        if self.search.text():
+            menu.addSeparator()
+            show_matching = menu.addAction(tr("Show Matching"))
+            hide_matching = menu.addAction(tr("Hide Matching"))
+            for action in (show_matching, hide_matching):
+                action.setEnabled(not self.plot_mode and bool(self.matching_entries()))
         menu.addSeparator()
         add_action = menu.addAction(tr("Add Signals…"))
         new_group_action = menu.addAction(tr("New Group"))
@@ -835,7 +1018,7 @@ class SignalPanel(QWidget):
             menu.addSeparator()
 
         move_menu = menu.addMenu(tr("Move to Group"))
-        move_menu.setEnabled(bool(entries))
+        move_menu.setEnabled(bool(bulk_entries))
         move_targets = {}
         for group in self.signals.groups:
             move_targets[move_menu.addAction(group.name)] = group
@@ -853,18 +1036,22 @@ class SignalPanel(QWidget):
         chosen = self._exec_menu(menu, self.view.viewport().mapToGlobal(point))
         if chosen is None:
             return
-        if chosen is copy_names_action:
+        if chosen in targets:
+            self.transfer_requested.emit(*targets[chosen])
+        elif chosen in (show_matching, hide_matching):
+            self.signals.set_entries_visible(self.matching_entries(), chosen is show_matching)
+        elif chosen is copy_names_action:
             self.copy_names()
         elif chosen is copy_rows_action:
             self.copy_rows()
         elif chosen is add_action:
             self.add_requested.emit()
         elif chosen is new_group_action:
-            self._new_group(entries)
+            self._new_group(bulk_entries)
         elif chosen is rename_action:
             self._rename_group(groups[0])
         elif chosen is delete_action:
-            self._delete(entries, groups)
+            self._delete(bulk_entries, bulk_groups)
         elif chosen in layouts:
             for group in groups:
                 self.signals.set_layout(group, layouts[chosen])
@@ -873,9 +1060,9 @@ class SignalPanel(QWidget):
             self.signals.shift_groups(groups, shifts[chosen])
             self.select_groups(groups)
         elif chosen in move_targets:
-            self.signals.move(entries, move_targets[chosen])
+            self.signals.move(bulk_entries, move_targets[chosen])
         elif chosen is to_root_action:
-            self.signals.move(entries, None)
+            self.signals.move(bulk_entries, None)
         elif chosen is plot_mode_action:
             self.set_plot_mode(chosen.isChecked())
         elif chosen is expand_action:
@@ -922,7 +1109,7 @@ class SignalPanel(QWidget):
 
     def keyPressEvent(self, event) -> None:
         if event.key() in (Qt.Key.Key_Delete, Qt.Key.Key_Backspace):
-            self._delete(self.selected_entries(), self.selected_groups())
+            self._delete(*self.bulk_selection())
             event.accept()
             return
         super().keyPressEvent(event)
@@ -933,9 +1120,14 @@ class SignalPanel(QWidget):
         # A layout saved for an older column set cannot describe the new one.
         for key in LEGACY_HEADER_KEYS:
             self._settings.remove(key)
+        header = self.view.header()
         state = self._settings.value(HEADER_KEY)
-        if state:
-            self.view.header().restoreState(state)
+        if not (state and header.restoreState(state)):
+            for visual, column in enumerate(VISUAL_ORDER):
+                header.moveSection(header.visualIndex(column), visual)
+            state = self._settings.value(PREVIOUS_HEADER_KEY)
+            if state:
+                self._take_previous_choice(state)
         # A layout saved before the panel fitted its columns: a name width other than the default was dragged.
         dragged = bool(state) and self.view.header().sectionSize(0) != NAME_WIDTH
         self._user_width = self._settings.value(USER_WIDTH_KEY, dragged, type=bool)
@@ -943,6 +1135,18 @@ class SignalPanel(QWidget):
         self.view.header().setSectionResizeMode(0, QHeaderView.ResizeMode.Interactive)
         self.view.header().sectionResized.connect(self._section_resized)
         self.view.header().sectionMoved.connect(lambda *_args: self._save_header())
+
+    def _take_previous_choice(self, state) -> None:
+        """Which columns were shown and how wide the name was, from a header saved without the Unit column."""
+        model = QStandardItemModel(0, UNIT_COLUMN, self)
+        old = QHeaderView(Qt.Orientation.Horizontal)
+        old.setModel(model)
+        if old.restoreState(state):
+            for column in range(1, UNIT_COLUMN):
+                self.view.setColumnHidden(column, old.isSectionHidden(column))
+            self.view.header().resizeSection(0, old.sectionSize(0))
+        old.deleteLater()
+        model.deleteLater()
 
     def _section_resized(self, column: int, _old: int, _new: int) -> None:
         if self._fitting:

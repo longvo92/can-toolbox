@@ -91,6 +91,24 @@ def test_every_docked_panel_shows_one_float_button_that_floats_it(window):
         _pump()
 
 
+def test_trace_regains_a_movable_system_window_after_each_detach(window):
+    dock = window.trace_dock
+    for _ in range(2):
+        _docked(window, dock)
+        QTest.mouseClick(_float_button(dock), Qt.MouseButton.LeftButton)
+        _pump()
+        assert dock.isFloating() and dock.isVisible() and dock.titleBarWidget() is None
+        assert dock.windowType() == Qt.WindowType.Window
+        assert dock.windowFlags() & Qt.WindowType.WindowMaximizeButtonHint
+        if QApplication.platformName() == "windows":
+            from ctypes import c_void_p, windll
+
+            style = windll.user32.GetWindowLongW(c_void_p(int(dock.winId())), -16)  # GWL_STYLE
+            assert style & 0x00010000  # WS_MAXIMIZEBOX
+            # A missing non-client caption makes even a titled window impossible to drag.
+            assert dock.geometry().top() - dock.frameGeometry().top() >= 12
+
+
 def test_a_double_click_on_the_title_still_floats_the_panel(window):
     dock = window.logs_dock
     _docked(window, dock)
@@ -120,6 +138,7 @@ def test_a_click_in_a_tab_group_floats_only_the_active_panel(window):
 
 def test_the_close_button_hides_the_panel_and_the_view_menu_brings_it_back(window):
     dock = window.trace_dock
+    _docked(window, dock)  # it floats at first, under the system's title bar
     QTest.mouseClick(_buttons(dock, "dockCloseButton")[0], Qt.MouseButton.LeftButton)
     _pump()
     assert dock.isHidden() and not window.trace_action.isChecked()
@@ -170,6 +189,7 @@ def test_a_floating_panel_restored_from_the_layout_can_be_docked(tmp_path):
 
 def test_the_panel_controls_are_translated(tmp_path):
     window = _open(tmp_path / "s.ini", "vi")
+    _docked(window, window.trace_dock)
     button = _float_button(window.trace_dock)
     assert button.accessibleName() != "Float panel" and "Ctrl+Shift+D" in button.toolTip()
     close = _buttons(window.trace_dock, "dockCloseButton")[0]

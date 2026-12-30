@@ -11,6 +11,22 @@ for the procedure.
 
 ## [Unreleased]
 
+### Added
+
+- An open log draws every ticked signal: lanes keep a readable height and scroll (scroll bar or **Shift**+wheel).
+  A running measurement still draws at most 20.
+- Search the signal list by signal or group, copy, move or drag signals between Graphics tabs, and duplicate a tab.
+- **View → Layout → Graphics Focus** (**Ctrl+Shift+F**) hides the signal list; **Normal** brings it back.
+- **View → Sync Time and Cursors Between Tabs** (on by default) can be switched off to give each tab its own.
+
+### Changed
+
+- Trace keeps its Windows title bar after undocking, so you can move it to another monitor and maximize it.
+- The signal list shows **C1**, **C2**, **Δ** and **Unit**, with the unit no longer repeated in each value.
+  **Min** and **Max** are now off; switch them on from the column header. A saved column choice is kept.
+- The Export dialog sums up what will be written and shows the definitions file only for signal formats.
+- Light and dark themes use indigo controls, distinct panel and toolbar backgrounds, and a new signal palette.
+
 ## [2.16.0] - 2026-12-28
 
 ### Added

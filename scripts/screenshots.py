@@ -126,7 +126,7 @@ def _fit(picture):
 
 def guide_pictures(language: str, out: Path) -> int:
     """Write the pictures of the user guide for ``language`` into ``out``."""
-    from PySide6.QtCore import QPoint, QRect, QSettings
+    from PySide6.QtCore import QPoint, QRect, QSettings, Qt
     from PySide6.QtGui import QPixmap
     from PySide6.QtWidgets import QApplication
 
@@ -170,10 +170,15 @@ def guide_pictures(language: str, out: Path) -> int:
         window.marker_control.add_at(12.0, "Pull away")
         window.marker_control.add_at(41.0, "Brake")
         settle(app, window)
+        window.trace_dock.setFloating(False)  # one picture shows both, as the user may arrange them
+        settle(app, window)
+        window.resizeDocks([window.trace_dock], [round(window.width() * 0.3)], Qt.Orientation.Horizontal)
+        settle(app, window)
         splitter = window.pages.current.splitter
-        splitter.setSizes([round(splitter.width() * 0.4), splitter.width() - round(splitter.width() * 0.4)])
+        splitter.setSizes([400, splitter.width() - 400])  # wide enough for both cursors, their difference and unit
         settle(app, window)
         save("main_window", window.grab())
+        window.trace_dock.setFloating(True)
         # The toolbar with the readout of 2 Cursors beside it needs a wider graph than the picture above.
         window.resize(1500, GUIDE_WINDOW[1])
         settle(app, window)
@@ -206,8 +211,8 @@ def guide_pictures(language: str, out: Path) -> int:
         entry = window.logs.current
         dialog = ExportDialog(window, window._binder, settings=settings, duration=entry.duration,
                               cursors=tuple(window.graph.cursor_time), filtered_count=len(entry.view.rows),
-                              total_count=len(entry.view.order), folder=str(folder), base_name="city_drive_cut",
-                              dbc_paths=((dbc_path, 0),))
+                              total_count=len(entry.view.order), folder="C:\\logs", base_name="city_drive_cut",
+                              dbc_paths=((dbc_path, 0),), view=entry.view)
         dialog.show()
         settle(app, window)
         save("export_dialog", dialog.grab())

@@ -26,7 +26,30 @@ from PySide6.QtWidgets import (
 )
 
 from can_toolbox.ui.logview.dialogs import DEFINITIONS_FILTER, SETTINGS_PREFIX
-from can_toolbox.ui.widgets import NoWheelComboBox, TextBinder, ask_question, section
+from can_toolbox.ui.logview.tasks import Task
+from can_toolbox.ui.widgets import NoWheelComboBox, TextBinder, ask_question, scrollable, section
+
+# A cut up to this many frames has its channels counted at once; a larger one by a worker, so typing a range
+# never waits for the log.
+COUNT_INLINE_FRAMES = 100_000
+# Counts still running: a QThread must not be destroyed meanwhile, even when its window is.
+_COUNTING: set[Task] = set()
+
+
+class _ChannelCount(Task):
+    def release(self) -> None:
+        # A bound slot avoids capturing this task (and its log arrays) in its own signal.
+        self.wait()
+        _COUNTING.discard(self)
+
+
+def finish_channel_counts() -> None:
+    """Join any remaining counts once the GUI event loop has stopped."""
+    for task in tuple(_COUNTING):
+        task.cancelled.set()
+        task.wait()
+        _COUNTING.discard(task)
+
 
 # The kinds "Export example…" offers: the save-dialog filter and the suffix it stands for.
 EXAMPLE_KINDS = (
@@ -70,10 +93,18 @@ class ExportDialog(QDialog):
         definitions: str = "",
         use_definitions: bool = True,
         selection=None,
+        view=None,
     ) -> None:
         super().__init__(parent)
         # Frame-table rows picked in the trace: they replace the range and the filter.
         self._selection = selection
+        # The log view the cut is taken from: the summary counts its frames and channels.
+        self._view = view
+        # (cut, {channel: frames} or the error text) of the last count, and the one a worker is on.
+        self._counted: tuple | None = None
+        self._counter: Task | None = None
+        self._counter_cut: tuple | None = None
+        self._closed = False
         self._binder = binder
         self._tr = binder.tr
         self._settings = settings
@@ -82,16 +113,32 @@ class ExportDialog(QDialog):
         self.job = None
         tr = self._tr
         self.setWindowTitle(tr("Export Log"))
-        self.resize(720, 0)
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(16, 16, 16, 16)
         layout.setSpacing(12)
 
-        layout.addWidget(self._range_card(duration, cursors, filtered_count, total_count))
-        layout.addWidget(self._format_card())
-        layout.addWidget(self._definitions_card(definitions, use_definitions))
-        layout.addWidget(self._output_card(folder, base_name))
+        # The cards scroll on a short screen; the summary, the errors and the buttons stay in view.
+        content = QWidget()
+        cards = QVBoxLayout(content)
+        cards.setContentsMargins(0, 0, 0, 0)
+        cards.setSpacing(12)
+        cards.addWidget(self._range_card(duration, cursors, filtered_count, total_count))
+        cards.addWidget(self._format_card())
+        self.definitions_card = self._definitions_card(definitions, use_definitions)
+        cards.addWidget(self.definitions_card)
+        self.definitions_card.setVisible(False)
+        cards.addWidget(self._output_card(folder, base_name))
+        cards.addStretch()
+        scroll = scrollable(content)
+        scroll.setFocusPolicy(Qt.FocusPolicy.NoFocus)  # Tab goes to the fields, not to the area around them
+        layout.addWidget(scroll, 1)
+        self._content = content
+
+        self.summary_label = QLabel()
+        self.summary_label.setObjectName("exportSummary")
+        self.summary_label.setWordWrap(True)
+        layout.addWidget(self.summary_label)
 
         self.error_label = QLabel()
         self.error_label.setObjectName("errorLabel")
@@ -100,16 +147,32 @@ class ExportDialog(QDialog):
 
         buttons = QDialogButtonBox()
         self.export_button = buttons.addButton(tr("Export"), QDialogButtonBox.ButtonRole.AcceptRole)
+        self.export_button.setObjectName("primaryButton")
         buttons.addButton(tr("Cancel"), QDialogButtonBox.ButtonRole.RejectRole)
         buttons.accepted.connect(self._accept)
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
+        self.export_button.setDefault(True)  # only now that it is in the dialog does Enter reach it
         self._restore()
         # Connected last: every widget the handler touches exists by now.
         for box in self.format_inputs.values():
             box.toggled.connect(self._update_enabled)
         self.use_input.toggled.connect(self._update_enabled)
+        for choice in (self.whole, self.between, self.custom, self.filtered_input):
+            choice.toggled.connect(self._update_summary)
+        for field in (self.start_input, self.end_input):
+            field.textChanged.connect(self._update_summary)
         self._update_enabled()
+        self._fit_to_screen()
+
+    def _fit_to_screen(self) -> None:
+        """As tall as the cards shown need, but never taller than the screen; the rest scrolls."""
+        self._content.layout().activate()
+        wanted = self._content.sizeHint()
+        screen = self.screen().availableGeometry()
+        chrome = 2 * 16 + 3 * 12 + 80  # margins, spacing, the summary, the error line and the buttons
+        self.resize(min(max(720, wanted.width() + 2 * 16 + 24), screen.width() - 80),
+                    min(wanted.height() + chrome, screen.height() - 80))
 
     # -- cards ---------------------------------------------------------------------
 
@@ -237,12 +300,113 @@ class ExportDialog(QDialog):
         """Keep the Export button, the warning and the definitions row in step with the choices."""
         for widget in (self.definitions_input, self.browse_button):
             widget.setEnabled(self.use_input.isChecked())
+        # Raw formats read no definitions: the card is out of the way, what it holds is kept.
+        if self.definitions_card.isHidden() == self._needs_signals():
+            self.definitions_card.setVisible(self._needs_signals())
+            if self.isVisible():
+                self._fit_to_screen()
         missing = self._needs_signals() and not self._dbc_paths
         self.export_button.setEnabled(bool(self.selected_formats()) and not missing)
         if missing:
             self.error_label.setText(self._tr(NEEDS_DBC))
         elif self.error_label.text():
             self.error_label.clear()
+        self._update_summary()
+
+    def _cut_range(self) -> tuple[float | None, float | None]:
+        """The chosen start and end in seconds (None: open); raises ValueError with a message for the user."""
+        if self._selection is not None:
+            return None, None  # exactly the selected frames: no range, no filter
+        if self.between.isChecked() and self._cursors is not None:
+            return tuple(sorted(self._cursors))
+        if not self.custom.isChecked():
+            return None, None
+        try:
+            start, end = float(self.start_input.text()), float(self.end_input.text())
+            if not (math.isfinite(start) and math.isfinite(end)):  # float() reads "nan" and "inf"
+                raise ValueError
+        except ValueError:
+            raise ValueError(self._tr("Enter the range in seconds, for example 1.5 and 12.")) from None
+        if end < start:
+            raise ValueError(self._tr("The end of the range is before its start."))
+        return start, end
+
+    def _update_summary(self, *_args) -> None:
+        """One line saying what Export will write: how much of the log, from which channels, as what."""
+        tr = self._tr
+        names = [tr(label).split(" (*")[0] for key, label, _signals in FORMAT_ROWS
+                 if self.format_inputs[key].isChecked()]
+        try:
+            start, end = self._cut_range()
+        except ValueError as exc:
+            self.summary_label.setText(str(exc))
+            return
+        if self._selection is not None:
+            parts = [tr("{count} selected frames", count=f"{len(self._selection):,}")]
+        else:
+            parts = [tr("Whole log") if start is None else tr("{start} – {end} s", start=f"{start:.3f}",
+                                                              end=f"{end:.3f}")]
+            if self.filtered_input.isChecked():
+                parts.append(tr("trace filter applied"))
+        if self._view is not None:
+            parts.extend(self._cut_parts(start, end))
+        parts.append(", ".join(names) if names else tr("no format chosen"))
+        self.summary_label.setText(tr("Export: {summary}", summary=" · ".join(parts)))
+
+    def _cut_parts(self, start: float | None, end: float | None) -> list[str]:
+        """How many frames the cut holds, picked as the export picks them, and on which channels."""
+        from can_toolbox.canlog import export
+
+        tr = self._tr
+        if self._selection is not None:
+            cut, rows = ("selection",), self._selection
+        else:
+            request = export.ExportRequest(start_s=start, end_s=end, filtered=self.filtered_input.isChecked())
+            cut, rows = (start, end, request.filtered), export.range_rows(self._view, request)
+        parts = [tr("{count} frames", count=f"{len(rows):,}")]
+        if self._counted is None or self._counted[0] != cut:
+            if len(rows) > COUNT_INLINE_FRAMES:
+                self._count_later(cut, rows)
+                return [*parts, tr("counting channels…")]
+            self._counted = cut, export.channel_counts(self._view.frames.channel, rows)
+        counts = self._counted[1]
+        if isinstance(counts, str):
+            return [*parts, tr("channels not counted: {error}", error=counts)]
+        if channels := ", ".join(f"CAN {channel}" for channel in counts if channel):
+            parts.append(channels)
+        if counts.get(0):
+            parts.append(tr("{count} frames on unknown channel", count=f"{counts[0]:,}"))
+        return parts
+
+    def _count_later(self, cut: tuple, rows) -> None:
+        """Count ``rows`` on a worker. One runs at a time: when it ends the summary asks for what is chosen then."""
+        if self._closed or self._counter is not None:
+            return
+        from can_toolbox.canlog import export
+
+        channel = self._view.frames.channel
+        task = _ChannelCount(lambda _task: export.channel_counts(channel, rows))
+        # Bound methods: Qt drops them with this window, should it go before the count is in.
+        task.succeeded.connect(self._channels_counted)
+        task.failed.connect(self._channels_counted)  # the error text in place of the counts
+        task.finished.connect(task.release, Qt.ConnectionType.QueuedConnection)
+        self._counter, self._counter_cut = task, cut
+        _COUNTING.add(task)
+        task.start()
+
+    def _channels_counted(self, counts) -> None:
+        if self._closed:
+            return
+        self._counted = self._counter_cut, counts
+        self._counter = None
+        self._update_summary()
+
+    def done(self, result: int) -> None:
+        self._closed = True
+        if self._counter is not None:
+            self._counter.cancelled.set()
+            self._counter = None
+        super().done(result)
 
     def _export_example(self) -> None:
         from can_toolbox.blf_mat.definition_dbc import example_definitions
@@ -279,20 +443,7 @@ class ExportDialog(QDialog):
         formats = self.selected_formats()
         if not formats:
             raise ValueError(self._tr("Choose at least one output format."))
-        start = end = None
-        if self._selection is not None:
-            pass  # exactly the selected frames: no range, no filter
-        elif self.between.isChecked() and self._cursors is not None:
-            start, end = sorted(self._cursors)
-        elif self.custom.isChecked():
-            try:
-                start, end = float(self.start_input.text()), float(self.end_input.text())
-                if not (math.isfinite(start) and math.isfinite(end)):  # float() reads "nan" and "inf"
-                    raise ValueError
-            except ValueError:
-                raise ValueError(self._tr("Enter the range in seconds, for example 1.5 and 12.")) from None
-            if end < start:
-                raise ValueError(self._tr("The end of the range is before its start."))
+        start, end = self._cut_range()
         folder = Path(self.folder_input.text().strip() or ".")
         name = self.name_input.text().strip()
         if not name:

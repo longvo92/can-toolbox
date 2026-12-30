@@ -97,120 +97,119 @@ class Theme:
 
 LIGHT = Theme(
     name="light",
-    # One calm background, few lines: the chrome shares the window colour and the data sits on the surface.
-    window="#f7f7f8",
+    window="#f3f5f8",
     surface="#ffffff",
-    text="#1a1b1e",
-    heading="#111214",
-    muted="#62666d",
-    muted_strong="#4a4d54",
-    subtle="#33363b",
-    border="#e1e2e6",
-    control_border="#868a93",
-    placeholder="#656971",
-    border_soft="#ebecef",
-    selection="#dfe1fb",
-    hover="#efeff2",
-    pressed="#e4e5ea",
-    chrome="#f7f7f8",
-    dock_title="#f7f7f8",
-    track="#e4e5ea",
-    grid_line="#eeeff2",
-    scroll="#c9cbd1",
-    scroll_hover="#a3a6ae",
-    disabled_text="#9a9da5",
-    disabled_soft="#676a72",
-    disabled_bg="#f1f1f4",
-    field_disabled_bg="#f4f4f6",
-    field_disabled_border="#e1e2e6",
-    accent="#4f56c9",
-    accent_hover="#434ab8",
-    accent_pressed="#383fa3",
-    accent_soft="#e7e8fb",
-    accent_tint="#f3f3fd",
-    accent_strong="#4f56c9",
-    accent_disabled="#b4b7e6",
+    text="#182230",
+    heading="#101828",
+    muted="#526174",
+    muted_strong="#42526a",
+    subtle="#344054",
+    border="#d6dce6",
+    control_border="#7b8799",
+    placeholder="#56677c",
+    border_soft="#e2e8f0",
+    selection="#e4e9ff",
+    hover="#e9edf5",
+    pressed="#dce3ee",
+    chrome="#f5f7fb",
+    dock_title="#f5f7fb",
+    track="#e2e8f0",
+    grid_line="#e2e8f0",
+    scroll="#b7c2d1",
+    scroll_hover="#8695ab",
+    disabled_text="#8793a5",
+    disabled_soft="#64748b",
+    disabled_bg="#eef2f7",
+    field_disabled_bg="#f3f5f8",
+    field_disabled_border="#d6dce6",
+    accent="#4655c7",
+    accent_hover="#3847b5",
+    accent_pressed="#303d9f",
+    accent_soft="#e4e9ff",
+    accent_tint="#f0f3ff",
+    accent_strong="#3948b6",
+    accent_disabled="#b4bce9",
     accent_text="#ffffff",
     error="#b3261e",
     error_hover="#9a1f18",
     error_text="#ffffff",
     warning="#855600",
     check_disabled="#9b9b9b",
-    chevron="#3c3c3c",
-    alternate="#fafafb",
-    group_row="#eeeff5",
-    link="#434ab8",
-    code_bg="#f0f0f0",
+    chevron="#344054",
+    alternate="#f8fafd",
+    group_row="#e9eef6",
+    link="#3948b6",
+    code_bg="#eef2f7",
     plot_bg="#ffffff",
-    plot_fg="#4a4d54",
-    cursor_primary="#1a1b1e",
+    plot_fg="#526174",
+    cursor_primary="#182230",
     cursor_secondary="#b85208",
     marker="#8e24aa",
     marker_row="#efdcf5",
     diff_bg="#ffe08a",
     find_match="#ffd866",
     grid_alpha=1.0,
-    curves=("#1d4ed8", "#dc2626", "#16a34a", "#9333ea", "#ea580c", "#0891b2", "#be185d", "#4d7c0f",
-            "#7c3aed", "#b45309", "#0f766e", "#e11d48", "#2563eb", "#65a30d", "#c026d3", "#475569"),
+    # Blue, orange, teal, violet first; every one is at least 4.5:1 on the plot, so the axis names read as text.
+    curves=("#1d4ed8", "#b45309", "#007a63", "#7c3aed", "#be185d", "#0e7490", "#b91c1c", "#4d7c0f",
+            "#92400e", "#15803d", "#4338ca", "#a21caf", "#0369a1", "#9d174d", "#854d0e", "#475569"),
 )
 
 DARK = Theme(
     name="dark",
-    # One calm background, few lines: the chrome shares the window colour and the data sits on the surface.
-    window="#101113",
-    surface="#17181b",
-    text="#e8e9ec",
-    heading="#f6f7f8",
-    muted="#9a9ea7",
-    muted_strong="#b6bac2",
-    subtle="#d0d3d9",
-    border="#2a2c31",
-    control_border="#6c7079",
-    placeholder="#9a9ea7",
-    border_soft="#222428",
-    selection="#33366b",
-    hover="#1f2125",
-    pressed="#292b31",
-    chrome="#101113",
-    dock_title="#101113",
-    track="#292b31",
-    grid_line="#202226",
-    scroll="#3a3d44",
-    scroll_hover="#555962",
-    disabled_text="#62666f",
-    disabled_soft="#868a93",
-    disabled_bg="#1a1b1e",
-    field_disabled_bg="#15161a",
-    field_disabled_border="#2a2c31",
-    accent="#8b93ff",
-    accent_hover="#a0a7ff",
-    accent_pressed="#757de6",
-    accent_soft="#262847",
-    accent_tint="#1c1e33",
-    accent_strong="#8b93ff",
-    accent_disabled="#4a4f86",
-    accent_text="#101113",
+    window="#14171c",
+    surface="#1b1f26",
+    text="#e6eaf0",
+    heading="#f5f7fa",
+    muted="#a4afbf",
+    muted_strong="#c2ccda",
+    subtle="#d4dce8",
+    border="#323945",
+    control_border="#778499",
+    placeholder="#a4afbf",
+    border_soft="#2b323d",
+    selection="#303b60",
+    hover="#29313e",
+    pressed="#354052",
+    chrome="#20252d",
+    dock_title="#20252d",
+    track="#2b323d",
+    grid_line="#29313b",
+    scroll="#465267",
+    scroll_hover="#64748b",
+    disabled_text="#6c788a",
+    disabled_soft="#909db2",
+    disabled_bg="#1b2028",
+    field_disabled_bg="#191e25",
+    field_disabled_border="#323945",
+    accent="#929cff",
+    accent_hover="#aab2ff",
+    accent_pressed="#828ef5",
+    accent_soft="#303b60",
+    accent_tint="#232a42",
+    accent_strong="#929cff",
+    accent_disabled="#4b568b",
+    accent_text="#121523",
     error="#f47067",
     error_hover="#f8908a",
     error_text="#101113",
     warning="#e3b341",
     check_disabled="#4d4d4d",
-    chevron="#c0c0c0",
-    alternate="#141518",
-    group_row="#1f2127",
-    link="#a0a7ff",
-    code_bg="#2a2a2a",
-    plot_bg="#101113",
-    plot_fg="#b6bac2",
-    cursor_primary="#f0f1f3",
+    chevron="#c6d0de",
+    alternate="#181c23",
+    group_row="#252c37",
+    link="#aab2ff",
+    code_bg="#252c37",
+    plot_bg="#101419",
+    plot_fg="#a4afbf",
+    cursor_primary="#e6eaf0",
     cursor_secondary="#e0a040",
     marker="#d28cf0",
     marker_row="#42264e",
     diff_bg="#5e4700",
     find_match="#6b5200",
     grid_alpha=1.0,
-    curves=("#60a5fa", "#f87171", "#4ade80", "#c084fc", "#fb923c", "#22d3ee", "#f472b6", "#a3e635",
-            "#a78bfa", "#fbbf24", "#2dd4bf", "#fb7185", "#38bdf8", "#bef264", "#e879f9", "#aab6cc"),
+    curves=("#60a5fa", "#fbbf24", "#34d399", "#c084fc", "#fb7185", "#22d3ee", "#f87171", "#a3e635",
+            "#fb923c", "#4ade80", "#818cf8", "#e879f9", "#38bdf8", "#f472b6", "#bef264", "#aab6cc"),
 )
 
 THEMES = {theme.name: theme for theme in (LIGHT, DARK)}
@@ -425,7 +424,7 @@ QTextBrowser {
     padding: 8px;
 }
 QMenuBar {
-    background: $window;
+    background: $surface;
     border: none;
 }
 QMenuBar::item {
@@ -458,11 +457,11 @@ QMainWindow::separator {
 }
 QMainWindow::separator:hover { background: $accent; }
 QHeaderView {
-    background: $surface;
+    background: $chrome;
     border: none;
 }
 QHeaderView::section {
-    background: $surface;
+    background: $chrome;
     border: none;
     border-bottom: 1px solid $border_soft;
     padding: 4px 8px;
@@ -522,7 +521,7 @@ QLabel#warningLabel {
     color: $warning;
 }
 QToolBar {
-    background: $window;
+    background: $chrome;
     border: none;
     border-bottom: 1px solid $border_soft;
     padding: 4px 8px;
@@ -540,10 +539,18 @@ QToolBar QToolButton {
     padding: 4px;
 }
 QToolBar QToolButton:hover { background: $hover; }
-QToolBar QToolButton:pressed, QToolBar QToolButton:checked {
+QToolBar QToolButton:pressed {
     background: $pressed;
     border-color: $control_border;
 }
+/* What is switched on stands out in the accent. */
+QToolBar QToolButton:checked {
+    background: $accent_soft;
+    border-color: $accent;
+}
+/* The signal list: rows as dense as the font allows. */
+QTreeView#signalTree::item { padding: 0; }
+QTreeView#signalTree QHeaderView::section { padding: 2px 6px; }
 QToolBar QToolButton:focus { border-color: $accent; }
 QToolBar QToolButton:disabled { background: transparent; }
 /* The button to what does not fit: wide enough to hit and outlined, so it is seen. */
@@ -563,7 +570,7 @@ QDockWidget {
     titlebar-normal-icon: none;
 }
 QDockWidget::title {
-    background: $window;
+    background: $dock_title;
     color: $subtle;
     font-weight: 600;
     padding: 4px 8px;

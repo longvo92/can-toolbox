@@ -29,11 +29,12 @@ Choices the owner has settled, with the reason. Do not reopen them or ask again;
 | Decision | Why |
 |---|---|
 | Several Graphics tabs; only the one on screen decodes and draws | Speed |
-| At most 20 signals drawn per tab; the signal list itself is not capped, and the user is told about the limit (2.13.1) | More lanes are unreadable, but every value must stay available |
-| Every signal in the list shows Value, Min and Max, drawn or not (2.14.1); a running measurement decodes only the drawn ones of a list past 20 | Blank values hide information; live must keep up |
-| A lane's name always runs up the left edge, cut with … in a low lane; never level beside the values (replaces 2.13) | Beside a value text it reads as one sentence |
+| On an open log every ticked signal is drawn, in lanes of readable height that scroll, with markers on real samples; only a running measurement is limited to 20 (2026-12-30) | Inspect large groups without compressing the plots; live must keep up |
+| Every signal in the list shows its value at the cursors, drawn or not (2.14.1); a running measurement decodes only the drawn ones of a list past 20. Min, Max and the other statistics are columns to switch on (2026-12-30) | Blank values hide information; a dense list reads faster |
+| A lane's name always runs up the left edge, cut with … in the middle in a low lane; never level beside the values (replaces 2.13) | Beside a value text it reads as one sentence; signals of one message often differ at the end |
 | One cursor or two, as exclusive buttons; the value label shows only near a cursor line | Fewer things moving on screen |
-| Panels other than Trace and Graphics float and can be docked | The graph keeps the space |
+| The Trace starts floating and docks on request. Normal shows the signal list at the width the user gave it; Graphics Focus hides only that list (2026-12-30) | Give Graphics space while keeping the user's layout |
+| Graphics tabs share time and cursors by default, with a switch for independent tabs; markers and the Trace are always shared (2026-12-30) | Comparing tabs is the usual case |
 | Show a float control on dockable panels, including the active panel in a tab group, and a dock control when floating | New users should discover separate windows without guessing a drag gesture |
 | Trace search and DBC Lookup share one VS Code style find bar (2.15) | One way to search, familiar to engineers |
 | DBC Lookup is its own window in Tools and searches the files in DBC Files, no log needed (2.15) | It is a separate task from reading a log |

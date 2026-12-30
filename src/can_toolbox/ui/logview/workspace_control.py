@@ -109,12 +109,16 @@ class WorkspaceController:
         sources += [item.source for item in self.window.logs.missing if self.window.logs.find(item.path) is None]
         return tuple(sorted(sources, key=lambda source: self.window.logs.rank(source.path)))
 
-    @staticmethod
-    def graphics_page(page):
+    def graphics_page(self, page):
         from can_toolbox.canlog.workspace import GraphicsPage
 
-        drawn = set(page.signals.visible_entries())
+        drawn = set(page.signals.chosen_entries())  # a live cap does not untick anything in the file
+        # Cursors of its own only while the tabs are not synchronized, and only a tab that has been placed.
+        own = not self.window.sync_tabs_action.isChecked() and (
+            page.placed_cursors or page is self.window.pages.current)
         return GraphicsPage(
+            cursors=tuple(page.graph.cursor_time) if own else None,
+            measure=own and page.graph.measuring,
             name=page.name,
             signals=tuple(_plotted(entry, drawn) for entry in page.signals.root),
             groups=tuple(
@@ -143,6 +147,7 @@ class WorkspaceController:
             active_graphics=self.window.pages.pages.index(self.window.pages.current),
             cursors=tuple(self.window.graph.cursor_time),
             measure=self.window.graph.measuring,
+            sync_tabs=self.window.sync_tabs_action.isChecked(),
             display=self.window.model.display,
             filter_regex=self.window.filters.filter_regex(),
             filter_case=self.window.filters.filter_case(),
@@ -158,7 +163,8 @@ class WorkspaceController:
     @staticmethod
     def comparable(workspace):
         """A workspace without its cursors and active tab: moving a cursor or changing tab is not a change to save."""
-        return dataclasses.replace(workspace, cursors=(0.0, 0.0), measure=False, active_graphics=0)
+        pages = tuple(dataclasses.replace(page, cursors=None, measure=False) for page in workspace.graphics)
+        return dataclasses.replace(workspace, cursors=(0.0, 0.0), measure=False, active_graphics=0, graphics=pages)
 
     def mark_clean(self) -> None:
         """Take the current state as the saved one."""
@@ -224,6 +230,7 @@ class WorkspaceController:
         self.pending_path = None
         self.window.sort_control.reset()
         self.window.pages.reset()
+        self.window.sync_tabs_action.setChecked(True)
         self.window.signals.clear()
         self.window.signal_panel.set_plot_mode(False, [])
         self.window.logs.clear()
@@ -455,6 +462,12 @@ class WorkspaceController:
             self.restore_page(page, stored_page, missing)
         self.window._refresh_graph()
         self.window.graph.restore_cursors(*workspace.cursors, workspace.measure)
+        self.window.sync_tabs_action.setChecked(workspace.sync_tabs)
+        for page, stored_page in zip(pages, workspace.graphics):
+            page.placed_range = False  # not saved: a tab opens on the time of the tab on screen
+            page.placed_cursors = page is wanted or (not workspace.sync_tabs and stored_page.cursors is not None)
+            if page is not wanted and page.placed_cursors:
+                page.graph.restore_cursors(*stored_page.cursors, stored_page.measure)
         self.window.marker_control.restore(workspace.markers)
         self.window.undo_control.forget()  # the lists and markers were replaced: older removals are stale
         self.window._cursor_moved(workspace.cursors[0])

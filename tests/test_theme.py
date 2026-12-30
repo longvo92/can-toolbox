@@ -71,7 +71,8 @@ def test_text_stays_readable_in_both_themes(theme):
     """Body text needs 4.5:1, large or secondary text and lines 3:1 (WCAG AA)."""
     for token, background, minimum in (
         ("text", "window", 4.5), ("text", "surface", 4.5), ("heading", "window", 4.5),
-        ("subtle", "chrome", 4.5), ("muted", "window", 3.0), ("muted_strong", "window", 4.5),
+        ("subtle", "chrome", 4.5), ("muted", "chrome", 4.5), ("text", "chrome", 4.5),
+        ("muted", "window", 4.5), ("muted_strong", "window", 4.5),
         ("accent", "window", 3.0), ("error", "surface", 4.0), ("warning", "surface", 4.5), ("warning", "alternate", 4.5),
         ("text", "alternate", 4.5),
         ("text", "accent_soft", 4.5), ("accent_text", "accent", 4.5), ("link", "surface", 4.0),
@@ -124,7 +125,8 @@ def test_dark_fields_and_buttons_are_outlined_against_the_surface_and_the_window
 def test_curves_and_cursors_stand_out_on_the_plot(theme):
     for index, color in enumerate(theme.curves):
         ratio = contrast(color, theme.plot_bg)
-        assert ratio >= 3.0, f"{theme.name}: curve {index} ({color}) is {ratio:.2f}:1 on the plot"
+        # A curve needs 3:1; its lane's name and numbers are small text in the same colour, which needs 4.5:1.
+        assert ratio >= 4.5, f"{theme.name}: curve {index} ({color}) is {ratio:.2f}:1 on the plot"
     for token in ("cursor_primary", "cursor_secondary", "marker"):
         ratio = contrast(getattr(theme, token), theme.plot_bg)
         assert ratio >= 3.0, f"{theme.name}: {token} is {ratio:.2f}:1 on the plot"

@@ -194,8 +194,8 @@ def stage_gui(workdir: Path) -> None:
             raise AssertionError("a toolbar action lost its icon")
         window.show()
         app.processEvents()
-        if not window.trace_dock.isVisible() or window.trace_dock.isFloating():
-            raise AssertionError("the trace is not docked in the viewer")
+        if not window.trace_dock.isVisible() or not window.trace_dock.isFloating():
+            raise AssertionError("the trace is not open in a window of its own")
         if any(dock.isVisible() or not dock.isFloating() for dock in window.panel_docks):
             raise AssertionError("a panel is not floating and hidden at start")
         tools = []

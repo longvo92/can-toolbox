@@ -939,8 +939,8 @@ class FilterBar(QWidget):
     def _steps(self) -> tuple:
         """What moves into the menu, first to go first. A Show button with filters on is the last to go."""
         show, how = (self.filters_button,), (self.filter_button, self.find_button)
-        return ((self.time_input,), (self.find_prev_button, self.find_next_button), (self.follow_button,),
-                *((how, show) if self.filters_button.property("active") else (show, how)))
+        return ((self.time_input,), (self.find_prev_button, self.find_next_button),
+                *((how, show) if self.filters_button.property("active") else (show, how)), (self.follow_button,))
 
     def _show_steps(self, hidden: int) -> None:
         for number, widgets in enumerate(self._steps()):

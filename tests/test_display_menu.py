@@ -36,7 +36,8 @@ def test_the_filters_menu_names_its_groups_too(window):  # noqa: F811
     assert not menu.actions()[0].isSeparator()  # no separator above the first heading
 
 
-def test_graph_actions_live_on_the_toolbar_and_keep_their_shortcuts(window, log_files):  # noqa: F811
+@pytest.mark.parametrize("floating", [False, True])
+def test_graph_actions_live_on_the_toolbar_and_keep_their_shortcuts(window, log_files, floating):  # noqa: F811
     from PySide6.QtCore import Qt
     from PySide6.QtGui import QKeySequence
     from PySide6.QtTest import QTest
@@ -54,15 +55,19 @@ def test_graph_actions_live_on_the_toolbar_and_keep_their_shortcuts(window, log_
     assert window.go_to_time_action in window.find_menu.actions()
     _load(window, log_files[0])
     window.show()
-    window.activateWindow()
-    assert QTest.qWaitForWindowActive(window), "the offscreen window never became active"
+    window.trace_dock.setFloating(floating)
+    window.trace_dock.show()
+    QTest.qWait(1)  # allow the deferred dock title and native frame change
+    target = window.trace_dock if floating else window
     window.graph.toolbar.hide()  # the shortcuts must not depend on the toolbar being visible
     window.trace_panel.setFocus()
+    target.activateWindow()
+    assert QTest.qWaitForWindowActive(target)
     for action in (window.fit_action, window.fit_x_action, window.fit_y_action,
                    window.zoom_in_action, window.zoom_out_action):
         assert action.shortcut().toString() and action.shortcutContext() == Qt.ShortcutContext.WindowShortcut
         fired = []
         action.triggered.connect(lambda *_, fired=fired: fired.append(True))
-        QTest.keySequence(window, QKeySequence(action.shortcut()))
-        assert fired, action.text()
+        QTest.keySequence(target, QKeySequence(action.shortcut()))
+        assert fired == [True], action.text()
     window.hide()

@@ -329,7 +329,8 @@ def test_a_long_name_is_elided_to_the_lane_height(window):
     full = "Engine_speed_demand_from_the_transmission_control_unit_and_more_and_more"
     axis.configure([(full, "#ff0000")], "#ff0000", "#ff0000", None)
     assert axis.name_text == full
-    assert axis.name_shown != full and axis.name_shown.endswith("…") and full.startswith(axis.name_shown[:-1])
+    head, _mark, tail = axis.name_shown.partition("…")
+    assert axis.name_shown != full and full.startswith(head) and full.endswith(tail) and head and tail
 
 
 def test_a_value_table_lane_shows_its_texts_in_place_of_numbers(window):
@@ -752,9 +753,9 @@ def test_switching_the_layout_keeps_the_zoom_the_cursors_and_the_other_lanes(win
         assert graph.x_range() == pytest.approx((700.0, 760.0)) and graph.cursor_time[0] == 730.0
 
 
-def test_lanes_and_curves_are_capped(app):
+def test_only_lanes_on_screen_get_plots_and_a_lane_caps_its_curves(app):
     from can_toolbox.canlog.workspace import YRange
-    from can_toolbox.ui.graphics import MAX_CURVES_PER_LANE, MAX_PLOTS, GraphPanel, LanePlan
+    from can_toolbox.ui.graphics import MAX_CURVES_PER_LANE, GraphPanel, LanePlan
     from can_toolbox.ui.logview.signal_set import Entry
     from can_toolbox.ui.widgets import TextBinder
 
@@ -764,9 +765,10 @@ def test_lanes_and_curves_are_capped(app):
         ref = SignalRef(1, 0x100, "Engine", f"S{number}")
         return Entry(ref, number % 16), SignalSeries(ref, np.array([0.0, 1.0]), np.array([0.0, 1.0]))
 
-    plans = [LanePlan(object(), (member(number),), YRange()) for number in range(MAX_PLOTS + 4)]
+    plans = [LanePlan(object(), (member(number),), YRange()) for number in range(40)]
     graph.show_lanes(plans)
-    assert len(graph._plots) == MAX_PLOTS and len(graph.series) == MAX_PLOTS
+    assert graph.lane_count() == 40 and len(graph.series) == 40  # every one is there to scroll to
+    assert len(graph._plots) == graph.lane_capacity() < 20
     wide = LanePlan(object(), tuple(member(number) for number in range(MAX_CURVES_PER_LANE + 3)), YRange())
     graph.show_lanes([wide])
     assert len(graph._order[0].curves) == MAX_CURVES_PER_LANE and len(graph.series) == MAX_CURVES_PER_LANE
@@ -867,23 +869,17 @@ def _lane_graph(height, count):
     return graph
 
 
-def _twenty_lane_graph(height):
-    from can_toolbox.ui.logview.signal_set import MAX_SIGNALS
+def test_twenty_lanes_in_a_low_window_scroll_at_a_readable_height(app):
+    from can_toolbox.ui.graphics import LANE_MIN_PX
 
-    return _lane_graph(height, MAX_SIGNALS)
-
-
-def test_twenty_lanes_share_the_height_without_a_scroll_bar(app):
-    from PySide6.QtWidgets import QScrollArea
-
-    graph = _twenty_lane_graph(600)
-    assert not graph.findChildren(QScrollArea)
-    assert len(graph._order) == 20
+    graph = _lane_graph(600, 20)
+    assert graph.lane_count() == 20 and len(graph._order) == graph.lane_capacity() < 20
+    assert graph.lane_scrollbar.isVisible()
     canvas = graph.canvas.mapToScene(graph.canvas.viewport().rect()).boundingRect()
     heights = []
     for view in graph._order:
         rect = view.plot.vb.sceneBoundingRect()
-        assert rect.height() > 0
+        assert rect.height() >= LANE_MIN_PX * 0.75  # the plot area: the lane less its axes
         assert canvas.top() - 0.5 <= rect.top() and rect.bottom() <= canvas.bottom() + 0.5
         heights.append(rect.height())
     assert max(heights) - min(heights) <= 3  # the lanes share the height evenly
@@ -913,7 +909,7 @@ def test_a_few_lanes_share_the_height_evenly_and_follow_a_resize(app, count):
 def test_low_lanes_keep_their_axis_labels_apart_and_inside_the_lane(app):
     from PySide6.QtGui import QImage, QPainter
 
-    graph = _twenty_lane_graph(600)
+    graph = _lane_graph(600, 20)
     image = QImage(10, 10, QImage.Format.Format_ARGB32)
     painter = QPainter(image)
     try:
@@ -970,7 +966,9 @@ def test_a_lane_name_runs_up_its_own_strip_at_any_height(window, app, height, ta
     if height == 600:
         assert axis.name_shown == name
     else:  # the time axis shares the height: the lowest lanes have no room even for the ellipsis
-        assert axis.name_shown.endswith("\u2026") or (height < 88 and axis.name_shown == "")
+        assert "\u2026" in axis.name_shown or (height < 88 and axis.name_shown == "")
+        if len(axis.name_shown) >= 3:
+            assert axis.name_shown.startswith(name[0]) and axis.name_shown.endswith(name[-1])
     assert "Rpm" in axis.toolTip()  # the lane's tooltip keeps the whole names
     strip = axis.name_strip
     for label in axis.number_rects:

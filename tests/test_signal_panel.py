@@ -119,14 +119,14 @@ def test_values_follow_the_cursors_and_the_visible_range(panel, signals):
     panel.set_range(0.0, 3.0)
     panel.set_cursors(1.0, 2.5, False)
     index = panel.model.index_of(entry)
-    assert panel.model.data(index.siblingAtColumn(1)) == "20 rpm"  # Value
+    assert panel.model.data(index.siblingAtColumn(1)) == "20"  # Value: the unit has its own column
     assert panel.model.data(index.siblingAtColumn(2)) == "20"  # y, the bare number
     assert panel.model.data(index.siblingAtColumn(3)) == ""  # Value2: cursor 2 is off
     assert (panel.model.data(index.siblingAtColumn(4)), panel.model.data(index.siblingAtColumn(5))) == ("5", "30")
     assert panel.view.isColumnHidden(3) and panel.view.isColumnHidden(6)
 
     panel.set_cursors(1.0, 2.5, True)
-    assert panel.model.data(index.siblingAtColumn(3)) == "5 rpm"
+    assert panel.model.data(index.siblingAtColumn(3)) == "5"
     assert panel.model.data(index.siblingAtColumn(6)) == "-15"
     # Measuring narrows min/max to the span between the cursors.
     assert (panel.model.data(index.siblingAtColumn(4)), panel.model.data(index.siblingAtColumn(5))) == ("5", "20")
@@ -177,7 +177,7 @@ def test_a_signal_the_log_cannot_decode_is_greyed_out(panel, signals):
     panel.set_series_lookup(lambda _ref: None)
     index = panel.model.index_of(entry)
     assert panel.model.data(index, Qt.ItemDataRole.ToolTipRole).endswith("not in this log")
-    assert panel.model.data(index.siblingAtColumn(1)) == ""
+    assert panel.model.data(index.siblingAtColumn(1)) == "—"
 
 
 def test_plot_mode_makes_the_selection_the_visible_set(panel, signals):
@@ -341,7 +341,7 @@ def test_a_signal_without_samples_leaves_mean_and_std_empty(panel, signals):
     entry = signals.add(RPM)
     panel.set_series_lookup(lambda ref: None)
     index = panel.model.index_of(entry)
-    assert panel.model.data(index.siblingAtColumn(7)) == panel.model.data(index.siblingAtColumn(8)) == ""
+    assert panel.model.data(index.siblingAtColumn(7)) == panel.model.data(index.siblingAtColumn(8)) == "—"
 
 
 def test_a_header_layout_of_an_older_column_set_is_dropped(app, signals, tmp_path):
@@ -722,6 +722,8 @@ def themed(app):
 def test_min_and_max_give_way_before_the_name_and_no_number_is_cut(app, themed, panel, signals, width):
     ref = SignalRef(1, 0x100, "Engine", "BrakePressure")
     signals.add(ref)
+    for column in (4, 5):
+        panel.view.setColumnHidden(column, False)
     panel.resize(width, 300)
     panel.show()
     series = {ref: _series(ref, [0.0, 1.0], [876.75, 3427.25], "rpm")}
@@ -742,13 +744,15 @@ def test_a_column_that_gave_way_comes_back_and_the_saved_choice_is_untouched(app
     signals.add(ref)
     series = {ref: _series(ref, [0.0, 1.0], [876.75, 3427.25], "rpm")}
     first = SignalPanel(signals, TextBinder("en"), settings)
+    for column in (4, 5):
+        first.view.setColumnHidden(column, False)
     first.resize(260, 300)
     first.show()
     first.set_view_state(series.get, None, (0.0, 1.0), False, (0.0, 1.0))
     app.processEvents()
     assert first.view.isColumnHidden(4) and first.view.isColumnHidden(5)
     first.select_entries([signals.entry_for(ref)])
-    assert len(first.selected_rows()[0]) == 4  # copying still gives Signal, Value, Min and Max
+    assert len(first.selected_rows()[0]) == 5  # copying still gives Signal, Value, Min, Max and Unit
     first.view.header().moveSection(4, 5)  # any change of layout saves it, squeezed columns and all
     second = SignalPanel(signals, TextBinder("en"), settings)
     second.resize(700, 300)
@@ -770,7 +774,7 @@ def test_a_squeezed_column_stays_hidden_until_the_panel_grows(app, themed, signa
     signals.add(ref)
     series = {ref: _series(ref, [0.0, 1.0], [1.0, 2.0])}  # numbers narrower than any header
     panel = SignalPanel(signals, TextBinder("en"), QSettings(str(tmp_path / "s.ini"), QSettings.Format.IniFormat))
-    for column in (7, 8):
+    for column in (4, 5, 7, 8):
         panel.view.setColumnHidden(column, False)
     panel.show()
     panel.set_view_state(series.get, None, (0.0, 1.0), False, (0.0, 1.0))
@@ -789,6 +793,8 @@ def test_a_squeezed_column_stays_hidden_until_the_panel_grows(app, themed, signa
 def test_saving_the_header_does_not_refit_in_the_middle(app, themed, panel, signals, monkeypatch):
     ref = SignalRef(1, 0x100, "Engine", "BrakePressure")
     signals.add(ref)
+    for column in (4, 5):
+        panel.view.setColumnHidden(column, False)
     panel.resize(260, 300)
     panel.show()
     series = {ref: _series(ref, [0.0, 1.0], [876.75, 3427.25], "rpm")}

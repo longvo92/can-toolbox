@@ -1,9 +1,9 @@
 # User Guide
 
-CAN Toolbox opens on the **Log Viewer**: the **Trace** of your log on the left, **Graphics** with its signal
-list on the right.
+CAN Toolbox opens on the **Log Viewer**: **Graphics** with its signal list in the main window, and the **Trace** of
+your log in a window of its own.
 
-![The main window: Trace, signal list and graph](images/en/main_window.png)
+![The signal list and graph, with the Trace docked on the left](images/en/main_window.png)
 
 | Where | What |
 |---|---|
@@ -39,15 +39,20 @@ recent log or a signal. The list opens right under the field. Enter runs, opens 
 
 ## Panels
 
-The main window shows only the Trace and Graphics. **View** opens the others, each as a window of its own:
+The main window shows Graphics, and the Trace floats beside it. **View** opens the other panels, each as a window of
+its own:
 
 - **Logs**, **DBC Files**, **Markers**, **Statistics**, **Log Info** and **Signal Browser**.
+- To keep Graphics on one monitor and Trace on another, drag the floating Trace by its Windows title bar to the
+  second monitor. Use the maximize button to fill that screen.
 - The two-window button at the top right of a docked panel floats it in a window of its own, and **Dock** in that
   window puts it back; **Ctrl+Shift+D** does both for the panel you are working in. Where panels share one place
   as tabs, the button floats the one on screen.
 - You can also drag a panel's title into the main window to dock it on the left or right, or out of it to float it,
-  or double-click the title. The **Trace** is docked at the start; after closing it, bring it back with
+  or double-click the title. Where you leave the **Trace** is remembered; after closing it, bring it back with
   **View → Trace**.
+- **View → Layout → Graphics Focus** (Ctrl+Shift+F, or its button above the graph) hides the signal list of every tab
+  so the plots take its room; the same again, or **Layout → Normal**, brings it back at its width.
 - A narrow window folds away the docked panels (not the Trace) and brings them back when widened.
 - **View → Reset Panel Layout** puts the panels and the signal list back as in a new window. Logs, DBC files, tabs,
   signals and markers stay.
@@ -177,9 +182,9 @@ In the Signal Browser a dot marks a signal the active Graphics tab draws, and a 
 not drawn: tick it in the signal list beside the graph.
 
 Ctrl+C (or right-click → **Copy Name**) copies the names of the selected rows; **Copy** copies the rows.
-Each signal gets its own plot on a shared time axis and holds its value until the next frame. A Graphics tab
-draws up to 20 signals; the
-list takes more, unticked, and you choose which 20 are ticked.
+Each signal gets its own lane on a shared time axis and holds its value until the next frame. When the lanes do not
+all fit, scroll them with the bar at the right of the graph or **Shift+wheel**; selecting a signal in the list brings
+its lane into view. While measuring live, a tab draws at most 20 signals.
 
 A plotted signal belongs to its message, not to a channel: open a log where that bus was logged on another
 channel and the signal is drawn from there. When the message is on several channels the lowest one is drawn and
@@ -188,15 +193,19 @@ the status bar says so; assign the DBC to the channel you want.
 ### The signal list
 
 The list beside the graph appears with the first signal (to open it empty, drag the left edge of the graph). It
-holds what is plotted: the signal in the colour of its curve, its **Value** at the
-cursor (the value-table text where there is one), **Value2** at the second cursor, and **Min**, **Max** and
-**Delta** over the span between the cursors, otherwise over the time on screen. Untick a row to keep a signal
-without drawing it. A signal the log does not carry is greyed out. In a narrow list **Min** and **Max** make way for
-the name. Right-click the header to show columns such as **y** (the plain number).
+holds what is plotted: the colour of each curve, the value at cursor 1 (**C1**, the value-table text where there is
+one) and at cursor 2 (**C2**), their difference (**Δ**) and the **Unit**. **—** means there is no value, for example
+before the first sample. Untick a row to keep a signal without drawing it. A signal the log does not carry is greyed
+out. Right-click the header for more columns: **Min**, **Max**, **Mean** and **Std** (between the cursors, otherwise
+over the time on screen) and **y** (the plain number).
+
+The search box above the list shows the signals whose name, or group name, contains what you type; Esc clears it.
+Each tab has its own search.
 
 Right-click the list for **Copy Name**, **Copy**, **Add Signals…**, **New Group**, **Rename**, **Delete**,
-**Move to Group**, **Expand/Collapse All** and **Ctrl+click plot mode** (the selected rows are exactly what the
-graph draws). Drag rows to reorder them or move them between groups.
+**Move to Group**, **Copy to Tab**, **Move to Tab**, **Show Matching** / **Hide Matching** (while searching),
+**Expand/Collapse All** and **Ctrl+click plot mode** (the selected rows are exactly what the graph draws). Drag rows
+to reorder them or move them between groups, or onto another tab to copy or move them there.
 
 **View → Undo Remove** (Ctrl+Z) puts removed signals, groups and markers back where they were, newest first, up to
 20 removals. A new or opened workspace has nothing to undo, and closing a tab forgets its removals. In a text field
@@ -213,7 +222,9 @@ Ctrl+Z undoes your typing.
   sets every lane back to Auto.
 - **Line Width** in **Settings → Settings…** (**Graph**) sets the curve thickness for every tab (1 to 4 px).
 - The **+** after the last Graphics tab (Ctrl+T) adds a tab with its own signals, groups and layout. Double-click a
-  tab to rename it; **×** or a middle click closes it. Cursors, markers and the time range are shared by all tabs.
+  tab to rename it; right-click → **Duplicate** copies it; **×** or a middle click closes it.
+- All tabs show the same time range and cursors. Untick **View → Sync Time and Cursors Between Tabs** to let each tab
+  keep its own; markers stay shared.
 - **Bus load** of a channel plots as a signal too: **Statistics → Channels →** right-click → **Plot Bus Load**
   (needs the channel's bitrate, see *Bitrates*).
 
@@ -229,6 +240,7 @@ Ctrl+Z undoes your typing.
 | **2 Cursors** (Ctrl+,) | Show t1, t2 and Δt |
 | **◀ / ▶** | Move t1 to the previous or next value change of the selected signal |
 | **Show samples** | Mark every sample with a dot, when the zoom leaves room |
+| **Graphics Focus** | Hide or show the signal list |
 | **Remove Plot** | Drop the selected plot; right-click a plot → **Clear Graph** drops all |
 | **Image ▾** | Save the plots as a PNG or copy them to the clipboard |
 
@@ -353,6 +365,7 @@ selected frames.
    formats decode the cut, so they need a DBC file assigned in the viewer.
 4. **Output:** a folder and one file name. Each format adds its own extension; two or more of MAT frames, MAT
    signals and Simulink Dataset add `_frames`, `_signals` or `_dataset`. Export asks before it replaces a file.
+   The line above the buttons says what will be written: the range, how many frames, from which channels and as what.
 5. **Open folder** in the status bar shows the files afterwards. **Cancel**, or an error, keeps only the files that
    are complete; the status bar and Log Info name them. Some steps, such as saving a MAT file, end before the export
    stops.
@@ -472,6 +485,8 @@ visible. **Summary** lists the pairs, how many routed messages were hidden and e
 | Ctrl+G | Go to Time |
 | Ctrl+F / F3 / Shift+F3 | Search the trace / next match / previous match |
 | Ctrl+T | New Graphics |
+| Ctrl+Shift+F | Graphics Focus |
+| Shift+wheel | Scroll the lanes |
 | Ctrl+Z | Undo Remove (signals, groups, markers) |
 | Ctrl+0, Ctrl+Shift+X, Ctrl+Shift+Y | Fit, Fit X, Fit Y |
 | Ctrl++ / Ctrl+- | Zoom in / out |
