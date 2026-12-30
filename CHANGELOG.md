@@ -11,6 +11,8 @@ for the procedure.
 
 ## [Unreleased]
 
+## [2.17.0] - 2026-12-30
+
 ### Added
 
 - An open log draws every ticked signal: lanes keep a readable height and scroll (scroll bar or **Shift**+wheel).
