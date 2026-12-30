@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import dataclasses
 import math
-from functools import partial
 from pathlib import Path
 
 from PySide6.QtCore import QSettings, Qt
@@ -37,9 +36,19 @@ COUNT_INLINE_FRAMES = 100_000
 _COUNTING: set[Task] = set()
 
 
-def _release_count(task: Task) -> None:
-    task.wait()
-    _COUNTING.discard(task)
+class _ChannelCount(Task):
+    def release(self) -> None:
+        # A bound slot avoids capturing this task (and its log arrays) in its own signal.
+        self.wait()
+        _COUNTING.discard(self)
+
+
+def finish_channel_counts() -> None:
+    """Join any remaining counts once the GUI event loop has stopped."""
+    for task in tuple(_COUNTING):
+        task.cancelled.set()
+        task.wait()
+        _COUNTING.discard(task)
 
 
 # The kinds "Export example…" offers: the save-dialog filter and the suffix it stands for.
@@ -376,11 +385,11 @@ class ExportDialog(QDialog):
         from can_toolbox.canlog import export
 
         channel = self._view.frames.channel
-        task = Task(lambda _task: export.channel_counts(channel, rows))
+        task = _ChannelCount(lambda _task: export.channel_counts(channel, rows))
         # Bound methods: Qt drops them with this window, should it go before the count is in.
         task.succeeded.connect(self._channels_counted)
         task.failed.connect(self._channels_counted)  # the error text in place of the counts
-        task.finished.connect(partial(_release_count, task))
+        task.finished.connect(task.release, Qt.ConnectionType.QueuedConnection)
         self._counter, self._counter_cut = task, cut
         _COUNTING.add(task)
         task.start()
@@ -396,7 +405,6 @@ class ExportDialog(QDialog):
         self._closed = True
         if self._counter is not None:
             self._counter.cancelled.set()
-            self._counter.wait()
             self._counter = None
         super().done(result)
 

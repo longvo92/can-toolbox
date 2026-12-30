@@ -4,10 +4,12 @@ the Export summary of a large log and the search left over by another workspace.
 
 from __future__ import annotations
 
+import gc
 import json
 import sys
 import threading
 import time
+import weakref
 
 import numpy as np
 import pytest
@@ -246,17 +248,28 @@ def test_the_export_window_closes_while_it_is_still_counting(window, tmp_path, m
     monkeypatch.setattr(export_dialog, "COUNT_INLINE_FRAMES", 0)
     count = export.channel_counts
 
+    gate = threading.Event()
+    workers = []
+
     def slow(channel, rows):
-        time.sleep(0.2)
+        assert gate.wait(5)
         return count(channel, rows)
 
     monkeypatch.setattr(export, "channel_counts", slow)
-    for close in (lambda dialog: dialog.done(0), lambda _dialog: None):  # closed, or just thrown away
-        dialog = _export_dialog(window, tmp_path)
-        close(dialog)
-        dialog.deleteLater()
-        QApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+    try:
+        for close in (lambda dialog: dialog.done(0), lambda _dialog: None):  # closed, or just thrown away
+            dialog = _export_dialog(window, tmp_path)
+            workers.append(weakref.ref(dialog._counter))
+            close(dialog)
+            assert workers[-1]().isRunning()
+            dialog.deleteLater()
+            QApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+            del dialog
+    finally:
+        gate.set()
     wait_until(lambda: not export_dialog._COUNTING)
+    gc.collect()
+    assert all(worker() is None for worker in workers)
     assert not slot_errors
 
 
