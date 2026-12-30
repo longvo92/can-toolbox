@@ -1195,6 +1195,9 @@ class LogViewerWindow(QMainWindow):
         self.find_action.triggered.connect(self._focus_search)
         # The menus' keys (Ctrl+F, F3, Ctrl+O, ...) work in a floating panel as they do here.
         shortcuts = self._menu_shortcut_actions()
+        # Fit and Zoom live only on the toolbar. A floating Trace is a separate
+        # window, so it needs the same shortcut owners as the main window.
+        shortcuts.extend(action for action in self.graph_actions if action not in shortcuts)
         for dock in self.findChildren(QDockWidget):
             dock.addActions(shortcuts)
         self.find_next_action.triggered.connect(lambda: self._find(True))
