@@ -125,6 +125,7 @@ def test_the_mark_follows_the_active_graphics_tab(window, browser):  # noqa: F81
 def test_past_the_drawn_limit_a_signal_is_marked_as_listed_but_not_drawn(window, browser):  # noqa: F811
     from can_toolbox.ui.logview.signal_set import MAX_SIGNALS
 
+    window.signals.set_limit(MAX_SIGNALS)  # as while a measurement runs
     with window.signals.batch():
         for number in range(MAX_SIGNALS):
             window.signals.add(SignalRef(1, 0x700 + number, "Other", f"S{number}"))

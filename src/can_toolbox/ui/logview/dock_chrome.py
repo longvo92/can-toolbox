@@ -116,6 +116,20 @@ class PanelChrome(QObject):
         if floating:
             if dock.titleBarWidget() is not None:
                 dock.setTitleBarWidget(None)  # the system frame
+            # On Windows, removing a custom dock title after detaching can leave
+            # the native frame in client-only mode. Request the final window
+            # flags after the drag ends, before restoring keyboard focus.
+            flags = dock.windowFlags() | Qt.WindowType.WindowMaximizeButtonHint
+            if dock.objectName() == "traceDock":
+                # Explicit controls keep Maximize enabled despite QDockWidget's finite layout limit.
+                flags = (Qt.WindowType.Window | Qt.WindowType.CustomizeWindowHint | Qt.WindowType.WindowTitleHint
+                         | Qt.WindowType.WindowSystemMenuHint | Qt.WindowType.WindowMinMaxButtonsHint
+                         | Qt.WindowType.WindowCloseButtonHint)
+            if dock.windowFlags() != flags:
+                visible = dock.isVisible()
+                dock.setWindowFlags(flags)
+                if visible:
+                    dock.show()
                 self._keep_title_on_screen()
         else:
             self.title.setVisible(not tabbed)  # a tab already names the panel, and closes with the View menu

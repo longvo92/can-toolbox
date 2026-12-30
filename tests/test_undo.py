@@ -120,6 +120,7 @@ def test_restore_renames_a_group_whose_name_was_taken_since():
 
 def test_restore_keeps_the_cap_on_drawn_signals():
     signals = SignalSet()
+    signals.limit = MAX_SIGNALS  # as while a measurement runs
     refs = [SignalRef(1, 0x100, "Engine", f"S{index}") for index in range(MAX_SIGNALS + 1)]
     for ref in refs[:MAX_SIGNALS]:
         signals.add(ref)
@@ -271,7 +272,7 @@ def test_reset_panel_layout_moves_panels_only(window, log_files):
 
     window.reset_layout_action.trigger()
 
-    assert window.trace_dock.isVisible() and not window.trace_dock.isFloating()
+    assert window.trace_dock.isVisible() and window.trace_dock.isFloating()  # as a new window has it
     assert window.dockWidgetArea(window.trace_dock) == Qt.DockWidgetArea.LeftDockWidgetArea
     for dock in window.panel_docks:
         assert dock.isHidden() and dock.isFloating(), dock.objectName()

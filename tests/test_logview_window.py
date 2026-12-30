@@ -283,7 +283,7 @@ def test_graph_plots_signals_and_syncs_cursor_with_trace(window, log_files):
     panel = window.signal_panel
     window.graph._cursors[0][0].setValue(0.01)
     assert _cell(window, 0, 0) == "0.010"
-    assert _value(panel, 0, 1) == "2000 rpm"
+    assert _value(panel, 0, 1) == "2000"
     assert _value(panel, 1, 1) == "Drive"
     assert _value(panel, 1, 2) == "1"  # y carries the number behind the named value
 
@@ -580,8 +580,8 @@ def test_default_screen_is_graphics_and_trace(window):
     assert window.graph_splitter.widget(1) is window.graph
     assert not window.browser_dock.isVisible()
     assert window.trace_dock.isVisible() and not window.graph.toolbar.isHidden()
-    # The trace is a dock of the main window, with its filter bar
-    assert not window.trace_dock.isFloating() and window.trace_dock.isAncestorOf(window.trace_panel)
+    # The trace is a panel of its own at first, with its filter bar
+    assert window.trace_dock.isFloating() and window.trace_dock.isAncestorOf(window.trace_panel)
     assert window.filters.isAncestorOf(window.filters.search_input)
     assert window.trace_panel.isAncestorOf(window.filters)
     assert window.trace_dock.isAncestorOf(window.trace)
@@ -815,7 +815,7 @@ def test_graph_toolbar_holds_the_window_actions_and_its_own(window, log_files):
     names = [action.property("iconName") for action in graph.toolbar.actions() if action.property("iconName")]
     # Fit, Fit X and Fit Y are pressed often: three buttons, no drop-down.
     assert names == ["fit", "fit-x", "fit-y", "zoom-in", "zoom-out", "cursor-1", "cursor-2", "prev-change",
-                     "next-change", "samples", "remove-plot"]
+                     "next-change", "samples", "focus", "remove-plot"]
     assert not hasattr(graph, "fit_button")
     assert graph.toolbar.actions()[:3] == [window.fit_action, window.fit_x_action, window.fit_y_action]
     assert [action.text() for action in graph.image_button.menu().actions()] == ["Save Image…", "Copy Image"]
@@ -2192,7 +2192,8 @@ def _titles(menu):
 
 def test_the_view_menu_holds_commands_and_the_options_are_in_settings(window):
     assert _titles(window.view_menu) == [
-        "Trace", "Logs", "Markers", "DBC Files", "Statistics", "Log Info", "Signal Browser", "Reset Panel Layout",
+        "Trace", "Logs", "Markers", "DBC Files", "Statistics", "Log Info", "Signal Browser", "Layout",
+        "Sync Time and Cursors Between Tabs", "Reset Panel Layout",
         "Expand All", "Collapse All", "Cursor", "2 Cursors", "Graphics", "Find", "Marker Actions", "Undo Remove",
     ]
     assert _titles(window.graphics_menu) == ["Fit X", "Fit Y", "Default All Y"]
@@ -2459,12 +2460,11 @@ def test_a_signal_stored_on_two_channels_is_restored_once_and_follows(window, lo
     assert "was stored for several channels" in window.info.toPlainText()
 
 
-def test_a_workspace_page_with_more_than_twenty_signals_ticks_the_first_twenty(window, log_files):
+def test_a_workspace_page_with_more_than_twenty_signals_keeps_them_all_ticked(window, log_files):
     from dataclasses import replace
 
     from can_toolbox.canlog.refs import SignalRef
     from can_toolbox.canlog.workspace import GraphicsPage, PlottedSignal, SignalGroup
-    from can_toolbox.ui.logview.signal_set import MAX_SIGNALS
 
     _load(window, log_files[0])
     loose = tuple(PlottedSignal(SignalRef(1, 0x100, "Engine", f"S{number}")) for number in range(3))
@@ -2478,8 +2478,7 @@ def test_a_workspace_page_with_more_than_twenty_signals_ticks_the_first_twenty(w
     assert len(rebuilds) <= 2, "one rebuild for the page (and one for plot mode), not one per signal"
     names = [entry.ref.signal for entry in window.signals.entries()]
     assert names == [f"G{number}" for number in range(22)] + ["Late", "S0", "S1", "S2"]  # all of them listed
-    assert [entry.ref.signal for entry in window.signals.visible_entries()] == names[:MAX_SIGNALS]
-    assert [entry.visible for entry in window.signals.entries()] == [True] * MAX_SIGNALS + [False] * 6
+    assert [entry.ref.signal for entry in window.signals.visible_entries()] == names  # no cap on an open log
     assert [group.name for group in window.signals.groups] == ["First", "Late"]
     assert "was stored for several channels" not in window.info.toPlainText()
 
@@ -2527,6 +2526,7 @@ def test_signals_past_twenty_are_listed_unticked_and_the_window_says_so(window, 
     from can_toolbox.ui.logview.signal_set import MAX_SIGNALS
 
     _load(window, log_files[0])
+    window.signals.set_limit(MAX_SIGNALS)  # as while a measurement runs
     for number in range(MAX_SIGNALS):
         window.signals.add(SignalRef(1, 0x100, "Engine", f"S{number}"))
     window._set_status("Ready")

@@ -31,7 +31,7 @@ def window(tmp_path):
 
 
 def test_signal_list_takes_a_share_of_the_graphics_tab_not_most_of_it(window):
-    # The Trace is docked beside Graphics, so the tab is narrower than the window: the list keeps its own width.
+    # The list has room for its cursor values and unit, and the plots keep most of the tab.
     window.signals.new_group("Speed")  # an empty list takes no width at all
     QApplication.processEvents()
     sizes = window.pages.current.splitter.sizes()

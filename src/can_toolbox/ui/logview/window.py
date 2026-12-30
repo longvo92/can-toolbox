@@ -9,8 +9,8 @@ import os
 from functools import partial
 from pathlib import Path
 
-from PySide6.QtCore import QSettings, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QAction, QActionGroup, QKeySequence
+from PySide6.QtCore import QRect, QSettings, QSize, Qt, QTimer, Signal
+from PySide6.QtGui import QAction, QActionGroup, QKeySequence, QRegion
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
@@ -96,10 +96,11 @@ from can_toolbox.ui.widgets import TextBinder, add_menu_heading, with_shortcut
 
 _LOADING_DBC = "Loading the DBC files…"
 DETAIL_VISIBLE_KEY = "logview/trace/detail_visible"
-# 7: every panel is a dock; the Trace sits in the left column of the main window and the others start floating
-# and hidden, so an older saved layout (Trace as a window of its own, tab groups on the right) is not restored.
+# 7: every panel is a dock, so an older saved layout (Trace as a window of its own, tab groups on the right) is
+# not restored. Where a version 7 layout has the Trace, docked or floating, it stays.
 STATE_VERSION = 7
-# The share of the main window the docked Trace takes at first: on a 1366 px screen it shows the raw bytes.
+FOCUS_KEY = "graph/focus"
+# The share of the main window the Trace takes when it is first docked: on a 1366 px screen it shows the raw bytes.
 # A narrower window gives it TRACE_LEAST (its columns up to eight bytes) where that is at most half.
 TRACE_SHARE = 0.48
 TRACE_LEAST = 640
@@ -123,6 +124,23 @@ RECENT_LOGS = 8
 WARM_UP_ENV = "CAN_TOOLBOX_WARM_UP"
 # "0" opens a workspace without asking about the files it cannot find (tests set it; the question stays testable).
 MISSING_PROMPT_ENV = "CAN_TOOLBOX_MISSING_PROMPT"
+
+
+def fit_on_screens(frame: QRect, screens: list[QRect]) -> QRect:
+    """``frame`` unchanged while the screens cover all of it (also across two), else shrunk and moved into the
+    screen holding most of it."""
+    if not screens:
+        return frame
+    covered = QRegion()
+    for screen in screens:
+        covered += screen
+    if QRegion(frame).subtracted(covered).isEmpty():
+        return frame
+    best = max(screens, key=lambda screen: screen.intersected(frame).width() * screen.intersected(frame).height())
+    width, height = min(frame.width(), best.width()), min(frame.height(), best.height())
+    x = min(max(frame.x(), best.x()), best.x() + best.width() - width)
+    y = min(max(frame.y(), best.y()), best.y() + best.height() - height)
+    return QRect(x, y, width, height)
 
 
 def initial_size(available: QSize) -> QSize:
@@ -348,6 +366,12 @@ class LogViewerWindow(QMainWindow):
         self.default_all_y_action = self._action("Default All Y")
         self.clear_filters_action = self._action("Clear Trace Filters")
         self.reset_layout_action = self._action("Reset Panel Layout")
+        # Two layouts of the Graphics tabs: Normal shows the signal list, Graphics Focus gives the plots its room.
+        self.normal_layout_action = self._action("Normal", checkable=True)
+        self.focus_action = self._action("Graphics Focus", "Ctrl+Shift+F", icon="focus", checkable=True)
+        # Not an action group: Focus is a toggle (its button and shortcut also leave it).
+        focused = self._settings.value(FOCUS_KEY, False, type=bool)
+        (self.focus_action if focused else self.normal_layout_action).setChecked(True)
         # A text field takes Ctrl+Z before this does, so typing is undone there and nothing comes back here.
         self.undo_action = self._action("Undo Remove", "Ctrl+Z")
         self.statistics_action = self._action("Statistics", icon="statistics")
@@ -355,6 +379,10 @@ class LogViewerWindow(QMainWindow):
         self.signal_search_action = self._action("Signal search…", icon="search")
         self.new_graphics_action = self._action("New Graphics", "Ctrl+T", icon="graph-add")
         self.detail_action = self._action("Detail View", icon="detail", checkable=True)
+        self.duplicate_graphics_action = self._action("Duplicate Graphics Tab")
+        # On: every Graphics tab shows the same time range and cursors. Saved with the workspace.
+        self.sync_tabs_action = self._action("Sync Time and Cursors Between Tabs", checkable=True)
+        self.sync_tabs_action.setChecked(True)
         self.palette_action = self._action("Command Palette…", "Ctrl+K")
         self.expand_all_action = self._action("Expand All")
         self.collapse_all_action = self._action("Collapse All")
@@ -430,7 +458,10 @@ class LogViewerWindow(QMainWindow):
         from can_toolbox.ui.settings_dialog import cursor_width, line_width, show_samples
 
         signals = SignalSet(self)
-        graph = GraphPanel(self._binder, actions=self.graph_actions, step_actions={"open_log": self.open_action})
+        if self.is_online():
+            signals.limit = MAX_SIGNALS
+        graph = GraphPanel(self._binder, actions=(*self.graph_actions, self.focus_action),
+                           step_actions={"open_log": self.open_action})
         graph.set_line_width(line_width(self._settings))
         graph.set_time_digits(self.model.time_digits)
         graph.set_cursor_width(cursor_width(self._settings))
@@ -445,8 +476,9 @@ class LogViewerWindow(QMainWindow):
         splitter.setStretchFactor(0, 1)
         splitter.setStretchFactor(1, 4)
         splitter.setSizes(list(SPLIT_SIZES))
-        SignalListSpace(splitter, signals)
-        page = GraphPage(signals, panel, graph, splitter)
+        space = SignalListSpace(splitter, signals, self._settings)
+        page = GraphPage(signals, panel, graph, splitter, space=space)
+        space.set_focus(self.focus_action.isChecked())
         self._wire_page(page)
         return page
 
@@ -461,6 +493,9 @@ class LogViewerWindow(QMainWindow):
         page.signals.capped.connect(partial(self._signals_capped, page))
         page.signals.deleted.connect(lambda removal: self.undo_control.signals_removed(page, removal))
         page.panel.add_requested.connect(self._open_signal_browser)
+        page.panel.tab_targets = lambda: [(self.pages.title(other), other) for other in self.pages.pages
+                                          if other is not page]
+        page.panel.transfer_requested.connect(partial(self._transfer_signals, page))
         graph.next_step_requested.connect(self._next_step)
         page.panel.focus_changed.connect(graph.set_focus_ref)
         graph.remove_requested.connect(self._remove_selected_signals)
@@ -491,15 +526,22 @@ class LogViewerWindow(QMainWindow):
             page.graph.set_show_samples(shown)
 
     def _page_shown(self, previous, page: GraphPage) -> None:
-        """Another Graphics tab came to the front: it takes over the time range, the cursors and the markers."""
+        """Another Graphics tab came to the front. It takes over the time range and the cursors, unless the tabs are
+        not synchronized and it has its own already; the markers are the same on every tab."""
         from can_toolbox.ui.settings_dialog import fit_limit_s
 
         graph = page.graph
         graph.set_time_bounds(self.duration(), fit_limit_s(self._settings))
         if previous is not None:
             old = previous.graph
-            graph.set_x_range(*old.x_range())
-            graph.restore_cursor_state(*old.cursor_time, old.cursor_mode())  # nothing centred: t1 stays put
+            # A measurement runs along the newest data: every tab follows it.
+            synced = self.sync_tabs_action.isChecked() or self.is_online()
+            if synced or not page.placed_range:
+                graph.set_x_range(*old.x_range())
+            if synced or not page.placed_cursors:
+                graph.restore_cursor_state(*old.cursor_time, old.cursor_mode())  # nothing centred: t1 stays put
+            for shown in (previous, page):
+                shown.placed_range = shown.placed_cursors = True
             self._cursor_moved(graph.cursor_time[0])
             self._tick_cursor_actions(graph.cursor_mode())
         control = getattr(self, "marker_control", None)
@@ -531,7 +573,7 @@ class LogViewerWindow(QMainWindow):
         return dock
 
     def _build_docks(self) -> None:
-        """Every panel is a dock: the Trace sits in the left column, the others float, hidden, until opened.
+        """Every panel is a dock and floats at first: the Trace shown, the others hidden until opened.
 
         The docks only dock left or right, so nothing takes the height the graph's lanes share.
         """
@@ -544,6 +586,11 @@ class LogViewerWindow(QMainWindow):
         left, right = Qt.DockWidgetArea.LeftDockWidgetArea, Qt.DockWidgetArea.RightDockWidgetArea
         self.trace_dock = self._dock("Trace", self.trace_panel, left, "traceDock")
         self.trace_action = self.trace_dock.toggleViewAction()
+        # A window of its own at first, so Graphics has the main window; a saved layout puts it where it was left.
+        self._trace_sized = False  # whether the docked Trace has been given its share of the width
+        self.trace_dock.setFloating(True)
+        self.trace_dock.resize(*PANEL_SIZES["traceDock"])
+        self.trace_dock.visibilityChanged.connect(partial(self._panel_visibility, self.trace_dock))
         self.logs_dock = self._dock("Logs", self.logs_panel, left, "logsDock")
         self.dbc_dock = self._dock("DBC Files", self.dbc_panel, left, "dbcDock")
         self.markers_dock = self._dock("Markers", self.markers_panel, right, "markersDock")
@@ -578,11 +625,18 @@ class LogViewerWindow(QMainWindow):
 
     def _panel_visibility(self, dock: QDockWidget, shown: bool) -> None:
         """A floating panel opens in the middle of the main window the first time, not wherever Qt dropped it."""
-        if shown and dock.isFloating() and not dock.property("placed"):
+        if not (shown and dock.isFloating() and self._laid_out):
+            return  # before the window shows, showEvent places them
+        if not dock.property("placed"):
             self._place_panel(dock)
+        else:
+            self._keep_on_screen(dock)
 
     def _floated(self, dock: QDockWidget, floating: bool) -> None:
         """A panel floated with its button or a double click, not dragged, opens in the middle of the window."""
+        if dock is self.trace_dock and not floating and not self._trace_sized and self._laid_out:
+            self._trace_sized = True  # docked for the first time: later the width the user left is Qt's to keep
+            QTimer.singleShot(0, self._apply_default_dock_sizes)
         if floating and not dock.property("placed") and QApplication.mouseButtons() == Qt.MouseButton.NoButton:
             # Later: Qt is still moving the dock. A restored layout floats docks too and marks them placed after.
             QTimer.singleShot(0, lambda: dock.property("placed") or self._place_panel(dock))
@@ -596,13 +650,22 @@ class LogViewerWindow(QMainWindow):
         screen = (self.screen() or QApplication.primaryScreen()).availableGeometry()
         # In the middle of the main window; each panel already open there pushes the next one a little down and right.
         others = sum(1 for other in self.findChildren(QDockWidget)
-                     if other is not dock and other.isFloating() and other.isVisible())
+                     if other is not dock and other is not self.trace_dock
+                     and other.isFloating() and other.isVisible())
         step = 24 * min(others, 5)
         left = frame.left() + (frame.width() - width) // 2 + step
         top = frame.top() + (frame.height() - height) // 2 + step
+        if dock is self.trace_dock:
+            # Along the bottom of the window: the next step of the empty graph stays in view above it.
+            width = max(width, int(frame.width() * 0.62))
+            height = max(260, int(frame.height() * 0.36))
+            dock.resize(width, height)
+            width, height = dock.width(), dock.height()
+            left, top = frame.left() + (frame.width() - width) // 2, frame.bottom() - height - 8
         x = min(max(left, screen.left()), max(screen.right() - width, screen.left()))
         y = min(max(top, screen.top()), max(screen.bottom() - height, screen.top()))
         dock.move(x, y)
+        self._keep_on_screen(dock)
 
     def _queue_dock_titles(self) -> None:
         # Never inside the signal: Qt is still moving the dock, and changing its title bar re-enters that code.
@@ -627,6 +690,25 @@ class LogViewerWindow(QMainWindow):
         if TRACE_LEAST <= self.width() // 2:
             width = max(width, TRACE_LEAST)
         self.resizeDocks([self.trace_dock], [width], Qt.Orientation.Horizontal)
+
+    def set_graphics_focus(self, focused: bool) -> None:
+        """Hide the signal list of every Graphics tab, or give it back its width; the Trace stays where it is."""
+        self.focus_action.setChecked(focused)
+        self.normal_layout_action.setChecked(not focused)
+        self._settings.setValue(FOCUS_KEY, focused)
+        for page in self.pages.pages:
+            page.space.set_focus(focused)
+
+    def _keep_on_screen(self, dock: QDockWidget) -> None:
+        """A floating panel that reaches past the screens (a monitor gone, a smaller one) comes back inside."""
+        if not dock.isFloating():
+            return
+        frame = dock.frameGeometry()
+        fitted = fit_on_screens(frame, [screen.availableGeometry() for screen in QApplication.screens()])
+        if fitted != frame:
+            margin = frame.size() - dock.size()  # the system frame, which resize() leaves out
+            dock.resize(fitted.width() - margin.width(), fitted.height() - margin.height())
+            dock.move(fitted.topLeft())
 
     def _dock_chosen(self, name: str, _shown: bool = False) -> None:
         """The user showed or hid a side dock: it is theirs now, widening must not undo that."""
@@ -962,6 +1044,12 @@ class LogViewerWindow(QMainWindow):
             self.view_menu.addAction(action)
         # No icon: a menu draws it in place of the tick the other panels show.
         self.signal_browser_action = self.browser_dock.toggleViewAction()
+        self.layout_menu = self.view_menu.addMenu("")
+        self._binder.bind(self.layout_menu.setTitle, "Layout")
+        self.layout_menu.addAction(self.normal_layout_action)
+        self.layout_menu.addAction(self.focus_action)
+        self.view_menu.addAction(self.sync_tabs_action)
+        self.pages.menu_actions = [self.sync_tabs_action]
         self.view_menu.addAction(self.reset_layout_action)
         self.view_menu.addSeparator()
         for action in (self.expand_all_action, self.collapse_all_action):
@@ -1165,6 +1253,9 @@ class LogViewerWindow(QMainWindow):
         self.pages.current_changed.connect(self._page_shown)
         self.new_graphics_action.triggered.connect(lambda: self.pages.add())
         self.pages.add_button.setDefaultAction(self.new_graphics_action)
+        self.duplicate_graphics_action.triggered.connect(lambda: self._duplicate_page(self.pages.current))
+        self.pages.duplicate_requested.connect(self._duplicate_page)
+        self.pages.dropped.connect(self._dropped_on_tab)
         self.fit_action.triggered.connect(lambda: self.graph.fit())
         self.fit_x_action.triggered.connect(lambda: self.graph.fit_x())
         self.fit_y_action.triggered.connect(lambda: self.graph.fit_y())
@@ -1177,6 +1268,8 @@ class LogViewerWindow(QMainWindow):
         self.go_to_time_action.triggered.connect(self._choose_go_to_time)
         self.clear_filters_action.triggered.connect(lambda: self.filters.clear_filters())
         self.reset_layout_action.triggered.connect(lambda: self.reset_panel_layout())
+        self.focus_action.toggled.connect(self.set_graphics_focus)
+        self.normal_layout_action.triggered.connect(lambda: self.set_graphics_focus(False))
         self.undo_action.triggered.connect(lambda: self.undo_control.undo())
         self.pages.page_removed.connect(self.undo_control.forget_page)
         self._wire_markers()
@@ -1459,6 +1552,8 @@ class LogViewerWindow(QMainWindow):
             self._online.stop()
 
     def _online_started(self, state) -> None:
+        for page in self.pages.pages:
+            page.signals.set_limit(MAX_SIGNALS)
         self.logs.set_live(state)
         self.filters.follow_button.blockSignals(True)
         self.filters.follow_button.setChecked(True)
@@ -1468,7 +1563,10 @@ class LogViewerWindow(QMainWindow):
         self._set_controls_enabled()
 
     def _online_stopped(self) -> None:
+        # The capture leaves the screen first: lifting the cap redraws, and a live page decodes from the capture.
         self.logs.set_live(None)
+        for page in self.pages.pages:
+            page.signals.set_limit(None)
         self.filters.set_follow_available(False)
         self.busy_changed.emit(self.is_busy())
         self._set_controls_enabled()
@@ -1487,7 +1585,9 @@ class LogViewerWindow(QMainWindow):
         if not self.is_online():
             return
         bar = self.trace.verticalScrollBar()
-        QTimer.singleShot(0, lambda: self._set_follow(bar.value() >= bar.maximum()))
+        # A floating Trace can resize before the next event loop turn, changing
+        # the maximum after scrollToBottom without any user scrolling.
+        self._set_follow(bar.value() >= bar.maximum())
 
     def _set_follow(self, on: bool) -> None:
         if self.is_online() and self._online.follow != on:
@@ -1772,6 +1872,7 @@ class LogViewerWindow(QMainWindow):
         if self._restored_layout:
             for dock in (self.trace_dock, *self.panel_docks):
                 dock.setProperty("placed", True)  # Qt put them back where the user left them
+            self._trace_sized = not self.trace_dock.isFloating()
         # Stored with the state: a window closed while small must not start a wide session without them.
         stored = str(self._settings.value(AUTO_COLLAPSED_KEY, "", type=str))
         self._auto_hidden = set(stored.split()) if self._restored_layout else set()
@@ -1781,12 +1882,17 @@ class LogViewerWindow(QMainWindow):
         super().showEvent(event)
         if not self._laid_out:
             self._laid_out = True
-            if not self._restored_layout:
-                self._apply_default_dock_sizes()
             self._apply_compact(self.width())
+            QTimer.singleShot(0, self._settle_floating)  # once the window has its place on screen
             if os.environ.get(WARM_UP_ENV, "1") != "0":
                 QTimer.singleShot(0, self._warm_up)
                 QTimer.singleShot(0, self._remove_legacy_cache)
+
+    def _settle_floating(self) -> None:
+        """The floating panels on screen at the start: placed on first use, else kept inside the screens."""
+        for dock in (self.trace_dock, *self.panel_docks):
+            if dock.isFloating() and not dock.isHidden():
+                self._panel_visibility(dock, True)
 
     def _warm_up(self) -> None:
         """Compile the log kernels in the background so the first log opens without that wait."""
@@ -2330,6 +2436,11 @@ class LogViewerWindow(QMainWindow):
         shown = active or next(iter(self.logs.enabled_entries()), None)
         if shown is not None:
             self.log_path = shown.path
+        if self.source_control.inherited is None:
+            # Other data: the hidden tabs' own ranges and cursors belong to what was there before.
+            for page in self.pages.pages:
+                if page is not self.pages.current:
+                    page.placed_range = page.placed_cursors = False
         if self.source_control.inherited is not None:
             # A change of settings: the new view opens where the old one was looking.
             state.graph_state, self.source_control.inherited = self.source_control.inherited, None
@@ -2437,6 +2548,10 @@ class LogViewerWindow(QMainWindow):
     def _exec_lane_menu(self, menu: QMenu, point) -> None:
         """Run the lane menu (its actions act on their own); the tests replace this."""
         menu.exec(point)
+
+    def _exec_drop_menu(self, menu: QMenu, point):
+        """Run the menu of a drop on a tab and return the chosen action; the tests replace this."""
+        return menu.exec(point)
 
     def _choose_go_to_time(self) -> None:
         """Ctrl+G: ask for a time and put cursor 1 there, with the view centred on it."""
@@ -2729,7 +2844,7 @@ class LogViewerWindow(QMainWindow):
             base_name="merged_cut" if merged else f"{log_path.stem}_cut",
             dbc_paths=tuple((Path(path), int(channel)) for path, channel in self.dbc_assignments),
             definitions=self.export_definitions, use_definitions=self.export_use_definitions,
-            selection=selection,
+            selection=selection, view=view,
         )
         try:
             if dialog.exec() != QDialog.DialogCode.Accepted:
@@ -3285,7 +3400,7 @@ class LogViewerWindow(QMainWindow):
                                          tuple(self.graph.cursor_time), self.graph.measuring, self.graph.x_range())
 
     def _remove_selected_signals(self) -> None:
-        self.signals.delete(self.signal_panel.selected_entries(), self.signal_panel.selected_groups())
+        self.signals.delete(*self.signal_panel.bulk_selection())
 
     def reset_panel_layout(self) -> None:
         """View → Reset Panel Layout: the panels and splitters as a new window has them. Only the layout: logs,
@@ -3299,14 +3414,17 @@ class LogViewerWindow(QMainWindow):
             dock.setFloating(True)
             dock.resize(*PANEL_SIZES[dock.objectName()])
             dock.setProperty("placed", False)  # opens in the middle of the window again
-        self.trace_dock.setFloating(False)
+        self.trace_dock.setFloating(False)  # out of any tab group, then a window of its own again
         self.addDockWidget(Qt.DockWidgetArea.LeftDockWidgetArea, self.trace_dock)
+        self.trace_dock.setProperty("placed", True)  # not by _floated: it is placed below, once
+        self.trace_dock.setFloating(True)
         self.trace_dock.show()
+        self._place_panel(self.trace_dock)
+        self._trace_sized = False
         self._auto_hidden.clear()
-        self._apply_default_dock_sizes()
+        self.set_graphics_focus(False)
         for page in self.pages.pages:
-            space = page.splitter.findChild(SignalListSpace)
-            space.reset()
+            page.space.reset()
         self._queue_dock_titles()
         self._set_status("Panel layout reset.")
 
@@ -3331,7 +3449,7 @@ class LogViewerWindow(QMainWindow):
         """What the command palette lists: the menu and graph actions, then the signals of the log's DBCs."""
         graph = self.graph
         graph_actions = [*self.graph_actions, *graph.toolbar.actions(), graph.save_image_action,
-                         graph.copy_image_action, self.new_graphics_action]
+                         graph.copy_image_action, self.new_graphics_action, self.duplicate_graphics_action]
         tr = self._tr
         options = [(menu_path(tr("Trace"), tr("Display"), tr(title)), self._display_actions[(field, value)])
                    for field, title in (("id_hex", "ID"), ("data_hex", "Data"), ("symbolic", "Signal values"))
@@ -3358,7 +3476,7 @@ class LogViewerWindow(QMainWindow):
 
     def _signals_capped(self, page) -> None:
         """Say that not every signal asked for is drawn: in the status bar and beside the graph's buttons."""
-        message = "A Graphics tab draws at most {count} signals; the others stay in the list, unticked."
+        message = "While measuring, a Graphics tab draws at most {count} signals; the others stay in the list."
         self._set_status(message, count=MAX_SIGNALS)
         page.graph.show_notice(message, count=MAX_SIGNALS)
 
@@ -3378,13 +3496,17 @@ class LogViewerWindow(QMainWindow):
             if not quiet:
                 if state == "drawn":
                     self._set_status("{signal} is already in the list.", signal=ref.signal)
-                elif state == "hidden":
+                elif state == "hidden" and self.signals.limit is not None:
                     self._set_status("{signal} is listed but not drawn: tick or select it in the signal list "
-                                     "(at most {count} per tab).", signal=ref.signal, count=MAX_SIGNALS)
+                                     "(at most {count} per tab while measuring).", signal=ref.signal, count=MAX_SIGNALS)
+                elif state == "hidden":
+                    self._set_status("{signal} is listed but not drawn: tick or select it in the signal list.",
+                                     signal=ref.signal)
                 elif state == "missing":
                     self._set_status("Cannot plot {signal}: not in this log", signal=ref.signal)
             return
         # The row shows at once; its lane follows when the worker has decoded it.
+        self.graph.reveal(ref)  # its lane may be far down a long stack
         self.signals.add(ref, self.signal_panel.current_group())
 
     def _plot_refs(self, refs) -> None:
@@ -3413,6 +3535,72 @@ class LogViewerWindow(QMainWindow):
                     self._set_status("All signals of {message} are already in the list.", message=drop.message)
                 elif all(entry.visible for entry in added):  # otherwise the status says how many can be drawn
                     self._set_status("Added {count} signals of {message}.", count=len(added), message=drop.message)
+
+    # -- between Graphics tabs ---------------------------------------------------
+
+    def _transfer_signals(self, source: GraphPage, target: GraphPage | None, move: bool,
+                          entries=None, groups=None) -> None:
+        """Copy or move signals of ``source`` (the selected rows unless given) to ``target`` (None: a new tab)."""
+        if source not in self.pages.pages or (target is not None and target not in self.pages.pages):
+            return  # closed while a menu was open
+        if entries is None or groups is None:
+            entries, groups = source.panel.bulk_selection()
+        if not entries and not groups:
+            return
+        if target is None:
+            target = self.pages.add(activate=False)
+        taken, listed = target.signals.take(source.signals, entries, groups, move=move)
+        title = self.pages.title(target)
+        if listed and move:
+            self._set_status("Moved {count} signals to {tab}; {listed} listed there already stay here.",
+                             count=taken, tab=title, listed=listed)
+        elif listed:
+            self._set_status("Copied {count} signals to {tab}; {listed} are listed there already.",
+                             count=taken, tab=title, listed=listed)
+        elif move:
+            self._set_status("Moved {count} signals to {tab}.", count=taken, tab=title)
+        else:
+            self._set_status("Copied {count} signals to {tab}.", count=taken, tab=title)
+
+    def _duplicate_page(self, page: GraphPage) -> GraphPage:
+        """A copy of a tab with its groups, colours, ticks and Y ranges, opened on the same time."""
+        self.pages.set_current(page)
+        name = self._tr("{name} copy", name=page.name) if page.name else ""
+        copy = self.pages.add(name)
+        copy.signals.copy_from(page.signals)
+        return copy
+
+    def _dropped_on_tab(self, page: GraphPage, mime, source, position) -> None:
+        """Signals dropped on a tab: from a signal list they are copied or moved, from elsewhere they are added."""
+        from can_toolbox.ui.graphics import messages_from_mime, refs_from_mime
+
+        # The mime data is gone once the drag ends: take what is needed now, and do the rest after it.
+        origin = next((other for other in self.pages.pages if other.panel.view is source), None)
+        if origin is not None:
+            if origin is not page:
+                rows = origin.panel.bulk_selection()
+                QTimer.singleShot(0, lambda: self._ask_drop_on_tab(origin, page, rows, position))
+            return
+        refs, drops = refs_from_mime(mime), messages_from_mime(mime)
+
+        def add() -> None:
+            if page in self.pages.pages:
+                self.pages.set_current(page)
+                self._plot_messages(drops)
+                self._plot_refs(refs)
+
+        QTimer.singleShot(0, add)
+
+    def _ask_drop_on_tab(self, source: GraphPage, target: GraphPage, rows, position) -> None:
+        """Copy Here or Move Here; closing the menu does neither."""
+        menu = QMenu(self)
+        copy_action = menu.addAction(self._tr("Copy Here"))
+        move_action = menu.addAction(self._tr("Move Here"))
+        menu.addSeparator()
+        menu.addAction(self._tr("Cancel"))
+        chosen = self._exec_drop_menu(menu, position)
+        if chosen in (copy_action, move_action):
+            self._transfer_signals(source, target, chosen is move_action, *rows)
 
     def _plot_selected(self) -> None:
         self._plot_refs(self.signal_browser.selected_refs())

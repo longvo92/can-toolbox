@@ -134,14 +134,34 @@ def select_rows(view: LogView, request: ExportRequest) -> np.ndarray:
         if len(chosen) and (chosen[0] < 0 or chosen[-1] >= len(view.frames)):
             raise ValueError("The selected frames are not in this log")
         return chosen[np.argsort(view.frames.time_ns[chosen], kind="stable")]
-    rows = view.rows if request.filtered else view.order
-    times = view.frames.time_ns[rows] - view.origin_ns
-    keep = np.ones(len(rows), np.bool_)
+    return range_rows(view, request).copy()
+
+
+def range_rows(view: LogView, request: ExportRequest) -> np.ndarray:
+    """The rows of a range cut, as a slice of the view's own time-ordered rows.
+
+    Both ends are found by bisection, so asking how large a cut is costs nothing on a large log.
+    """
+    rows, times = (view.rows, view.row_times) if request.filtered else (view.order, view.order_times)
+    low, high = 0, len(rows)
     if request.start_s is not None:
-        keep &= times >= round(request.start_s * 1e9)
+        low = int(np.searchsorted(times, _stamp(view, request.start_s), side="left"))
     if request.end_s is not None:
-        keep &= times <= round(request.end_s * 1e9)
-    return rows[keep]
+        high = int(np.searchsorted(times, _stamp(view, request.end_s), side="right"))
+    return rows[low:max(low, high)]
+
+
+def _stamp(view: LogView, seconds: float) -> int:
+    """``seconds`` after the start of the log as a frame time stamp, kept within what one can hold."""
+    limits = np.iinfo(np.int64)
+    offset = round(min(max(seconds, -9e9), 9e9) * 1e9)
+    return min(max(view.origin_ns + offset, limits.min), limits.max)
+
+
+def channel_counts(channel: np.ndarray, rows: np.ndarray) -> dict[int, int]:
+    """``{channel: frames}`` of ``rows``, by channel; 0 counts the frames that name no channel."""
+    counts = np.bincount(channel[rows])
+    return {int(number): int(counts[number]) for number in np.flatnonzero(counts)}
 
 
 def cut_table(view: LogView, request: ExportRequest) -> FrameTable:

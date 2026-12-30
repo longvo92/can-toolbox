@@ -90,7 +90,8 @@ class SignalAxis(pg.AxisItem):
         return list(self._numbers_at)
 
     def _elided(self, text: str) -> str:
-        return QFontMetrics(self._font()).elidedText(text, Qt.TextElideMode.ElideRight, self._room())
+        # In the middle: signals of one message often differ only at the end of their names.
+        return QFontMetrics(self._font()).elidedText(text, Qt.TextElideMode.ElideMiddle, self._room())
 
     @property
     def name_parts(self) -> tuple[tuple[str, QColor], ...]:

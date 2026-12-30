@@ -314,13 +314,15 @@ def test_signals_dragged_onto_the_graph_are_announced_and_plotted(window, log_fi
 def test_a_message_dragged_onto_the_graph_says_what_the_drawing_limit_leaves_out(window, log_files, monkeypatch):  # noqa: F811
     _load(window, log_files[0])
     room = 1
+    monkeypatch.setattr(window.signals, "limit", 20)  # as while a measurement runs
     monkeypatch.setattr(window.signals, "room",
                         lambda: max(room - sum(entry.visible for entry in window.signals.entries()), 0))
     mime = messages_to_mime([ENGINE])
 
     assert _hover(window.graph.empty_area, mime)
     assert _shown(window.graph) == "Add 2 signals of Engine as a group\n" \
-                                   "A Graphics tab draws at most 20 signals; 1 will be listed, not drawn"
+                                   "While measuring, a Graphics tab draws at most 20 signals; 1 will be listed, " \
+                                   "not drawn"
     _send(window.graph.empty_area, QDropEvent, mime)
     wait_until(lambda: not window.is_decoding())
     assert len(window.signals.entries()) == 2 and len(window.signals.visible_entries()) == 1

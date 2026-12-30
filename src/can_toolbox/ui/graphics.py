@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
     QApplication,
     QFileDialog,
     QGridLayout,
+    QHBoxLayout,
     QLabel,
     QMenu,
     QProgressBar,
@@ -41,13 +42,16 @@ from can_toolbox.ui.graph_markers import (
     MarkerMark,
 )
 from can_toolbox.ui.logview.guidance import ACTIONS, Facts, Guidance, guidance
-from can_toolbox.ui.logview.signal_set import MAX_SIGNALS
 from can_toolbox.ui.widgets import TextBinder
 
 SIGNAL_MIME = "application/x-can-toolbox-signal"
 MESSAGE_MIME = "application/x-can-toolbox-message"
-# One lane per signal at most: a page holds MAX_SIGNALS signals.
-MAX_PLOTS = MAX_SIGNALS
+# A lane is never lower than this while there are more lanes than fit: the lanes scroll instead.
+LANE_MIN_PX = 72
+# Plots kept ready beside the ones on screen, so scrolling gives an existing plot new signals instead of building one.
+LANE_BUFFER = 4
+# The canvas height assumed before the panel has ever been shown.
+UNSHOWN_HEIGHT = 720
 NOTICE_MS = 3000
 READOUT_MARGINS = (8, 2, 8, 2)  # the cursor readout's contents margins: left, top, right, bottom
 TOOLBAR_MIN_WIDTH = 220  # pixels the graph buttons keep beside the readout before the readout moves under them
@@ -390,6 +394,7 @@ class LanePlan:
     owner: object
     members: tuple[tuple[object, object], ...]   # (Entry, SignalSeries), at most MAX_CURVES_PER_LANE
     y_range: YRange = YRange()
+    left_out: int = 0   # signals of a one-lane group past MAX_CURVES_PER_LANE; the lane says so
 
 
 @dataclass
@@ -420,6 +425,7 @@ class _LaneView:
     y_range: YRange | None = None
     # What the axis was last told to show; it is told again only when that changes.
     label: tuple | None = None
+    left_out: int = 0
 
     @property
     def entry(self):
@@ -471,6 +477,14 @@ class GraphPanel(QWidget):
         self._cursor_width = DEFAULT_CURSOR_WIDTH
         self.plotted: list = []  # (Entry, SignalSeries) pairs in display order, lane by lane
         self._plans: list[LanePlan] = []
+        # Only the lanes on screen have a plot: _order is _plans[_first:_first + len(_order)].
+        self._first = 0
+        self._pool: list[_LaneView] = []  # plots taken off screen, ready for other lanes
+        # Y ranges the user (or Fit Y) left on lanes that are off screen: id(owner) -> (owner, plan range, view range).
+        self._zoom: dict[int, tuple[object, YRange, tuple[float, float]]] = {}
+        self._reveal: object = None  # a signal to scroll to once it has a lane
+        self._axis_width = AXIS_MIN_WIDTH
+        self._owners: set[int] = set()  # of the lanes, to tell another set of lanes from a scroll
         self._focus = None
         # The lane the user last dragged a cursor in: the sample keys step through it
         # when the signal list has no single signal selected.
@@ -507,7 +521,7 @@ class GraphPanel(QWidget):
         self.canvas.messages_dropped.connect(self.messages_dropped)
         self.canvas.viewport().installEventFilter(self)
         self.canvas.left.connect(self._mouse_left)
-        self.canvas.resized.connect(self._fit_rows)
+        self.canvas.resized.connect(self._canvas_resized)
         # The scene reports every mouse move; handle a bounded number per second.
         self._hover_proxy = pg.SignalProxy(self.canvas.scene().sigMouseMoved, rateLimit=HOVER_RATE_HZ,
                                            slot=self._hover_moved)
@@ -563,6 +577,16 @@ class GraphPanel(QWidget):
         self.time_scrollbar.setObjectName("timeScrollBar")
         self.time_scrollbar.valueChanged.connect(self._scrolled)
         self.time_scrollbar.hide()
+        # More lanes than fit: they scroll, and the label says which of how many are on screen.
+        self.lane_scrollbar = QScrollBar(Qt.Orientation.Vertical)
+        self.lane_scrollbar.setObjectName("laneScrollBar")
+        self.lane_scrollbar.setSingleStep(1)
+        self.lane_scrollbar.valueChanged.connect(self.scroll_lanes)
+        self.lane_scrollbar.hide()
+        self.lane_label = QLabel()
+        self.lane_label.setObjectName("hintLabel")
+        self.lane_label.setContentsMargins(8, 0, 8, 0)
+        self.lane_label.hide()
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
@@ -577,8 +601,17 @@ class GraphPanel(QWidget):
             empty_layout.addWidget(widget, 0, Qt.AlignmentFlag.AlignHCenter)
         empty_layout.addStretch(1)
         layout.addWidget(self.empty_area, 1)
-        layout.addWidget(self.canvas, 1)
-        layout.addWidget(self.time_scrollbar)
+        body = QHBoxLayout()
+        body.setSpacing(0)
+        body.addWidget(self.canvas, 1)
+        body.addWidget(self.lane_scrollbar)
+        layout.addLayout(body, 1)
+        foot = QHBoxLayout()
+        foot.setSpacing(0)
+        foot.addWidget(self.lane_label)
+        foot.addWidget(self.time_scrollbar, 1)
+        foot.addStretch()
+        layout.addLayout(foot)
         # Signals can be dropped on the empty graph as on the lanes.
         self.empty_area.setAcceptDrops(True)
         self.empty_area.installEventFilter(self)
@@ -636,6 +669,8 @@ class GraphPanel(QWidget):
         self.samples_action.setCheckable(True)
         self.samples_action.setChecked(self._show_samples)
         toolbar.addAction(self.samples_action)
+        if (focus := window_actions.get("focus")) is not None:
+            toolbar.addAction(focus)
         toolbar.addSeparator()
         self.remove_action = self._action("Remove Plot", "remove-plot", self.remove_selected)
         # In the right-click menus only: on the toolbar it looked like Remove Plot.
@@ -741,18 +776,102 @@ class GraphPanel(QWidget):
         return [series.ref for series in self.series]
 
     def show_lanes(self, plans: Sequence[LanePlan]) -> None:
-        """Draw ``plans`` in order (at most :data:`MAX_PLOTS` lanes of at most :data:`MAX_CURVES_PER_LANE`
-        signals); lanes whose owner stays keep their plot.
+        """Draw ``plans`` in order; lanes whose owner stays keep their plot.
 
-        What does not fit stays in the signal panel, waiting to be made visible.
+        Every lane is listed, but only the ones on screen have a plot (see :meth:`lane_capacity`). A lane draws
+        at most :data:`MAX_CURVES_PER_LANE` signals and says how many it leaves out.
         """
         self._plans = [
-            LanePlan(plan.owner, tuple(plan.members[:MAX_CURVES_PER_LANE]), plan.y_range)
-            for plan in list(plans)[:MAX_PLOTS] if plan.members
+            LanePlan(plan.owner, tuple(plan.members[:MAX_CURVES_PER_LANE]), plan.y_range,
+                     max(len(plan.members) - MAX_CURVES_PER_LANE, 0))
+            for plan in plans if plan.members
         ]
         self.plotted = [pair for plan in self._plans for pair in plan.members]
         self.series = [series for _entry, series in self.plotted]
+        owners = {id(plan.owner) for plan in self._plans}
+        self._zoom = {key: value for key, value in self._zoom.items() if key in owners}
+        if owners != self._owners:
+            self._owners, self._axis_width = owners, AXIS_MIN_WIDTH
+        if self._reveal is not None:
+            index = self._lane_of(self._reveal)
+            if index is not None:
+                self._reveal = None
+                self._first = self._first_showing(index)
         self._sync()
+
+    # -- lane scrolling ------------------------------------------------------------
+
+    def lane_count(self) -> int:
+        return len(self._plans)
+
+    def first_lane(self) -> int:
+        """The index of the topmost lane on screen."""
+        return self._first
+
+    def lane_capacity(self) -> int:
+        """How many lanes of at least :data:`LANE_MIN_PX` the canvas holds."""
+        height = self.canvas.viewport().height() if self.canvas.isVisible() else UNSHOWN_HEIGHT
+        # The marker strip and the time axis take their room first.
+        room = height - MARKER_BAR_HEIGHT - 2 * self.fontMetrics().height()
+        return max(int(room // LANE_MIN_PX), 1)
+
+    def _lane_of(self, ref) -> int | None:
+        return next((index for index, plan in enumerate(self._plans)
+                     if any(series.ref == ref for _entry, series in plan.members)), None)
+
+    def _first_showing(self, index: int) -> int:
+        """The top lane that brings lane ``index`` on screen, moving as little as possible."""
+        capacity = self.lane_capacity()
+        if index < self._first:
+            return index
+        return max(self._first, index - capacity + 1)
+
+    def reveal(self, ref) -> None:
+        """Scroll to the lane of ``ref``; a signal without a lane yet is scrolled to once it has one."""
+        index = self._lane_of(ref)
+        if index is None:
+            self._reveal = ref
+            return
+        self._reveal = None
+        self.scroll_lanes(self._first_showing(index))
+
+    def scroll_lanes(self, first: int) -> None:
+        """Put lane ``first`` at the top (kept so the last lane stays at the bottom)."""
+        first = max(min(int(first), len(self._plans) - self.lane_capacity()), 0)
+        if first != self._first:
+            self._first = first
+            self.hide_cursor_label()
+            self._sync()
+
+    def _canvas_resized(self) -> None:
+        shown = min(self.lane_capacity(), len(self._plans))
+        if shown != len(self._order):
+            self._sync()
+        else:
+            self._fit_rows()
+
+    def _update_lane_scroll(self) -> None:
+        count, shown = len(self._plans), len(self._order)
+        scrolls = count > shown
+        bar = self.lane_scrollbar
+        blocked = bar.blockSignals(True)
+        bar.setRange(0, max(count - shown, 0))
+        bar.setPageStep(max(shown, 1))
+        bar.setValue(self._first)
+        bar.blockSignals(blocked)
+        bar.setVisible(scrolls)
+        text = self.lanes_text()
+        self.lane_label.setText(text)
+        self.lane_label.setVisible(scrolls)
+        bar.setToolTip(text)
+
+    def lanes_text(self) -> str:
+        """"Lanes 3–9 of 100" while some are off screen, else empty."""
+        count, shown = len(self._plans), len(self._order)
+        if count <= shown:
+            return ""
+        return self._binder.tr("Lanes {first}–{last} of {count}", first=self._first + 1, last=self._first + shown,
+                               count=count)
 
     def remove_selected(self) -> None:
         """The signal panel owns the list; it decides what 'remove' means."""
@@ -837,7 +956,7 @@ class GraphPanel(QWidget):
         and no view is wider than ``fit_limit`` seconds."""
         self._duration = max(float(duration), 0.0)
         self._fit_limit = max(float(fit_limit), 1e-3)
-        for view in self._order:
+        for view in (*self._order, *self._pool):
             self._apply_limits(view.plot)
         low, high = self._x
         if high > low and self._clamped(low, high) != (low, high):  # setting the same range still costs every lane
@@ -921,41 +1040,63 @@ class GraphPanel(QWidget):
         """Autoscale every lane over the time range on screen, sample-and-hold included.
 
         A lane of several signals takes the union of their ranges. A lane with a fixed Y range is left
-        alone unless ``include_fixed``.
+        alone unless ``include_fixed``. Lanes off screen are fitted too.
         """
         for view in self._order:
             if include_fixed or view.y_range is None or view.y_range.mode != "fixed":
                 self._fit_lane(view)
+        shown = {id(view.owner) for view in self._order}
+        for plan in self._plans:
+            if id(plan.owner) not in shown and (include_fixed or plan.y_range.mode != "fixed"):
+                self._fit_hidden(plan)
 
     def fit_lane_y(self, owner) -> None:
         """Autoscale the lane of ``owner`` even if its Y range is fixed (Fit Y Including Fixed)."""
         view = self._view_of(owner)
         if view is not None:
             self._fit_lane(view)
+            return
+        plan = self._plan_of(owner)
+        if plan is not None:
+            self._fit_hidden(plan)
 
     def reapply_y_range(self, owner) -> None:
         """Show the lane of ``owner`` with its stored Y range again (Restore after a Y zoom)."""
+        self._zoom.pop(id(owner), None)
         view = self._view_of(owner)
         if view is not None and view.y_range is not None:
             self._apply_y_range(view, view.y_range)
 
     def lane_view_y(self, owner) -> tuple[float, float] | None:
-        """The Y range the lane of ``owner`` shows now, or ``None`` when it has no lane on screen."""
+        """The Y range the lane of ``owner`` shows now, or showed when it was last on screen; ``None`` when
+        that is not known."""
         view = self._view_of(owner)
         if view is None:
-            return None
+            stored = self._zoom.get(id(owner))
+            return None if stored is None else stored[2]
         low, high = view.plot.viewRange()[1]
         return float(low), float(high)
 
     def _view_of(self, owner) -> _LaneView | None:
         return next((view for view in self._order if view.owner is owner), None)
 
-    def _fit_lane(self, view: _LaneView) -> None:
+    def _plan_of(self, owner) -> LanePlan | None:
+        return next((plan for plan in self._plans if plan.owner is owner), None)
+
+    def _fit_hidden(self, plan: LanePlan) -> None:
+        """Remember the fitted range of a lane without a plot; it opens with it."""
+        bounds = self._data_bounds(plan.members)
+        if bounds is not None:
+            margin = (bounds[1] - bounds[0]) * 0.05
+            self._zoom[id(plan.owner)] = (plan.owner, plan.y_range, (bounds[0] - margin, bounds[1] + margin))
+
+    def _data_bounds(self, members) -> tuple[float, float] | None:
+        """Smallest and largest value on the time range on screen; ``None`` without any."""
         low, high = self.x_range()
         if low == high:
-            return
+            return None
         bottoms, tops = [], []
-        for _entry, series in view.members:
+        for _entry, series in members:
             times, values = series.time, series.values
             if not len(times):
                 continue
@@ -967,12 +1108,17 @@ class GraphPanel(QWidget):
                 bottoms.append(float(np.min(window)))
                 tops.append(float(np.max(window)))
         if not bottoms:
-            return
+            return None
         bottom, top = min(bottoms), max(tops)
         if bottom == top:
             margin = abs(bottom) * 0.1 or 0.5
             bottom, top = bottom - margin, top + margin
-        view.plot.setYRange(bottom, top, padding=0.05)
+        return bottom, top
+
+    def _fit_lane(self, view: _LaneView) -> None:
+        bounds = self._data_bounds(view.members)
+        if bounds is not None:
+            view.plot.setYRange(*bounds, padding=0.05)
 
     def _apply_y_range(self, view: _LaneView, y_range: YRange) -> None:
         """Auto follows the data again; Fixed shows exactly the stored low..high."""
@@ -1056,8 +1202,11 @@ class GraphPanel(QWidget):
         return self.series[0] if len(self.series) == 1 else None
 
     def set_focus_ref(self, ref) -> None:
-        """The signal the panel has selected; the change-jump buttons follow it."""
+        """The signal the panel has selected: the change-jump buttons follow it, and its lane scrolls into view."""
         self._focus = ref
+        self._reveal = None
+        if ref is not None and (index := self._lane_of(ref)) is not None:
+            self.scroll_lanes(self._first_showing(index))
 
     def jump_to_change(self, *, forward: bool) -> bool:
         """Move cursor 1 to the next or previous value change of the chosen signal."""
@@ -1110,8 +1259,10 @@ class GraphPanel(QWidget):
         self.samples_toggled.emit(shown)
 
     def image_caption(self) -> str:
-        """What a saved image says about the cursors: their times, empty when no cursor is shown."""
-        return cursor_readout_text(self.cursor_mode(), *self.cursor_time, self._time_digits, self._binder.tr)
+        """What a saved image says above the plots: the cursor times, and which lanes it holds when the rest are
+        scrolled off screen; empty when there is neither."""
+        cursors = cursor_readout_text(self.cursor_mode(), *self.cursor_time, self._time_digits, self._binder.tr)
+        return "   ".join(text for text in (self.lanes_text(), cursors) if text)
 
     def image(self) -> QImage:
         """The plots as they are on screen, at the canvas' own size, under a line with the cursor times if shown."""
@@ -1222,55 +1373,123 @@ class GraphPanel(QWidget):
         self._update_delta()
 
     def _show_canvas(self) -> None:
-        empty = not self._order
+        empty = not self._plans
         self.empty_area.setVisible(empty)
         self.canvas.setVisible(not empty)
+        if empty:
+            self.lane_scrollbar.hide()
+            self.lane_label.hide()
         for action in (self.clear_action, self.remove_action, self.prev_change_action,
                        self.next_change_action, self.prev_sample_action, self.next_sample_action,
                        self.save_image_action, self.copy_image_action):
             action.setEnabled(not empty)
 
     def _rebuild_all(self) -> None:
-        """Draw every lane anew (theme or line widths changed); the time range stays."""
+        """Draw every lane anew (theme or line widths changed); the time range and the Y ranges stay."""
         for view in self._order:
+            self._remember_zoom(view)
+        for view in (*self._order, *self._pool):
             self._discard(view)
         self._order = []
+        self._pool = []
         self._master = None
         self._sync()
 
     def _sync(self) -> None:
-        """Bring the lanes in line with the plans, touching only what changed.
+        """Bring the plots in line with the lanes on screen, touching only what changed.
 
-        A lane whose owner (a signal, or a one-lane group) is still planned keeps its plot and cursor
-        lines; only new owners get a plot, dropped ones lose theirs, and a reorder moves plots between
-        rows. A lane whose signals only got new samples gives its items the new data;
-        other signals swap the curves only. The time range never moves.
+        A lane that stays keeps its plot and cursor lines; one that scrolls in (or is new) takes over a plot
+        that left, so scrolling builds no plots; a reorder moves plots between rows. A lane whose signals only
+        got new samples gives its items the new data; other signals swap the curves only. The time range never
+        moves.
         """
-        current = {id(view.owner): view for view in self._order}
+        self._show_canvas()
+        capacity = self.lane_capacity()
+        self._first = max(min(self._first, len(self._plans) - capacity), 0)
+        window = self._plans[self._first:self._first + capacity]
+        wanted = {id(plan.owner) for plan in window}
+        current = {}
+        # A plot taken off the canvas may come straight back for another lane in the same row: the list of plots
+        # then looks unchanged, so whether to lay out again cannot be read from it.
+        moved = False
+        for view in self._order:
+            if id(view.owner) in wanted:
+                current[id(view.owner)] = view
+            else:
+                self._release(view)
+                moved = True
         order: list[_LaneView] = []
-        for plan in self._plans:
+        for plan in window:
             view = current.pop(id(plan.owner), None)
-            if view is None:
-                view = self._create_lane(plan)
-            elif [(id(entry), id(series)) for entry, series in view.members] != \
+            acquired = view is None
+            if acquired:
+                view = self._acquire(plan)
+                moved = True
+            if view.left_out != plan.left_out:
+                view.left_out, view.label = plan.left_out, None
+            if [(id(entry), id(series)) for entry, series in view.members] != \
                     [(id(entry), id(series)) for entry, series in plan.members]:
                 self._update_curves(view, plan)
+            self._label_lane(view)
             if view.y_range != plan.y_range:
                 self._apply_y_range(view, plan.y_range)
+            if acquired:
+                self._restore_zoom(view, plan)
             order.append(view)
-        for view in current.values():
-            self._discard(view)
-        if [view.plot for view in order] != self._plots or (order and order[0].plot is not self._master):
+        del self._pool[:max(len(self._pool) - LANE_BUFFER, 0)]
+        if moved or [view.plot for view in order] != self._plots or (order and order[0].plot is not self._master):
             self._lay_out(order)
         self._order = order
         self._equalize_axes()
         self._plots = [view.plot for view in order]
         self._cursors = [[view.cursors[0] for view in order], [view.cursors[1] for view in order]]
         self._update_delta()
-        self._show_canvas()
         self._fit_rows()
         self._request_refresh()
         self._update_scrollbar()
+        self._update_lane_scroll()
+
+    def _release(self, view: _LaneView) -> None:
+        """Take a lane off screen; its plot waits in the pool."""
+        self._remember_zoom(view)
+        self._discard(view)
+        self._pool.append(view)
+
+    def _acquire(self, plan: LanePlan) -> _LaneView:
+        """A plot for ``plan``: the one it had, else one that is free (given its signals), else a new one."""
+        view = next((view for view in self._pool if view.owner is plan.owner), None)
+        if view is None and not self._pool:
+            return self._create_lane(plan)
+        if view is None:
+            view = self._pool.pop(0)
+            view.owner, view.y_range, view.label, view.left_out = plan.owner, None, None, plan.left_out
+            view.plot.vb.enableAutoRange(axis=pg.ViewBox.YAxis)
+            self._replace_curves(view, plan)
+        else:
+            self._pool.remove(view)
+        # The cursors, markers and limits may have changed while the plot was away.
+        was_syncing, self._syncing = self._syncing, True
+        try:
+            for cursor, line in enumerate(view.cursors):
+                line.setValue(self.cursor_time[cursor])
+                line.setVisible(self._visible_cursors[cursor])
+        finally:
+            self._syncing = was_syncing
+        if view.markers is not None:
+            view.markers.set_marks(self._display_marks(), QColor(self._theme.marker))
+        self._apply_limits(view.plot)
+        return view
+
+    def _remember_zoom(self, view: _LaneView) -> None:
+        """Keep a Y range that does not follow the data (fixed, fitted or zoomed by hand)."""
+        if view.y_range is not None and not view.plot.vb.autoRangeEnabled()[1]:
+            low, high = view.plot.viewRange()[1]
+            self._zoom[id(view.owner)] = (view.owner, view.y_range, (float(low), float(high)))
+
+    def _restore_zoom(self, view: _LaneView, plan: LanePlan) -> None:
+        stored = self._zoom.pop(id(plan.owner), None)
+        if stored is not None and stored[0] is plan.owner and stored[1] == plan.y_range:
+            view.plot.setYRange(*stored[2], padding=0)
 
     def _lay_out(self, order: list[_LaneView]) -> None:
         """Put the plots in rows in ``order``; the first owns the time axis, the last labels it."""
@@ -1297,6 +1516,9 @@ class GraphPanel(QWidget):
         finally:
             del grid.activate
             grid.activate()
+        # A recycled plot was linked while it still had the geometry of another row.
+        for view in order[1:]:
+            view.plot.vb.linkedXChanged()
         self._sync_bar()
 
     def _place_rows(self, order: list[_LaneView], master, theme, last: int) -> None:
@@ -1343,7 +1565,7 @@ class GraphPanel(QWidget):
         theme = self._theme
         box = _LaneViewBox()
         plot = pg.PlotItem(viewBox=box, axisItems={"left": SignalAxis()})
-        box.menu_requested.connect(lambda point, owner=plan.owner: self.lane_menu_requested.emit(owner, point))
+        box.menu_requested.connect(lambda point, asked=box: self._lane_menu(asked, point))
         plot.showGrid(x=True, y=True, alpha=theme.grid_alpha)
         # An axis paints its grid lines, and pyqtgraph puts the axes above the view box: behind it instead, so the
         # opaque grid never hides a curve, a cursor or a marker.
@@ -1378,9 +1600,16 @@ class GraphPanel(QWidget):
         marker_lines = MarkerLines(QColor(theme.marker))
         marker_lines.set_marks(self._display_marks(), QColor(theme.marker))
         plot.addItem(marker_lines, ignoreBounds=True)
-        view = _LaneView(plan.owner, plan.members, plot, curves, (lines[0], lines[1]), marker_lines)
+        view = _LaneView(plan.owner, plan.members, plot, curves, (lines[0], lines[1]), marker_lines,
+                         left_out=plan.left_out)
         self._label_lane(view)
         return view
+
+    def _lane_menu(self, box, point) -> None:
+        """A right click in a lane; the plot's owner changes when the lanes scroll, so it is looked up now."""
+        view = next((view for view in self._order if view.plot.vb is box), None)
+        if view is not None:
+            self.lane_menu_requested.emit(view.owner, point)
 
     def _update_curves(self, view: _LaneView, plan: LanePlan) -> None:
         """Same lane, a new decode: the signals that already have items keep them; a first gap adds the dashed item.
@@ -1555,6 +1784,13 @@ class GraphPanel(QWidget):
         units = list(dict.fromkeys(series.unit for series in series_list if series.unit))
         if len(units) > 1:
             tip += "\n" + self._binder.tr("Different units in one lane: {units}", units=", ".join(units))
+        if view.left_out:
+            tip += "\n" + self._binder.tr("{count} more signals of this group are not drawn in this lane",
+                                          count=view.left_out)
+        # One shared axis: it names a unit only when every signal has that one.
+        shared = units[0] if len(units) == 1 and all(series.unit for series in series_list) else ""
+        if len(units) > 1:
+            shared = self._binder.tr("mixed units")
         if len(view.members) == 1:
             entry, series = view.members[0]
             color = self._curve_color(entry)
@@ -1564,7 +1800,9 @@ class GraphPanel(QWidget):
         else:
             parts = [(series.ref.signal, self._curve_color(entry)) for entry, series in view.members]
             extremes = [value for _entry, series in view.members for value in _extremes(series)]
-            shown = (parts, self._theme.plot_fg, self._theme.plot_fg, None, self._theme.grid_line, extremes, "")
+            if view.left_out:
+                parts.append((self._binder.tr("+{count} not drawn", count=view.left_out), self._theme.plot_fg))
+            shown = (parts, self._theme.plot_fg, self._theme.plot_fg, None, self._theme.grid_line, extremes, shared)
         if view.label != (tip, shown):
             view.label = (tip, shown)
             axis.setToolTip(tip)
@@ -1575,7 +1813,8 @@ class GraphPanel(QWidget):
         if not self._order:
             return
         wanted = max(view.plot.getAxis("left").required_width() for view in self._order)
-        width = max(AXIS_MIN_WIDTH, min(AXIS_MAX_WIDTH, wanted))
+        # Never narrower again while the lanes are the same ones, or scrolling would shift the time axis.
+        width = self._axis_width = max(self._axis_width, AXIS_MIN_WIDTH, min(AXIS_MAX_WIDTH, wanted))
         for view in self._order:
             axis = view.plot.getAxis("left")
             if int(axis.maximumWidth()) != width:
@@ -1601,6 +1840,13 @@ class GraphPanel(QWidget):
             getattr(self.canvas, _DRAG_HANDLERS[kind])(event)
             return True
         if watched is self.canvas.viewport() and self._order and self._bar_mouse(event):
+            return True
+        # Shift+wheel scrolls the lanes; the wheel alone keeps zooming the plot under the mouse.
+        if (watched is self.canvas.viewport() and kind == QEvent.Type.Wheel and not self.lane_scrollbar.isHidden()
+                and event.modifiers() & Qt.KeyboardModifier.ShiftModifier):
+            delta = event.angleDelta().y() or event.angleDelta().x()
+            if delta:
+                self.scroll_lanes(self._first + (-1 if delta > 0 else 1))
             return True
         return super().eventFilter(watched, event)
 

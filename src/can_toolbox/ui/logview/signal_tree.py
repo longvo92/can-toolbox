@@ -24,7 +24,6 @@ from can_toolbox.canlog.refs import SignalRef
 from can_toolbox.canlog.text import one_line
 from can_toolbox.ui import theme as app_theme
 from can_toolbox.ui.graphics import refs_to_mime
-from can_toolbox.ui.logview.signal_set import MAX_SIGNALS
 
 SIGNAL_COLUMN = 0
 DESCRIPTION_COLUMN = 1
@@ -34,7 +33,7 @@ MARK_WIDTH = 22
 MARK_TIPS = {
     "plot": "Plot in this Graphics tab (Enter)",
     "plotted": "In the active Graphics tab",
-    "hidden": "Listed in this tab but not drawn: tick or select it in the signal list (at most {count} per tab).",
+    "hidden": "Listed in this tab but not drawn: tick or select it in the signal list.",
 }
 
 
@@ -68,7 +67,7 @@ class _MarkDelegate(QStyledItemDelegate):
         if event.type() == QEvent.Type.ToolTip and self.tree.mark_rect(index).contains(event.pos()):
             mark = self.tree.mark(index, hovered=True)
             if mark:
-                QToolTip.showText(event.globalPos(), self.tree.translate(MARK_TIPS[mark], count=MAX_SIGNALS), view)
+                QToolTip.showText(event.globalPos(), self.tree.translate(MARK_TIPS[mark]), view)
                 return True
         return super().helpEvent(event, view, option, index)
 
