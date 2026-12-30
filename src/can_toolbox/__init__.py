@@ -1,3 +1,3 @@
 """CAN Toolbox: DBC baseline comparison and BLF to MAT conversion."""
 
-__version__ = "2.16.0"
+__version__ = "2.17.0"
