@@ -439,12 +439,12 @@ so sánh được, và report như vậy không có thay đổi nào không có 
 ### Message routing
 
 ECU gateway nhận một message trên một mạng rồi gửi lại trên mạng khác. Mỗi mạng là một DBC trong folder, nên cùng
-một thay đổi hiện hai lần. **Bỏ qua message routing** ẩn bản routing và giữ bản gốc. Message là bản routing khi một
+một thay đổi có thể hiện hai lần. **Bỏ qua message routing** ẩn thay đổi trùng. Message là bản routing khi một
 DBC khác của cùng baseline có message **cùng tên** mà một node của ECU **nhận**, và chính ECU đó **gửi** bản này.
 
 ECU có thể mang tên node khác nhau trên mỗi mạng. Trong **Cặp node routing…**, ghép các tên đó, ví dụ `IVC_P`
-(PCAN) với `IVC_D` (DiagCAN). Node cùng tên trên hai mạng được ghép sẵn. Một dòng chỉ bị ẩn khi message của nó là
-bản routing ở mọi phía có mặt, nên routing thay đổi giữa OLD và NEW vẫn hiện ra. **Tổng quan** ghi các cặp node, số
+(PCAN) với `IVC_D` (DiagCAN). Node cùng tên trên hai mạng được ghép sẵn. Chỉ ẩn dòng routing ở cả hai phía khi
+bản gốc vẫn hiện cùng thay đổi sau ECU Focus. Thêm, xóa và đổi tên vẫn hiện. **Tổng quan** ghi các cặp node, số
 message routing đã ẩn và từng bản routing tìm thấy.
 
 ### Cách ghép cặp

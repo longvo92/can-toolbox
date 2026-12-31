@@ -90,7 +90,8 @@ class BlfWriter:
         # The end of the last container that reached the file, and the totals up to it: what detach() keeps.
         self._kept = (_FILE_HEADER_SIZE, _FILE_HEADER_SIZE, 0, 0)
         self._temporary = self.path.with_name(self.path.name + ".tmp")
-        self._stream = open(self._temporary, "wb")
+        # A previous capture may have left its only recoverable copy here.
+        self._stream = open(self._temporary, "xb")
         self._closed = False
         self._aborted = False
         try:
@@ -177,7 +178,9 @@ class BlfWriter:
         The file is cut after the last whole container and gets a header, so it opens as a BLF once it is
         renamed (best effort: on a disk that fails completely the containers stay without one). Returns the
         temporary file's path."""
-        self._aborted = not self._closed or self._aborted
+        if self._closed:
+            return self._temporary
+        self._aborted = True
         self._closed = True
         try:
             self._stream.close()
@@ -216,7 +219,9 @@ class BlfWriter:
 
     def abort(self) -> None:
         """Drop the file: close the stream and delete the temporary file. Safe to call twice."""
-        self._aborted = not self._closed or self._aborted
+        if self._closed:
+            return
+        self._aborted = True
         self._closed = True
         try:
             self._stream.close()

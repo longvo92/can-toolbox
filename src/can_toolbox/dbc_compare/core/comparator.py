@@ -12,6 +12,7 @@ from .ecu import (
     validate_dbc_input,
     validate_ecu_map,
 )
+from .focus import apply_ecu_focus, restrict_focus_overview
 from .models import (
     Change,
     ComparisonResult,
@@ -65,6 +66,7 @@ class DbcComparator:
         ecu_map: dict[str, str] | None = None,
         *,
         ignore_routed: bool = False,
+        focus_nodes: Iterable[str] = (),
         routing_pairs: Iterable[Iterable[str]] = (),
     ) -> None:
         """``ignore_routed`` hides gateway copies in folder comparisons; a file comparison has one bus."""
@@ -72,6 +74,7 @@ class DbcComparator:
         self.ecu_map = dict(ecu_map or {})
         validate_ecu_map(self.ecu_map)
         self.ignore_routed = ignore_routed
+        self.focus_nodes = set(focus_nodes)
         self.routing_pairs = normalize_routing_pairs(routing_pairs)
 
     def compare_paths(
@@ -120,7 +123,7 @@ class DbcComparator:
             old_db=old_db,
             new_db=new_db,
         ))
-        return result
+        return apply_ecu_focus(result, self.focus_nodes) if self.focus_nodes else result
 
     def _property_changes(
         self, old: Message | Signal, new: Message | Signal,
@@ -162,6 +165,8 @@ class DbcComparator:
         )
         loaded = {"OLD": {}, "NEW": {}}
         for side in ("OLD", "NEW"):
+            if not files[side]:
+                result.diagnostics.append(Diagnostic(side, ".", "No DBC files found in this folder"))
             for rel, path in sorted(files[side].items()):
                 try:
                     loaded[side][rel] = parse_dbc(path)
@@ -329,14 +334,16 @@ class DbcComparator:
         return self._ignore_routed(result, loaded)
 
     def _ignore_routed(self, result: ComparisonResult, loaded) -> ComparisonResult:
+        if self.focus_nodes:
+            result = apply_ecu_focus(result, self.focus_nodes)
         if not self.ignore_routed:
             return result
-        return apply_routing_filter(
+        return restrict_focus_overview(apply_routing_filter(
             result,
             find_routed_messages("OLD", loaded["OLD"], self.routing_pairs),
             find_routed_messages("NEW", loaded["NEW"], self.routing_pairs),
             self.routing_pairs,
-        )
+        ))
 
     @staticmethod
     def _not_compared(result, side, rel, db):

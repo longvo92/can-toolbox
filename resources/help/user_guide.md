@@ -454,14 +454,14 @@ moved to another message appears as Added/Removed.
 ### Routed messages
 
 A gateway ECU receives a message on one bus and sends it again on another. Each bus is one DBC in the folder, so
-the same change shows up twice. **Ignore Routed Messages** hides the copy and keeps the original. A message is a
+the same change can show up twice. **Ignore Routed Messages** hides duplicate changes. A message is a
 routed copy when another DBC of the same baseline has a message with the **same name** that a node of the ECU
 **receives**, and the same ECU **sends** this copy.
 
 The ECU can have a different node name on each bus. In **Routing Pairs…**, pair those names, for example `IVC_P`
 (PCAN) with `IVC_D` (DiagCAN). Nodes with the same name on two buses are joined without a pair. A row is hidden
-only when its message is routed on every side where it exists, so a routing that changes between OLD and NEW stays
-visible. **Summary** lists the pairs, how many routed messages were hidden and each routed copy found.
+only when both sides are routed and the original shows the same change after ECU Focus. Additions, removals and
+renames stay visible. **Summary** lists the pairs, how many routed messages were hidden and each routed copy found.
 
 ### The Excel report
 
